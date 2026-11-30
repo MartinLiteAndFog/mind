@@ -240,6 +240,56 @@ function layoutLtr(s: GraphState) {
 const skillSectors = spectrumSectors;
 let connectionHits = new Set<string>();
 let connectionHoverId:string|null=null;
+// Batched belt points retain their exact displayed coordinates without individual DOM nodes.
+const beltHitPoints=new Map<string,{r:number;a:number;orbit:number}>();
+let hoverPointer:{x:number;y:number}|null=null;
+let lastHoverScan=0;
+function displayedPoint(id:string){
+  const b=beltHitPoints.get(id);
+  if(b){const a=b.a+(orbitPhase.get(b.orbit)??0);return {x:b.r*Math.cos(a),y:b.r*Math.sin(a)};}
+  return pos.get(id);
+}
+function networkHit(x:number,y:number,target?:Element|null):string|null{
+  const node=target?.closest('[data-node]')?.getAttribute('data-node');
+  if(node&&pos.has(node))return node;
+  const m=vp.getScreenCTM();if(!m)return null;
+  const q=new DOMPoint(x,y).matrixTransform(m.inverse());
+  let best:string|null=null,distance=Infinity;
+  for(const [id,p] of pos){
+    const q0=displayedPoint(id);if(!q0)continue;
+    const d=Math.hypot(q.x-q0.x,q.y-q0.y)*view.k;
+    const radius=beltHitPoints.has(id)?Math.max(7,6*view.k+3):Math.max(7,(id===root(S())?48:p.depth<=3?13:6)*view.k+3);
+    if(d<=radius&&d<distance){distance=d;best=id;}
+  }
+  return best;
+}
+function paintNetworkHover(){
+  const ng=$('nodes');
+  let g=ng.querySelector<SVGGElement>('.network-point-hover');
+  if(!connectionsView()||!connectionHoverId||!pos.has(connectionHoverId)){g?.remove();return;}
+  const id=connectionHoverId,p=displayedPoint(id),n=nodeById(S(),id);if(!p||!n){g?.remove();return;}
+  if(!g){
+    g=el('g',{class:'network-point-hover','pointer-events':'none'},ng) as SVGGElement;
+    el('circle',{class:'point-hover-ring',r:9},g);
+    el('text',{class:'point-hover-name',x:14,y:4},g);
+  }
+  g.setAttribute('data-hover-person',id);
+  g.setAttribute('transform','translate('+p.x+','+p.y+') rotate('+(-cameraAngle()*180/Math.PI)+') scale('+(1/view.k)+')');
+  const dot=ng.querySelector('#nodes [data-node="'+CSS.escape(id)+'"] .dot');
+  const radius=Math.max(8,Number(dot?.getAttribute('r')??5)*view.k+3);
+  g.querySelector('circle')?.setAttribute('r',String(radius));
+  const t=g.querySelector('text')!;t.textContent=n.title;
+  const q=cameraPoint(p.x,p.y),left=view.x+q.x*view.k>innerWidth-220;
+  t.setAttribute('x',String((radius+6)*(left?-1:1)));t.setAttribute('text-anchor',left?'end':'start');
+}
+function setConnectionHover(id:string|null){
+  if(id===connectionHoverId){paintNetworkHover();return;}
+  if(connectionHoverId)document.querySelector('#nodes [data-node="'+CSS.escape(connectionHoverId)+'"]')?.classList.remove('pointer-hover');
+  connectionHoverId=id;
+  if(id)document.querySelector('#nodes [data-node="'+CSS.escape(id)+'"]')?.classList.add('pointer-hover');
+  updateConnectionHover();paintNetworkHover();
+}
+
 // Independent, reversible orbital motion; no persisted graph/layout changes.
 let orbitPlaying=false, orbitFrame=0, orbitLast=0, orbitFollow:string|null=null, orbitZoom=1;
 const orbitPhase=new Map<number,number>();
@@ -276,6 +326,13 @@ function syncSatellitePlan(s:GraphState){
   if(selected){
     const prev=satelliteTrail.indexOf(selected),parent=satellitePlans.findIndex(p=>p.ids.includes(selected));
     trail=prev>=0?satelliteTrail.slice(0,prev+1):parent>=0?[...satelliteTrail.slice(0,parent+1),selected]:[selected];
+    const relation=(a:string,b:string)=>s.edges.some(e=>!e.primary&&['FRIEND','KENNT','FAMILIE','EHE','ELTERNTEIL','VATER_VON'].includes(e.type)&&((e.from===a&&e.to===b)||(e.from===b&&e.to===a)));
+    const chain=[root(s),...trail];
+    // Never imply a direct connection when a point is selected from the belt.
+    if(!chain.every((id,i)=>pos.has(id)&&(!i||relation(chain[i-1],id)))){
+      const shortest=shortestContactRoutes(s,root(s),selected).find(p=>p.every(id=>pos.has(id)));
+      trail=shortest?shortest.slice(1):[selected];
+    }
   }
   const plans:SatellitePlan[]=[],used=new Set(trail);
   for(let i=0;i<trail.length;i++){
@@ -428,7 +485,14 @@ function ensureOrbitFrame(){if(!orbitFrame){orbitLast=0;orbitFrame=requestAnimat
 function followOrbitNode(id:string){
   activeLabelOffsets.clear();
   if(!connectionsView()||!pos.get(id)?.depth)return;
-  orbitFollowLeft=Math.cos((pos.get(id)?.ang??0)+orbitCamera)<0;orbitFollow=id;orbitTargetCamera=-(pos.get(id)?.ang??0)+(orbitFollowLeft?Math.PI:0);orbitZoom=Math.min(1.3,Math.max(.58,view.k*1.28));placePop(true);ensureOrbitFrame();
+  orbitFollowLeft=Math.cos((pos.get(id)?.ang??0)+orbitCamera)<0;orbitFollow=id;orbitTargetCamera=-(pos.get(id)?.ang??0)+(orbitFollowLeft?Math.PI:0);orbitZoom=Math.min(1.3,Math.max(.58,view.k*1.28));
+  const target=pos.get(id)!;
+  const route=[root(S()),...satelliteTrail].map(k=>pos.get(k)).filter((p):p is NonNullable<typeof p>=>!!p);
+  if(route.length>2){
+    const extent=Math.max(...route.map(p=>Math.hypot(p.x-target.x,p.y-target.y)));
+    if(extent>0)orbitZoom=Math.min(orbitZoom,Math.max(.22,(Math.min(innerWidth*.5-80,orbitFocusY()-48)/extent)));
+  }
+  placePop(true);ensureOrbitFrame();
 }
 function installOrbit(){
   const make=(id:string,label:string,title:string,action:()=>void)=>{
@@ -491,22 +555,14 @@ function updateConnectionHover(){
   if(connectionsView())updateOrbitEdges();
 }
 function installConnectionHover(){
-  let previousX=NaN,previousY=NaN;
-  const setHover=(id:string|null)=>{
-    if(id===connectionHoverId)return;
-    if(connectionHoverId)document.querySelector('#nodes [data-node="'+CSS.escape(connectionHoverId)+'"]')?.classList.remove('pointer-hover');
-    connectionHoverId=id;
-    if(id){const g=document.querySelector('#nodes [data-node="'+CSS.escape(id)+'"]');g?.classList.add('pointer-hover');const p=pos.get(id),t=g?.querySelector('.connection-name'),dot=g?.querySelector('.dot');if(p&&t&&dot){const a=p.ang??0,left=labelLeft(id,a),r=Number(dot.getAttribute('r'))+5;t.setAttribute('x',String(left?-r:r));t.setAttribute('text-anchor',left?'end':'start');t.setAttribute('transform','rotate('+(a*180/Math.PI+(left?180:0))+')');}}
-    updateConnectionHover();
-  };
   svg.addEventListener('pointermove',ev=>{
     if(!connectionsView()&&!connectionFocus())return;
-    if(ev.clientX===previousX&&ev.clientY===previousY)return;
-    previousX=ev.clientX;previousY=ev.clientY;
-    if(drag||rotDrag){setHover(null);return;}
-    setHover((ev.target as Element).closest('[data-node]')?.getAttribute('data-node')??null);
+    hoverPointer={x:ev.clientX,y:ev.clientY};
+    if(drag||rotDrag){setConnectionHover(null);return;}
+    const target=ev.target as Element;
+    setConnectionHover(connectionsView()?networkHit(ev.clientX,ev.clientY,target):target.closest('[data-node]')?.getAttribute('data-node')??null);
   });
-  svg.addEventListener('pointerleave',()=>{previousX=previousY=NaN;setHover(null);});
+  svg.addEventListener('pointerleave',()=>{hoverPointer=null;setConnectionHover(null);});
 }
 
 let contactIds = new Set<string>(), friendIds = new Set<string>();
@@ -667,6 +723,7 @@ function renderConnections(s:GraphState,eg:Element,ng:Element) {
   const visibleEdge=(a:string,b:string)=>!!selected&&(a===selected||b===selected||onChain(a,b));
   // The belt is batched by orbital radius and approximate hue. Unrevealed indirect
   // contacts require no individual DOM nodes, labels, hit areas or relationship paths.
+  beltHitPoints.clear();
   const batches=new Map<string,{r:number;color:string;strong:boolean;d:string;count:number}>();
   for(const [id,p] of pos){
     if(!indirectDistances.has(id)||revealed.has(id)||p.r===undefined||p.a0===undefined)continue;
@@ -675,6 +732,7 @@ function renderConnections(s:GraphState,eg:Element,ng:Element) {
     const batch=batches.get(key)??{r:radius,color,strong,d:'',count:0};
     let hash=0;for(const c of id)hash=(Math.imul(hash,31)+c.charCodeAt(0))>>>0;
     const rr=Math.max(proximityRadii[3]+38,p.r+((hash%1001)/1000-.5)*48);
+    beltHitPoints.set(id,{r:rr,a:p.a0,orbit:radius});
     const x=rr*Math.cos(p.a0),y=rr*Math.sin(p.a0);
     batch.d+='M'+x.toFixed(2)+','+y.toFixed(2)+'h.01';batch.count++;batches.set(key,batch);
   }
@@ -693,7 +751,7 @@ function renderConnections(s:GraphState,eg:Element,ng:Element) {
   // Only actual personal relations to the owner; hidden at overview scale.
   for(const e of s.edges){
     if(e.primary||!['FRIEND','KENNT','FAMILIE','EHE','ELTERNTEIL','VATER_VON'].includes(e.type)||!(e.from===r||e.to===r))continue;
-    const id=e.from===r?e.to:e.from,p=pos.get(id);if(!p||!visibleEdge(r,id)||nodeById(s,id)?.connectionMind)continue;
+    const id=e.from===r?e.to:e.from,p=pos.get(id);if(!p||!visibleEdge(r,id)||(nodeById(s,id)?.connectionMind&&!onChain(r,id)))continue;
     const l=Math.hypot(p.x,p.y)||1,begin=48,end=l-11;
     el('path',{d:'M'+p.x/l*begin+','+p.y/l*begin+' L'+p.x/l*end+','+p.y/l*end,class:'connections-spoke friend owner-route-only','data-connection-from':r,'data-connection-to':id},eg);
   }
@@ -709,6 +767,7 @@ function renderConnections(s:GraphState,eg:Element,ng:Element) {
     el('path',{d,class:'hit'},g);
     el('title',{},g).textContent=(nodeById(s,e.from)?.title??e.from)+' · '+(e.type==='HISTORISCHE_VERMITTLUNG'?'historische Kontaktvermittlung':e.type==='VATER_VON'?'Vater von':e.type==='EHE'?'verheiratet':e.type==='ELTERNTEIL'?'Elternteil von':e.type==='FAMILIE'?'Familie':'kennt')+' · '+(nodeById(s,e.to)?.title??e.to);
   }
+  for(const line of eg.querySelectorAll('.mind-peer-line'))eg.appendChild(line);
   const rayDefs=el('defs',{},eg);
   const commonGlow=el('radialGradient',{id:'friend-glow-shared'},rayDefs);
   for(const [offset,opacity] of [[0,.72],[.63,.72],[.79,.4],[1,0]])el('stop',{offset,'stop-color':'#fff4a0','stop-opacity':opacity},commonGlow);
@@ -739,11 +798,11 @@ function renderConnections(s:GraphState,eg:Element,ng:Element) {
     t.textContent=own?(n.title.trim()[0]??"M").toUpperCase():n.title;
     if(friend&&!own){const width=measure.measureText(n.title).width;const limit=p.depth===3?112:98;const fs=Math.min(9,9*limit/Math.max(1,width));t.setAttribute('style','--quiet-font:'+fs.toFixed(2)+'px');}
     if(degree)g.classList.add('network-indirect');
-    if(selected){if(id===selected||known.has(id))g.classList.add('known-to-selection');else g.classList.add('outside-selection');}
+    if(selected){if(id===selected||known.has(id)||satelliteTrail.includes(id))g.classList.add('known-to-selection');else g.classList.add('outside-selection');}
     if(satelliteMembers().has(id))g.classList.add('local-satellite');
     if(connectionHoverId===id)g.classList.add('pointer-hover');
   }
-  updateConnectionHover();
+  updateConnectionHover();paintNetworkHover();
 }
 function installNetworkManager(){
  const b=document.createElement('button');b.id='network-manager-btn';b.textContent=tr('Netzwerk','Network');$('hud').prepend(b);
@@ -1098,6 +1157,14 @@ function applyView(follow = true) {
   if(font!==lastViewFont){lastViewFont=font;svg.style.setProperty('--fs',font+'px');svg.style.setProperty('--zf',(Number(font)/13).toFixed(3));}
   if(isNetwork){const m=document.querySelector('#nodes .connection-person.owner .connection-name');m?.setAttribute('transform','rotate('+(-cameraAngle()*180/Math.PI)+')');}
   arrangeActiveLabels();
+  if(isNetwork){
+    if(hoverPointer&&!drag&&!rotDrag&&performance.now()-lastHoverScan>90){
+      lastHoverScan=performance.now();
+      const t=document.elementFromPoint(hoverPointer.x,hoverPointer.y);
+      if(t&&svg.contains(t))setConnectionHover(networkHit(hoverPointer.x,hoverPointer.y,t));else setConnectionHover(null);
+    }
+    paintNetworkHover();
+  }
   if(connectionsView()&&orbitFollow){
     const g=document.querySelector('#nodes [data-node="'+CSS.escape(orbitFollow)+'"]');
     const t=g?.querySelector('.connection-name'),dot=g?.querySelector('.dot');
@@ -1659,8 +1726,16 @@ function okLineHtml(id: string) {
   return `<div class="okline" title="${tr(`Was ${esc(n.title)} tut, wenn du OK gibst (Stand ${esc(n.okNext.at.slice(0, 16).replace('T', ' '))})`, `What ${esc(n.title)} does when you give OK (as of ${esc(n.okNext.at.slice(0, 16).replace('T', ' '))})`)}"><span class="okl">${tr('Bei OK:', 'On OK:')}</span><b>${esc(n.okNext.text)}</b>${q ? `<i>${q - okUsedToday(id)}/${q}</i>` : ''}<span class="okbtn${busy ? ' off' : ''}" data-a="ok" title="${busy ? tr('Bot arbeitet gerade', 'Bot is working right now') : tr('Freigeben – der Bot führt das jetzt aus', 'Approve – the bot runs this now')}">OK</span></div>`;
 }
 
+function ownerRouteHtml(n:GraphNode){
+ const s=S(),owner=root(s);
+ const path=shortestContactRoutes(s,owner,n.id)[0];
+ const current=[owner,...satelliteTrail];
+ const active=connectionsView()&&current.at(-1)===n.id&&current.length>1&&current.every((id,i)=>i===0||s.edges.some(e=>!e.primary&&['FRIEND','KENNT','FAMILIE','EHE','ELTERNTEIL','VATER_VON'].includes(e.type)&&((e.from===current[i-1]&&e.to===id)||(e.to===current[i-1]&&e.from===id))))?current:path;
+ return '<section class="person-section person-owner-route"><h4>'+tr('Weg zu dir','Path to you')+'</h4>'+
+ (active?'<div class="owner-route-steps">'+active.map((id,i)=>i===0?'<b>'+esc(nodeById(s,id)?.title??id)+'</b>':(i===active.length-1?'<b>'+esc(n.title)+'</b>':'<button data-a="person-neighbour" data-person="'+esc(id)+'">'+esc(nodeById(s,id)?.title??id)+'</button>')).join('<span aria-hidden="true">→</span>')+'</div><small>'+ (active.length-1)+' '+tr('Verbindungen','connections')+'</small>':'<div class="hint">'+tr('Kein dokumentierter Verbindungspfad.','No documented connection path.')+'</div>')+'</section>';
+}
 function personProfileHtml(n:GraphNode){
- if(n.remote?.network)return '<div class="mhead"><span class="ttl">'+esc(n.title)+'</span><span class="sp"></span><span class="ic path-icon" data-a="focus-path">⇥</span><span class="ic" data-a="close">×</span></div><div class="body person-body"><p>'+esc(n.connectionSkills?.[0]?.label??'')+'</p><p class="hint">'+esc('Shared by '+n.remote.origin+' · read only')+'</p></div>';
+ if(n.remote?.network)return '<div class="mhead"><span class="ttl">'+esc(n.title)+'</span><span class="sp"></span><span class="ic path-icon" data-a="focus-path">⇥</span><span class="ic" data-a="close">×</span></div><div class="body person-body"><p>'+esc(n.connectionSkills?.[0]?.label??'')+'</p><p class="hint">'+esc('Shared by '+n.remote.origin+' · read only')+'</p>'+ownerRouteHtml(n)+'</div>';
  const s=S(),requests=n.connectionRequests??[],skills=[...new Set((n.connectionSkills??[]).map(k=>k.label))];
  const profile=n.connectionProfile;
  const headline=profile?.headline||skills.slice(0,3).join(' · ')||'Berufliches Profil noch offen';
@@ -1678,6 +1753,7 @@ function personProfileHtml(n:GraphNode){
  return '<div class="mhead"><span class="ttl" data-rename="'+esc(n.id)+'">'+esc(n.title)+'</span><span class="sp"></span>'+focus+'<span class="ic" data-a="big" title="Vergrößern">⤢</span><span class="ic" data-a="close" title="Schließen">×</span></div>'+
  '<div class="person-meta person-headline">'+esc(headline)+'</div>'+
  '<div class="body person-body">'+(profile?.bio?'<div class="person-bio">'+esc(profile.bio)+'</div>':'')+
+ ownerRouteHtml(n)+
  '<section class="person-section"><h4>Wer kennt diese Person?</h4>'+(related.length?'<div class="person-neighbours">'+related.slice(0,4).map(personLink).join('')+'</div>'+(related.length>4?'<details><summary>Weitere '+(related.length-4)+' Verbindungen</summary>'+related.slice(4).map(personLink).join('')+'</details>':''):'<div class="hint">Noch keine bestätigte Verbindung</div>')+'</section>'+
  (skills.length?'<section class="person-section person-plus"><h4><i>+</i> Kompetenzen</h4><div class="person-skill-tags">'+skills.slice(0,12).map(x=>'<span>'+esc(x)+'</span>').join('')+'</div></section>':'')+
  (requests.length?'<section class="person-section person-minus"><h4><i>−</i> Gesuche</h4>'+requests.map(q=>'<div class="person-request"><div>'+esc(q.text)+'</div>'+(q.simulation?'<small>Simulation – keine echte Anfrage</small>':'')+'<button data-a="request-activate" data-request="'+esc(q.id)+'">Weg finden</button></div>').join('')+resultHtml+'</section>':'')+
@@ -2579,8 +2655,30 @@ async function sendInput() {
 
 let lastMapClick:{key:string;at:number;x:number;y:number}|null=null;
 let lastFocusClick=0;
+let networkClickTimer:number|undefined;
+function selectNetworkPerson(id:string,fullPath:boolean){
+  if(!connectionsView()||id===root(S())||!pos.has(id))return;
+  menuOpen=false;childInput=false;modelMenu=false;nodeMenu=null;replyKey=null;detailsOpen=false;minimized=false;ownerChat=false;
+  if(fullPath){
+    const routes=shortestContactRoutes(S(),root(S()),id);
+    const path=routes.find(p=>p.every(k=>pos.has(k)));
+    satelliteTrail=path?path.slice(1):[id];
+    satellitePlans=[];satellitePoints.clear();satelliteMoving=false;
+    if(!path)note(tr('Kein dokumentierter Verbindungspfad vorhanden.','No documented connection path.'));
+    orbitPlaying=true;
+  }
+  sel={kind:'node',id};
+  draw();followOrbitNode(id);orbitButton();ensureOrbitFrame();
+}
 svg.addEventListener('dblclick',(ev)=>{
   ev.preventDefault();
+  if(connectionsView()){
+    const id=networkHit(ev.clientX,ev.clientY,ev.target as Element);
+    if(id&&id!==root(S())&&performance.now()-lastFocusClick>350){
+      window.clearTimeout(networkClickTimer);lastMapClick=null;lastFocusClick=performance.now();selectNetworkPerson(id,true);
+    }
+    return;
+  }
   if(!(ev.target as Element).closest('[data-node],[data-edge]')&&focusId&&performance.now()-lastFocusClick>600)setFocus(null);
 });
 
@@ -2599,6 +2697,21 @@ svg.addEventListener('click', async (ev) => {
   }
   const nodeEl = t.closest('[data-node]');
   const nid = nodeEl?.getAttribute('data-node');
+  if(connectionsView()){
+    const id=networkHit(ev.clientX,ev.clientY,t);
+    if(id&&id!==root(S())){
+      const now=performance.now(),key='node:'+id;
+      if(lastMapClick?.key===key&&now-lastMapClick.at<500&&Math.hypot(ev.clientX-lastMapClick.x,ev.clientY-lastMapClick.y)<15){
+        window.clearTimeout(networkClickTimer);lastMapClick=null;lastFocusClick=now;selectNetworkPerson(id,true);return;
+      }
+      window.clearTimeout(networkClickTimer);lastMapClick={key,at:now,x:ev.clientX,y:ev.clientY};
+      // Let a real double-click arrive before moving the camera on a single click.
+      if(ev.detail>0)networkClickTimer=window.setTimeout(()=>{lastMapClick=null;selectNetworkPerson(id,false);},300);
+      else selectNetworkPerson(id,false);
+      return;
+    }
+    window.clearTimeout(networkClickTimer);lastMapClick=null;
+  }
   if (nid && sel?.kind === 'node' && sel.id === nid && minimized) { minimized = false; renderPop(); return; }
   minimized = false;
   const edgeEl = t.closest('[data-edge]');
@@ -3002,7 +3115,7 @@ let dragged = false;
 let rotDrag: { a: number; rot: number } | null = null;
 const angleAt = (x: number, y: number) => Math.atan2(y - view.y, x - view.x); // centre = owner (origin)
 svg.addEventListener('pointerdown', (ev) => {
-  if ((ev.target as Element).closest('[data-node],[data-edge]')) return;
+  if ((ev.target as Element).closest('[data-node],[data-edge]')||(connectionsView()&&networkHit(ev.clientX,ev.clientY,ev.target as Element))) return;
   if (ev.altKey && (connectionsView()||mode === 'circle') && !focusId) { rotDrag = { a: angleAt(ev.clientX, ev.clientY), rot:connectionsView()?connectionRot:rot }; dragged = false; return; }
   orbitFollow=null;
   drag = { x: ev.clientX, y: ev.clientY, vx: view.x, vy: view.y };
@@ -3089,7 +3202,7 @@ function updatePlaneBtn() {
   if(focusId){b.textContent=tr('← Gesamtansicht','← Overview');b.title=tr('Fokus verlassen','Exit focus');}
   const cp=document.getElementById('connection-tools');if(cp)cp.hidden=true;
   const nm=document.getElementById('network-manager-btn');if(nm)nm.hidden=!connectionsView();
-  if(!connectionsView()){orbitPlaying=false;orbitFollow=null;orbitCamera=0;satellitePlans=[];satelliteTrail=[];satellitePoints.clear();satelliteMoving=false;}orbitButton();
+  if(!connectionsView()){hoverPointer=null;connectionHoverId=null;beltHitPoints.clear();orbitPlaying=false;orbitFollow=null;orbitCamera=0;satellitePlans=[];satelliteTrail=[];satellitePoints.clear();satelliteMoving=false;}orbitButton();
   for(const id of ['layout-btn','lines-btn','rotor']){const ctl=document.getElementById(id);if(ctl)ctl.hidden=id==='rotor'?!!focusId||(!connectionsView()&&mode!=='circle'):connectionsView();}
   updateDial();
   let routeInfo=document.getElementById('request-route-info');

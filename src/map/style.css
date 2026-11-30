@@ -680,3 +680,15 @@ body.offline #map { opacity:.55; }
 #network-manager input:not([type=checkbox]),#network-manager select,#network-manager button{font:inherit;border:1px solid #ccc;border-radius:5px;padding:6px;margin:3px;background:white}
 #network-manager .net-people{max-height:220px;overflow:auto;display:grid;gap:3px;border:1px solid #eee;padding:6px}
 #network-manager .net-people label[hidden]{display:none}
+
+/* One screen-sized hover marker for every contact, including batched asteroid points. */
+.network-map .network-point-hover{pointer-events:none}
+.network-map .point-hover-ring{fill:#ffe34a;fill-opacity:.65;stroke:#a87900;stroke-width:1.7}
+.network-map .point-hover-name{fill:#303940;stroke:#fff;stroke-width:4px;paint-order:stroke;font:650 13px system-ui;stroke-linejoin:round}
+.network-map .connection-person:not(.owner).pointer-hover .connection-name{visibility:hidden}
+.network-map .connections-relation.orbit-chain path:not(.hit){stroke:#d5ac32;stroke-width:2}
+
+#pop .person-owner-route{border:1px solid #e8d8a6;border-radius:7px;padding:8px;margin:8px 0;background:#fffcf3}
+#pop .owner-route-steps{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:12px;line-height:1.45}
+#pop .owner-route-steps button{border:0;background:transparent;color:#8d6c16;font:inherit;padding:0;text-decoration:underline;cursor:pointer}
+#pop .person-owner-route small{display:block;margin-top:5px;color:#827044;font-size:10px}
