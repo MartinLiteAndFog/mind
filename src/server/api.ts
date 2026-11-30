@@ -4,14 +4,15 @@ import { migrateOwner, normalize } from '../core/io.ts';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFileSync, existsSync, statSync, renameSync } from 'node:fs';
-import { readState, writeState, storeSourceFile, safeDataPath, writeTask, listReports, DATA_DIR } from './store.ts';
+import { readState, writeState, storeSourceFile, safeDataPath, writeTask, listReports, DATA_DIR, APP_DIR } from './store.ts';
 import { readPreview, startPreview, applyPreview, startNightly, cleanupRunning } from './cleanup.ts';
 import { normalize as normalizeState } from '../core/io.ts';
 import { starterState as starterOf } from '../core/seed.ts';
-import { startHub, hubStatus, setHub, contacts, syncShares } from './hub.ts';
+import { configureNetworkShare, startHub, hubStatus, setHub, contacts, syncShares, writeRemote, writeRemoteFile, fetchRemoteFile } from './hub.ts';
 import { NODES_DIR, startRun, dgCommand, runs, setApiBase, ensureBin, ensureTestBot, restoreInbox, chatPending, cancelRun, newSection, updateBot, discardPending, listNodeFiles, readNodeFile, nodeFilePath, okCascade, blockerSweep, fillOk, queued, autoStatus, setAuto, autoActive } from './bots.ts';
 import { spawn, execFileSync } from 'node:child_process';
 import { synth, publicTts, saveTts } from './tts.ts';
+import { isResearchNode, askWhy, researchStatus } from './research.ts';
 import { handleMcp, connectorToken, rotateToken, tunnelStatus, setConnector, startTunnel, restartTunnel, setFixedTunnel } from './mcp.ts';
 
 let serverPort = 5180;
@@ -58,6 +59,18 @@ export const handler = async (req: IncomingMessage, res: ServerResponse, next: (
   }
   if (!url.pathname.startsWith('/api/')) return next();
   try {
+    if (url.pathname === '/api/skill-spectrum' && req.method === 'POST') {
+      const raw=JSON.parse((await body(req)).toString('utf8'));
+      if(!Array.isArray(raw)||raw.length>300||raw.some(x=>!x||typeof x.sector!=='string'||typeof x.label!=='string'||x.sector.length>100||x.label.length>160))return send(res,400,{error:'Invalid skills'});
+      const output=await new Promise<string>((resolve,reject)=>{
+        const child=spawn('/usr/bin/swift',[join(APP_DIR,'scripts','skill-spectrum.swift')],{stdio:['pipe','pipe','pipe']});
+        let out='',err='';const timer=setTimeout(()=>{child.kill();reject(new Error('Embedding timeout'))},15000);
+        child.stdout.on('data',c=>out+=c);child.stderr.on('data',c=>err+=c);
+        child.on('error',e=>{clearTimeout(timer);reject(e)});child.on('close',code=>{clearTimeout(timer);code===0?resolve(out):reject(new Error(err.slice(0,500)))});
+        child.stdin.end(JSON.stringify(raw));
+      });
+      return send(res,200,JSON.parse(output));
+    }
     if (url.pathname === '/api/health') return send(res, 200, { ok: true, dataDir: DATA_DIR });
     if (url.pathname === '/api/state' && req.method === 'GET') {
       const st = readState();
@@ -94,11 +107,31 @@ export const handler = async (req: IncomingMessage, res: ServerResponse, next: (
     if (url.pathname === '/api/cleanup' && req.method === 'GET') return send(res, 200, { preview: readPreview(), running: cleanupRunning(), nightly: !!normalizeState(readState() ?? starterOf()).cleanupNightly });
     if (url.pathname === '/api/cleanup/start' && req.method === 'POST') return send(res, 200, { preview: startPreview() });
     if (url.pathname === '/api/cleanup/apply' && req.method === 'POST') { const b = JSON.parse((await body(req)).toString('utf8')); return send(res, 200, applyPreview(Array.isArray(b.ids) ? b.ids : [])); }
+    if(url.pathname==='/api/network-share'&&req.method==='POST'){
+      const b=JSON.parse((await body(req)).toString('utf8'));
+      if(!Array.isArray(b.mindIds)||!Array.isArray(b.personIds)||b.mindIds.length>100||b.personIds.length>10000||[...b.mindIds,...b.personIds].some(x=>typeof x!=='string'))return send(res,400,{error:'Invalid selection'});
+      try{return send(res,200,await configureNetworkShare(b.mindIds,b.personIds));}catch(e){return send(res,400,{error:(e as Error).message});}
+    }
     if (url.pathname === '/api/hub' && req.method === 'GET') return send(res, 200, hubStatus());
     if (url.pathname === '/api/hub/contacts' && req.method === 'GET') {
       try { return send(res, 200, { contacts: await contacts(), shares: hubStatus().shares }); } catch (e) { return send(res, 200, { contacts: [], shares: [], error: (e as Error).message }); }
     }
     if (url.pathname === '/api/hub/sync' && req.method === 'POST') { try { await syncShares(); } catch { /* offline */ } return send(res, 200, { ok: true }); }
+    // Änderungen an einem gespiegelten Ast: gehen als haltbare Post an das Mind des Eigentümers.
+    if (url.pathname === '/api/hub/write' && req.method === 'POST') {
+      const b = JSON.parse((await body(req)).toString('utf8'));
+      try { return send(res, 200, await writeRemote(String(b.nodeId ?? ''), String(b.cmd ?? ''), Array.isArray(b.args) ? b.args.map(String) : [], b.expect ?? null)); }
+      catch (e) { return send(res, 400, { error: (e as Error).message }); }
+    }
+    if (url.pathname === '/api/hub/file' && req.method === 'GET') {
+      try { return send(res, 200, await fetchRemoteFile(url.searchParams.get('id') ?? '', url.searchParams.get('path') ?? '')); }
+      catch (e) { return send(res, 400, { error: (e as Error).message }); }
+    }
+    if (url.pathname === '/api/hub/file' && req.method === 'PUT') {
+      const b = JSON.parse((await body(req)).toString('utf8'));
+      try { return send(res, 200, await writeRemoteFile(String(b.nodeId ?? ''), String(b.path ?? ''), String(b.content ?? ''), String(b.baseHash ?? ''))); }
+      catch (e) { return send(res, 400, { error: (e as Error).message }); }
+    }
     if (url.pathname === '/api/hub' && req.method === 'PUT') {
       const b = JSON.parse((await body(req)).toString('utf8'));
       try { return send(res, 200, await setHub(String(b.url ?? ''), String(b.key ?? ''), b.enabled !== false)); } catch (e) { return send(res, 400, { error: (e as Error).message }); }
@@ -114,6 +147,16 @@ export const handler = async (req: IncomingMessage, res: ServerResponse, next: (
       if (!r) return send(res, 204, '', 'text/plain');
       if ('error' in r) return send(res, 502, r);
       res.statusCode = 200; res.setHeader('Content-Type', 'audio/mpeg'); return res.end(r.mp3);
+    }
+    if (url.pathname === '/api/research') {
+      const s = normalizeState(readState() ?? starterOf()); const id = url.searchParams.get('id') ?? '';
+      return send(res, 200, { ...researchStatus(), inScope: id ? isResearchNode(s, id) : null });
+    }
+    if (url.pathname === '/api/why') {
+      const s = normalizeState(readState() ?? starterOf()); const id = url.searchParams.get('id') ?? ''; const q = (url.searchParams.get('q') ?? '').trim();
+      if (!q) return send(res, 400, { error: t('Frage fehlt', 'question missing') });
+      if (!researchStatus().enabled) return send(res, 400, { error: t('ZEP_API_KEY fehlt beim Mind-Server.', 'ZEP_API_KEY missing on the Mind server.') });
+      try { return send(res, 200, { hits: await askWhy(s, id, q) }); } catch (e) { return send(res, 502, { error: String((e as Error).message) }); }
     }
     if (url.pathname === '/api/node-files') return send(res, 200, listNodeFiles(url.searchParams.get('id') ?? ''));
     if (url.pathname === '/api/node-raw') {

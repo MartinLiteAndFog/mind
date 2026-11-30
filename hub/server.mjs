@@ -12,7 +12,10 @@
 //   DELETE /v1/shares/:id           – owner stops sharing / member leaves
 //   POST /v1/connect-invite · POST /v1/connect · GET /v1/contacts · DELETE /v1/contacts/:id – connections between Minds
 //   POST /v1/shares/:id/members {mindId} · DELETE /v1/shares/:id/members/:mindId        – share with a connection
+//   POST /v1/shares/:id/writers {mindId} · DELETE /v1/shares/:id/writers/:mindId        – may this member change things?
+//   POST /v1/shares/:id/file {nodeId, path}  – fetch a file from the owner's Mind on demand (owner must be online)
 //   POST /v1/mail · POST /v1/ack     – durable messages between Minds (kept until the recipient confirms; pushed via poll)
+//                                      kinds: ask | answer | write | filewrite; write/filewrite need the writer permission
 import { createServer } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, renameSync, existsSync } from 'node:fs';
@@ -99,7 +102,7 @@ function auth(req) {
   return { id, m };
 }
 function register(b, allowed) {
-  const { mindId, secret, name, mcpToken } = b;
+  const { mindId, secret, name, mcpToken, lang } = b;
   if (!/^[\w-]{8,64}$/.test(mindId || '') || String(secret || '').length < 24) return { error: 'mindId/secret invalid' };
   const m = db.minds[mindId];
   if (m) { if (!eq(m.secretHash, sha(secret))) return { error: 'wrong secret' }; }
@@ -110,6 +113,7 @@ function register(b, allowed) {
   }
   const mm = db.minds[mindId];
   if (name) mm.name = String(name).slice(0, 60);
+  if (lang === 'de' || lang === 'en') mm.lang = lang;
   if (mcpToken) mm.mcpHash = sha(mcpToken);
   mm.lastSeen = now(); save();
   return { ok: true };
@@ -117,7 +121,31 @@ function register(b, allowed) {
 const shareView = (id, s, mindId) => ({
   id, title: s.title, rootId: s.rootId, owner: db.minds[s.owner]?.name ?? '?', ownerId: s.owner, own: s.owner === mindId, ownerOnline: online(db.minds[s.owner]),
   members: s.members.map((x) => db.minds[x]?.name ?? '?'), memberIds: s.members, at: s.at, snapshot: s.owner === mindId ? undefined : s.snapshot,
+  writers: s.writers ?? [], canWrite: (s.writers ?? []).includes(mindId), ownerLang: db.minds[s.owner]?.lang ?? 'en',
 });
+
+// Obergrenze für Schreibposten je Freigabe und Stunde – begrenzt den Schaden eines Fehlers auf der Gegenseite.
+const WRITES_PER_HOUR = 60;
+const MAX_DATA = 50_000; // derselbe Deckel wie auf text – sonst führt data daran vorbei
+function capData(d) {
+  if (!d || typeof d !== 'object') return null;
+  const out = {};
+  for (const [k, v] of Object.entries(d)) {
+    if (typeof v === 'string') out[k] = v.slice(0, MAX_DATA);
+    else if (Array.isArray(v)) out[k] = v.slice(0, 200).map((x) => String(x).slice(0, MAX_DATA));
+    else if (v === null || typeof v === 'number' || typeof v === 'boolean') out[k] = v;
+  }
+  const total = JSON.stringify(out).length;
+  return total > 4 * MAX_DATA ? null : out;
+}
+const writeCount = new Map(); // shareId -> { hour, n }
+function writeAllowed(shareId) {
+  const hour = Math.floor(Date.now() / 3_600_000);
+  const c = writeCount.get(shareId);
+  if (!c || c.hour !== hour) { writeCount.set(shareId, { hour, n: 1 }); return true; }
+  if (c.n >= WRITES_PER_HOUR) return false;
+  c.n++; return true;
+}
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://hub');
@@ -203,11 +231,21 @@ const server = createServer(async (req, res) => {
       const b = await readBody(req);
       const s = db.shares[b.share];
       if (!s) return sendJson(res, 404, { error: 'no such share' });
-      const kind = b.kind === 'answer' ? 'answer' : 'ask';
-      const to = kind === 'ask' ? s.owner : String(b.to || '');
-      if (kind === 'ask' && !s.members.includes(me.id)) return sendJson(res, 403, { error: 'not a member of this share' });
+      const KINDS = ['ask', 'answer', 'write', 'filewrite'];
+      const kind = KINDS.includes(b.kind) ? b.kind : 'ask';
+      const toOwner = kind !== 'answer';
+      const to = toOwner ? s.owner : String(b.to || '');
+      if (toOwner && !s.members.includes(me.id)) return sendJson(res, 403, { error: 'not a member of this share' });
       if (kind === 'answer' && (s.owner !== me.id || !s.members.includes(to))) return sendJson(res, 403, { error: 'answers go from the owner to members' });
-      deliver(to, { from: me.id, fromName: db.minds[me.id]?.name ?? '?', kind, share: b.share, nodeId: String(b.nodeId || ''), text: String(b.text || '').slice(0, 50000), replyTo: b.replyTo ?? null, ref: b.ref ?? null });
+      if (kind === 'write' || kind === 'filewrite') {
+        if (!(s.writers ?? []).includes(me.id)) return sendJson(res, 403, { error: 'no write permission for this share' });
+        if (!writeAllowed(b.share)) return sendJson(res, 429, { error: `too many changes this hour (max ${WRITES_PER_HOUR})` });
+      }
+      deliver(to, {
+        from: me.id, fromName: db.minds[me.id]?.name ?? '?', kind, share: b.share, nodeId: String(b.nodeId || ''),
+        text: String(b.text || '').slice(0, 50000), replyTo: b.replyTo ?? null, ref: b.ref ?? null,
+        data: capData(b.data),
+      });
       return sendJson(res, 200, { ok: true, online: online(db.minds[to]) });
     }
     if (p === '/v1/ack' && req.method === 'POST') {
@@ -230,7 +268,10 @@ const server = createServer(async (req, res) => {
     const cm = p.match(/^\/v1\/contacts\/([\w-]+)$/);
     if (cm && req.method === 'DELETE') {
       for (const [x, y] of [[me.id, cm[1]], [cm[1], me.id]]) db.contacts[x] = (db.contacts[x] ?? []).filter((z) => z !== y);
-      for (const s of Object.values(db.shares)) { if (s.owner === me.id) s.members = s.members.filter((z) => z !== cm[1]); if (s.owner === cm[1]) s.members = s.members.filter((z) => z !== me.id); }
+      for (const s of Object.values(db.shares)) {
+        const drop = s.owner === me.id ? cm[1] : s.owner === cm[1] ? me.id : null;
+        if (drop) { s.members = s.members.filter((z) => z !== drop); s.writers = (s.writers ?? []).filter((z) => z !== drop); }
+      }
       save(); push(cm[1], { kind: 'sync' });
       return sendJson(res, 200, { ok: true });
     }
@@ -245,7 +286,40 @@ const server = createServer(async (req, res) => {
         save(); push(who, { kind: 'sync' });
         return sendJson(res, 200, { ok: true });
       }
-      if (req.method === 'DELETE' && mm[2]) { s.members = s.members.filter((z) => z !== mm[2]); save(); push(mm[2], { kind: 'sync' }); return sendJson(res, 200, { ok: true }); }
+      if (req.method === 'DELETE' && mm[2]) {
+        s.members = s.members.filter((z) => z !== mm[2]);
+        s.writers = (s.writers ?? []).filter((z) => z !== mm[2]); // wer nicht mehr Mitglied ist, darf auch nicht mehr schreiben
+        save(); push(mm[2], { kind: 'sync' }); return sendJson(res, 200, { ok: true });
+      }
+    }
+
+    // Schreibrecht je Person – nur der Eigentümer, und nur für Mitglieder der Freigabe
+    const wm = p.match(/^\/v1\/shares\/([\w-]+)\/writers(?:\/([\w-]+))?$/);
+    if (wm) {
+      const s = db.shares[wm[1]];
+      if (!s || s.owner !== me.id) return sendJson(res, 403, { error: 'owner only' });
+      s.writers ??= [];
+      if (req.method === 'POST') {
+        const b = await readBody(req); const who = String(b.mindId || '');
+        if (!s.members.includes(who)) return sendJson(res, 403, { error: 'not a member of this share' });
+        if (!s.writers.includes(who)) s.writers.push(who);
+        save(); push(who, { kind: 'sync' });
+        return sendJson(res, 200, { ok: true });
+      }
+      if (req.method === 'DELETE' && wm[2]) { s.writers = s.writers.filter((z) => z !== wm[2]); save(); push(wm[2], { kind: 'sync' }); return sendJson(res, 200, { ok: true }); }
+    }
+
+    // Datei aus einem geteilten Ast abrufen: der Hub fragt das Mind des Eigentümers direkt (kein Zwischenspeicher).
+    const fm = p.match(/^\/v1\/shares\/([\w-]+)\/file$/);
+    if (fm && req.method === 'POST') {
+      const s = db.shares[fm[1]];
+      if (!s) return sendJson(res, 404, { error: 'no such share' });
+      if (!s.members.includes(me.id) && s.owner !== me.id) return sendJson(res, 403, { error: 'not your share' });
+      if (!online(db.minds[s.owner])) return sendJson(res, 503, { error: 'the owner\'s Mind is offline' });
+      const b = await readBody(req);
+      const r = await call(s.owner, { kind: 'file', share: fm[1], nodeId: String(b.nodeId || ''), path: String(b.path || '') }, 30_000);
+      if (r.timeout) return sendJson(res, 504, { error: 'the owner\'s Mind did not answer in time' });
+      return sendJson(res, 200, r.result ?? { ok: false, text: 'no answer' });
     }
 
     // Shares
@@ -259,7 +333,7 @@ const server = createServer(async (req, res) => {
       if (existing) return sendJson(res, 200, { id: existing[0] });
       if (Object.values(db.shares).filter((s) => s.owner === me.id).length >= 50) return sendJson(res, 400, { error: 'too many shares' });
       const id = rid('sh_');
-      db.shares[id] = { owner: me.id, rootId: String(b.rootId || ''), title: String(b.title || '').slice(0, 120), members: [], invites: {}, snapshot: null, at: now() };
+      db.shares[id] = { owner: me.id, rootId: String(b.rootId || ''), title: String(b.title || '').slice(0, 120), members: [], writers: [], invites: {}, snapshot: null, at: now() };
       save();
       return sendJson(res, 200, { id });
     }
@@ -287,7 +361,8 @@ const server = createServer(async (req, res) => {
         return sendJson(res, 200, { code, expires: s.invites[sha(code)] });
       }
       if (!sm[2] && req.method === 'DELETE') {
-        if (owner) { for (const x of s.members) push(x, { kind: 'sync' }); delete db.shares[sm[1]]; } else s.members = s.members.filter((x) => x !== me.id);
+        if (owner) { for (const x of s.members) push(x, { kind: 'sync' }); delete db.shares[sm[1]]; }
+        else { s.members = s.members.filter((x) => x !== me.id); s.writers = (s.writers ?? []).filter((x) => x !== me.id); }
         save();
         return sendJson(res, 200, { ok: true });
       }

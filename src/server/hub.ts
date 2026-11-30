@@ -2,18 +2,24 @@
 //  1) the online connector (Claude/ChatGPT → hub → this Mind's MCP handler) – no tunnel or own domain needed,
 //  2) shared branches: own branches are published as snapshots, branches shared by others are mirrored read-only,
 //     and bots/owner can ask the bots of a shared branch.
-import { randomBytes } from 'node:crypto';
+import { NETWORK_ROOT, NETWORK_RELATIONS, networkSnapshot, peerAnchor, ensureNetwork, localPeople, type NetworkSnapshot } from '../core/network-sharing.ts';
+import { randomBytes, createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync, readdirSync, rmSync, realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { readState } from './store.ts';
 import { normalize } from '../core/io.ts';
 import { starterState } from '../core/seed.ts';
-import { nodeById, descendants, children } from '../core/graph.ts';
+import { nodeById, descendants, children, touch } from '../core/graph.ts';
 import { OWNER_ID, OWNER, tr } from '../core/i18n.ts';
 import type { GraphState, GraphNode } from '../core/model.ts';
 import { readSecrets, writeSecrets, connectorToken, handleMcp } from './mcp.ts';
-import { mutate, startRun, listNodeFiles, hiddenFor, addMessage } from './bots.ts';
+import { mutate, startRun, listNodeFiles, hiddenFor, addMessage, dgCommand, readNodeFile, nodeFilePath } from './bots.ts';
+import { checkPartnerTarget, checkFilePath, checkFileWrite, checkReadPath } from './share-write.ts';
 
 type HubCfg = { url: string; key?: string; mindId: string; secret: string; enabled: boolean; owned?: Record<string, string>; done?: string[] };
-type Mail = { id: string; from: string; fromName: string; kind: 'ask' | 'answer'; share: string; nodeId: string; text: string; replyTo: string | null; ref: string | null; at: string };
+type MailKind = 'ask' | 'answer' | 'write' | 'filewrite';
+type WriteData = { cmd?: string; args?: string[]; expect?: string | null; at?: string | null; path?: string; content?: string; baseHash?: string };
+type Mail = { id: string; from: string; fromName: string; kind: MailKind; share: string; nodeId: string; text: string; replyTo: string | null; ref: string | null; at: string; data?: WriteData | null };
 type Remote = NonNullable<GraphNode['remote']>;
 
 const G = globalThis as unknown as { __mindHub?: { gen: number; ok: boolean; err: string; lastPoll: string; shares: unknown[] } };
@@ -44,7 +50,7 @@ async function api(path: string, init: RequestInit & { json?: unknown; timeoutMs
   if (!r.ok) throw new Error(j.error ?? `hub ${r.status}`);
   return j;
 }
-const hello = (c: HubCfg, extra: Record<string, unknown> = {}) => { S(); /* sets the owner name */ return { mindId: c.mindId, secret: c.secret, name: OWNER(), mcpToken: connectorToken(), ...extra }; };
+const hello = (c: HubCfg, extra: Record<string, unknown> = {}) => { const s = S(); /* sets the owner name */ return { mindId: c.mindId, secret: c.secret, name: OWNER(), lang: s.lang ?? 'en', mcpToken: connectorToken(), ...extra }; };
 
 export function hubStatus() {
   const c = cfg();
@@ -99,9 +105,10 @@ async function done(id: string, result: unknown) {
   try { await api('/v1/done', { json: { id, result } }); } catch { /* hub restarted – the caller times out */ }
 }
 
-async function handleJob(job: { id: string; kind: string; msg?: unknown }) {
+async function handleJob(job: { id: string; kind: string; msg?: unknown; share?: string; nodeId?: string; path?: string }) {
   if (job.kind === 'mcp') return done(job.id, await handleMcp(job.msg));
   if (job.kind === 'sync') return syncShares().catch(() => {});
+  if (job.kind === 'file') return done(job.id, readPartnerFile(String(job.share ?? ''), String(job.nodeId ?? ''), String(job.path ?? '')));
 }
 
 // ───────── durable mail between Minds ─────────
@@ -115,7 +122,21 @@ async function handleMail(m: Mail) {
   if (cfg()?.done?.includes(m.id)) return ack([m.id]);
   busy.add(m.id);
   try {
-    if (m.kind === 'ask') {
+    if (m.kind === 'write' || m.kind === 'filewrite') {
+      // Eine abgelehnte Änderung wird genauso beantwortet und quittiert wie eine angenommene –
+      // sonst bietet der Hub sie nach Ablauf der Haltefrist endlos wieder an.
+      let reply: string;
+      try {
+        const r = m.kind === 'write'
+          ? await applyPartnerWrite(m.share, m.from, m.fromName, m.nodeId, m.data ?? {})
+          : await applyPartnerFile(m.share, m.from, m.fromName, m.nodeId, m.data ?? {});
+        reply = r.text;
+        if (r.ok) void syncShares().catch(() => {}); // Ergebnis sofort zurückspiegeln, nicht erst im nächsten Takt
+      } catch (e) {
+        reply = tr(`Abgelehnt: ${(e as Error).message}`, `Rejected: ${(e as Error).message}`);
+      }
+      await api('/v1/mail', { json: { kind: 'answer', to: m.from, share: m.share, nodeId: m.nodeId, text: reply, replyTo: m.id, ref: m.ref } }).catch(() => {});
+    } else if (m.kind === 'ask') {
       let reply: string;
       try { reply = await answerPartner(m.share, m.nodeId, m.text, m.fromName); } catch (e) { reply = tr(`Fehler: ${(e as Error).message}`, `Error: ${(e as Error).message}`); }
       await api('/v1/mail', { json: { kind: 'answer', to: m.from, share: m.share, nodeId: m.nodeId, text: reply, replyTo: m.id, ref: m.ref } });
@@ -134,6 +155,13 @@ async function handleMail(m: Mail) {
 
 // ───────── shares: own side ─────────
 const ownedRoot = (shareId: string) => Object.entries(cfg()?.owned ?? {}).find(([, v]) => v === shareId)?.[0] ?? null;
+
+/** Does this Mind have write permission in one of our shares? Taken from the share list we fetched ourselves,
+ *  not from the kind of mail the hub delivered – the hub should not be able to promote a question to a change. */
+function isWriter(shareId: string, mindId: string): boolean {
+  const sh = (H.shares as { id: string; own?: boolean; writers?: string[] }[]).find((x) => x.id === shareId);
+  return !!sh?.own && (sh.writers ?? []).includes(mindId);
+}
 
 /** Publish a branch; returns a one-time invite code (valid 7 days). */
 export async function shareBranch(rootId: string): Promise<{ code: string; expires: string; shareId: string }> {
@@ -160,22 +188,23 @@ export async function unshareBranch(rootId: string) {
 
 /** Snapshot of a shared branch: structure, status, decisions, recent conversations, file names – no private sub-branches. */
 function snapshotOf(s: GraphState, rootId: string) {
-  const ids = [rootId, ...descendants(s, rootId)].filter((id) => !hiddenFor(s, '__partner__', id) && !nodeById(s, id)?.remote);
+  const ids = (rootId===NETWORK_ROOT?[rootId]:[rootId, ...descendants(s, rootId)]).filter((id) => !hiddenFor(s, '__partner__', id) && !nodeById(s, id)?.remote);
   const set = new Set(ids);
   const title = (id: string) => (id === OWNER_ID ? OWNER() : id.startsWith('partner:') ? id.slice(8) : nodeById(s, id)?.title ?? id);
   return {
     rootId, owner: OWNER(), at: new Date().toISOString(),
+    network: rootId===NETWORK_ROOT?networkSnapshot(s):undefined,
     nodes: ids.map((id) => {
       const n = nodeById(s, id)!;
       const parent = s.edges.find((e) => e.primary && e.to === id)?.from ?? null;
       return {
-        id, parent: id === rootId ? null : parent, title: n.title, type: n.type, summary: n.summary, openPoints: n.openPoints,
-        todos: n.todos ? { pos: n.todos.pos, neg: n.todos.neg } : null, okNext: n.okNext?.text ?? null, bot: !!n.isBot,
-        files: listNodeFiles(id).map((f) => f.path).filter((f) => !/^(CLAUDE|AGENTS)\.md$/.test(f)).slice(0, 40),
-        msgs: s.botMessages.filter((m) => m.to === id || m.from === id).slice(-6).map((m) => ({ at: m.at, from: title(m.from), text: m.text.slice(0, 1500) })),
+        id, parent: id === rootId ? null : parent, title: n.title, type: n.type, summary: rootId===NETWORK_ROOT?'Shared contact overview':n.summary, openPoints: rootId===NETWORK_ROOT?[]:n.openPoints,
+        todos: rootId!==NETWORK_ROOT&&n.todos ? { pos: n.todos.pos, neg: n.todos.neg } : null, okNext: rootId===NETWORK_ROOT?null:n.okNext?.text ?? null, bot: rootId!==NETWORK_ROOT&&!!n.isBot,
+        files: rootId===NETWORK_ROOT?[]:listNodeFiles(id).map((f) => f.path).filter((f) => !/^(CLAUDE|AGENTS)\.md$/.test(f)).slice(0, 40),
+        msgs: rootId===NETWORK_ROOT?[]:s.botMessages.filter((m) => m.to === id || m.from === id).slice(-6).map((m) => ({ at: m.at, from: title(m.from), text: m.text.slice(0, 1500) })),
       };
     }),
-    decisions: s.decisions.filter((d) => set.has(d.nodeId)).slice(-30).map((d) => ({ nodeId: d.nodeId, date: d.date, kind: d.kind, content: d.content, rationale: d.rationale })),
+    decisions: rootId===NETWORK_ROOT?[]:s.decisions.filter((d) => set.has(d.nodeId)).slice(-30).map((d) => ({ nodeId: d.nodeId, date: d.date, kind: d.kind, content: d.content, rationale: d.rationale })),
   };
 }
 async function pushSnapshot(rootId: string, shareId: string) {
@@ -184,9 +213,115 @@ async function pushSnapshot(rootId: string, shareId: string) {
   await api(`/v1/shares/${shareId}/snapshot`, { method: 'PUT', json: { title: n.title, snapshot: snapshotOf(s, rootId) } });
 }
 
+/** A partner changes something in one of our shared branches. Validated against the branch, then run through the
+ *  normal dg path so every existing check and the log entry apply. The owner's Mind stays the single source. */
+export async function applyPartnerWrite(shareId: string, fromMindId: string, fromName: string, nodeId: string, d: WriteData): Promise<{ ok: boolean; text: string }> {
+  const rootId = ownedRoot(shareId);
+  if(rootId===NETWORK_ROOT)return {ok:false,text:'Network snapshots are read-only.'};
+  if (!rootId) return { ok: false, text: tr('Diesen geteilten Ast gibt es nicht mehr.', 'This shared branch no longer exists.') };
+  // Nicht auf die Entscheidung des Hubs verlassen: wir führen die Liste selbst mit und prüfen hier noch einmal.
+  if (!isWriter(shareId, fromMindId)) {
+    return { ok: false, text: tr('Abgelehnt: kein Schreibrecht für diesen Ast.', 'Rejected: no write permission for this branch.') };
+  }
+  const s = S();
+  const bad = checkPartnerTarget({
+    s, rootId, nodeId, cmd: String(d.cmd ?? ''), args: d.args ?? [], expect: d.expect ?? null, at: d.at ?? null,
+    hidden: (id) => hiddenFor(s, '__partner__', id),
+  });
+  if (bad) return { ok: false, text: tr(`Abgelehnt: ${bad}`, `Rejected: ${bad}`) };
+
+  const r = await dgCommand({
+    cmd: String(d.cmd), args: d.args ?? [], node: nodeId, actor: rootId, thread: '', depth: 1,
+    mandate: OWNER_ID, by: `${fromName} (${tr('geteilter Ast', 'shared branch')})`,
+  });
+  return { ok: r.code === 200, text: r.text };
+}
+
+/** Is this node one a partner of `shareId` may touch at all? Returns the branch root, or an error text. */
+function partnerNode(shareId: string, nodeId: string): { rootId: string; s: GraphState } | { error: string } {
+  const rootId = ownedRoot(shareId);
+  if (!rootId) return { error: tr('Diesen geteilten Ast gibt es nicht mehr.', 'This shared branch no longer exists.') };
+  const s = S();
+  if (!nodeById(s, nodeId)) return { error: tr(`Den Knoten ${nodeId} gibt es nicht.`, `Node ${nodeId} does not exist.`) };
+  if (nodeId !== rootId && !descendants(s, rootId).includes(nodeId)) {
+    return { error: tr('Dieser Knoten gehört nicht zum geteilten Ast.', 'This node is not part of the shared branch.') };
+  }
+  if (hiddenFor(s, '__partner__', nodeId)) return { error: tr('Dieser Knoten ist privat.', 'This node is private.') };
+  return { rootId, s };
+}
+
+const sha256 = (t: string) => createHash('sha256').update(t).digest('hex');
+
+/** Keep the previous version before a partner overwrites a file – in a hidden folder, so it neither shows up in
+ *  the file list nor can be read or written by the partner (dot segments are rejected). Last 5 per file. */
+const KEEP_BACKUPS = 5;
+function backupBefore(nodeId: string, rel: string, target: string) {
+  const dir = nodeFilePath(nodeId, '.vorher')!;
+  mkdirSync(dir, { recursive: true });
+  const flat = rel.replace(/\//g, '__');
+  copyFileSync(target, join(dir, `${flat}.${new Date().toISOString().replace(/[:.]/g, '-')}`));
+  try {
+    const mine = readdirSync(dir).filter((f) => f.startsWith(flat + '.')).sort();
+    for (const f of mine.slice(0, Math.max(0, mine.length - KEEP_BACKUPS))) rmSync(join(dir, f), { force: true });
+  } catch { /* Aufräumen ist Kür */ }
+}
+
+/** A partner reads one file of a shared branch. Goes through readNodeFile, which already confines the path,
+ *  refuses binaries and truncates at 200 KB. CLAUDE.md/AGENTS.md stay out, as in the snapshot. */
+export function readPartnerFile(shareId: string, nodeId: string, path: string): { ok: boolean; text: string } {
+  if(ownedRoot(shareId)===NETWORK_ROOT)return {ok:false,text:'Network snapshots contain no files.'};
+  const g = partnerNode(shareId, nodeId);
+  if ('error' in g) return { ok: false, text: g.error };
+  const bad = checkReadPath(path);
+  if (bad) return { ok: false, text: bad };
+  if (!insideNode(nodeId, path)) return { ok: false, text: tr('Der Pfad muss im Ordner des Knotens liegen.', 'The path must lie inside the node folder.') };
+  return readNodeFile(nodeId, path);
+}
+
+/** Does this path really stay inside the node folder once symlinks are resolved? `nodeFilePath` compares strings;
+ *  a symlink a bot left behind would otherwise be a way out of the folder. */
+function insideNode(nodeId: string, rel: string): boolean {
+  const p = nodeFilePath(nodeId, rel);
+  if (!p) return false;
+  const root = nodeFilePath(nodeId, 'x')!.slice(0, -1); // Ordner des Knotens mit abschließendem /
+  try {
+    const realRoot = realpathSync(root);
+    const realTarget = existsSync(p) ? realpathSync(p) : realpathSync(dirname(p));
+    return realTarget === realRoot || realTarget.startsWith(realRoot + '/');
+  } catch { return false; }
+}
+
+/** A partner writes a text file into a shared branch. The previous version is kept beside it before overwriting. */
+export async function applyPartnerFile(shareId: string, fromMindId: string, fromName: string, nodeId: string, d: WriteData): Promise<{ ok: boolean; text: string }> {
+  if(ownedRoot(shareId)===NETWORK_ROOT)return {ok:false,text:'Network snapshots are read-only.'};
+  if (!isWriter(shareId, fromMindId)) {
+    return { ok: false, text: tr('Abgelehnt: kein Schreibrecht für diesen Ast.', 'Rejected: no write permission for this branch.') };
+  }
+  const g = partnerNode(shareId, nodeId);
+  if ('error' in g) return { ok: false, text: tr(`Abgelehnt: ${g.error}`, `Rejected: ${g.error}`) };
+
+  const rel = String(d.path ?? '');
+  const content = String(d.content ?? '');
+  const target = nodeFilePath(nodeId, rel);
+  if (!target || !insideNode(nodeId, rel)) return { ok: false, text: tr('Abgelehnt: Der Pfad muss im Ordner des Knotens liegen.', 'Rejected: the path must lie inside the node folder.') };
+
+  const currentHash = existsSync(target) ? sha256(readFileSync(target, 'utf8')) : '';
+  const bad = checkFileWrite({ path: rel, content, baseHash: String(d.baseHash ?? ''), currentHash });
+  if (bad) return { ok: false, text: tr(`Abgelehnt: ${bad}`, `Rejected: ${bad}`) };
+
+  if (existsSync(target)) backupBefore(nodeId, rel, target);
+  else mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, content, 'utf8');
+
+  const by = `${fromName} (${tr('geteilter Ast', 'shared branch')})`;
+  mutate((s) => touch(s, nodeId, 'datei', tr(`${by}: Datei ${rel} geändert.`, `${by}: file ${rel} changed.`), undefined, currentHash ? `sha256:${currentHash}` : undefined));
+  return { ok: true, text: tr(`ok: ${rel} gespeichert`, `ok: ${rel} saved`) };
+}
+
 /** A partner asks a bot of one of our shared branches. Runs like a connector call: own node folder only, no sending. */
 async function answerPartner(shareId: string, nodeId: string, text: string, from: string): Promise<string> {
   const rootId = ownedRoot(shareId);
+  if(rootId===NETWORK_ROOT)throw new Error('Network snapshots do not grant bot access.');
   if (!rootId) throw new Error('share not found');
   const s = S();
   const inShare = nodeId === rootId || descendants(s, rootId).includes(nodeId);
@@ -195,7 +330,7 @@ async function answerPartner(shareId: string, nodeId: string, text: string, from
   let bot: string | null = nodeId;
   while (bot && !nodeById(s, bot)?.isBot) { bot = bot === rootId ? null : s.edges.find((e) => e.primary && e.to === bot)?.from ?? null; }
   if (!bot) throw new Error(tr('In diesem geteilten Ast arbeitet kein Bot.', 'No bot works in this shared branch.'));
-  const r = await startRun({ nodeId: bot, text, from: `partner:${from}`, edgeId: null, depth: 1, via: 'bot', about: nodeId !== bot ? nodeId : null, viaConnector: true }, true);
+  const r = await startRun({ nodeId: bot, text, from: `partner:${from}`, edgeId: null, depth: 1, via: 'bot', about: nodeId !== bot ? nodeId : null, viaConnector: true, partnerShare: rootId }, true);
   return r.reply ?? r.error ?? '';
 }
 
@@ -223,7 +358,7 @@ export async function syncShares() {
   for (const [rootId, id] of Object.entries(c.owned ?? {})) { try { await pushSnapshot(rootId, id); } catch { /* next round */ } }
   const { shares } = await api('/v1/shares');
   H.shares = shares.map((x: Record<string, unknown>) => ({ ...x, snapshot: undefined }));
-  const joined = (shares as { id: string; own: boolean; owner: string; ownerOnline: boolean; title: string; snapshot: ReturnType<typeof snapshotOf> | null }[]).filter((x) => !x.own);
+  const joined = (shares as { id: string; own: boolean; owner: string; ownerId?:string; ownerOnline: boolean; title: string; canWrite?: boolean; snapshot: ReturnType<typeof snapshotOf> | null }[]).filter((x) => !x.own);
   mutate((s) => {
     // drop mirrors that are gone, then rebuild the current ones
     const keep = new Set(joined.map((x) => x.id));
@@ -234,8 +369,34 @@ export async function syncShares() {
     s.edges = s.edges.filter((e) => !gone.has(e.from) && !gone.has(e.to));
     for (const j of joined) {
       const snap = j.snapshot; if (!snap) continue;
+      if(snap.rootId===NETWORK_ROOT){
+        // Ignore legacy full-branch network snapshots. Only opt-in minimal format is accepted.
+        const net=snap.network as NetworkSnapshot|undefined;
+        if(net?.version!==1||!Array.isArray(net.people)||!Array.isArray(net.edges))continue;
+        const peer=j.ownerId??'', anchor=peerAnchor(s,peer);
+        const rid=mid(j.id,NETWORK_ROOT);
+        const remote=(id:string):Remote=>({share:j.id,origin:j.owner,origId:id,network:true,peerId:peer,bot:false,online:j.ownerOnline,at:snap.at,canWrite:false});
+        s.nodes.push({id:rid,title:j.owner+' · Network',type:'Person',summary:'Shared network · read only',openPoints:[],sourceIds:[],createdAt:snap.at,lastWorkedAt:snap.at,connectionCloseness:5,connectionMind:{name:j.owner,peerId:peer},remote:remote(NETWORK_ROOT)});
+        s.edges.push({id:OWNER_ID+'>'+rid,from:OWNER_ID,to:rid,primary:true,type:'GETEILT',sourceIds:[]});
+        const allowed=new Set(net.people.filter(n=>n&&typeof n.id==='string'&&typeof n.title==='string'&&n.id!=='owner'&&n.id!==NETWORK_ROOT).map(n=>n.id));
+        for(const n of net.people){
+          if(!allowed.has(n.id))continue;
+          const id=mid(j.id,n.id);if(nodeById(s,id))continue;
+          const sector=typeof n.sector==='string'?n.sector.slice(0,100):'Weitere / offen',skill=typeof n.skill==='string'?n.skill.slice(0,160):'';
+          s.nodes.push({id,title:n.title.slice(0,160),type:'Person',summary:'Shared by '+j.owner,openPoints:[],sourceIds:[],createdAt:snap.at,lastWorkedAt:snap.at,connectionCloseness:5,connectionSector:sector,connectionSkills:skill?[{sector,label:skill,source:'Shared Mind'}]:[],remote:remote(n.id)});
+          s.edges.push({id:rid+'>'+id,from:rid,to:id,primary:true,type:'GETEILT',sourceIds:[]});
+        }
+        const map=(id:string)=>id==='owner'?(anchor?.id??rid):mid(j.id,id);
+        for(const e of net.edges){
+          if(!e||!NETWORK_RELATIONS.includes(e.type)||e.from===e.to||![e.from,e.to].every(id=>id==='owner'||allowed.has(id)))continue;
+          const from=map(e.from),to=map(e.to);if(s.edges.some(x=>!x.primary&&x.from===from&&x.to===to))continue;
+          s.edges.push({id:'network:'+j.id+':'+from+'>'+to,from,to,type:e.type,primary:false,sourceIds:[]});
+          if(e.from==='owner'||e.to==='owner'){const n=nodeById(s,e.from==='owner'?to:from);if(n)n.connectionVia=anchor?.id??rid;}
+        }
+        continue;
+      }
       for (const sn of snap.nodes) {
-        const remote: Remote = { share: j.id, origin: j.owner, origId: sn.id, bot: sn.bot, online: j.ownerOnline, at: snap.at, files: sn.files, msgs: sn.msgs };
+        const remote: Remote = { share: j.id, origin: j.owner, origId: sn.id, bot: sn.bot, online: j.ownerOnline, at: snap.at, files: sn.files, msgs: sn.msgs, canWrite: !!j.canWrite };
         s.nodes.push({
           id: mid(j.id, sn.id), title: sn.parent ? sn.title : tr(`${sn.title} (von ${j.owner})`, `${sn.title} (from ${j.owner})`), type: sn.type, summary: sn.summary,
           openPoints: sn.openPoints ?? [], sourceIds: [], lastWorkedAt: snap.at, createdAt: snap.at,
@@ -263,6 +424,47 @@ export async function askRemote(nodeId: string, text: string, onWait: () => void
   return Promise.race([got, late]);
 }
 
+/** Change something in a branch another Mind shares with us. The change is queued at the hub and applied there;
+ *  the answer (accepted or rejected, with the reason) comes back as mail and is recorded at the mirrored node. */
+export async function writeRemote(nodeId: string, cmd: string, args: string[], expect: string | null = null): Promise<{ queued: boolean; online: boolean; error?: string }> {
+  const s = S(); const n = nodeById(s, nodeId);
+  if (!n?.remote) throw new Error(tr('Das ist kein gespiegelter Knoten.', 'That is not a mirrored node.'));
+  if (!n.remote.canWrite) throw new Error(tr('In diesem geteilten Ast darfst du nur lesen.', 'You may only read in this shared branch.'));
+  try {
+    const r = await api('/v1/mail', { json: { kind: 'write', share: n.remote.share, nodeId: n.remote.origId, data: { cmd, args, expect, at: n.remote.at } } });
+    return { queued: true, online: !!r.online };
+  } catch (e) {
+    return { queued: false, online: false, error: String((e as Error).message ?? e) };
+  }
+}
+
+/** Fetch a file from a mirrored node on demand – the hub asks the owner's Mind directly, nothing is cached there. */
+export async function fetchRemoteFile(nodeId: string, path: string): Promise<{ ok: boolean; text: string }> {
+  const s = S(); const n = nodeById(s, nodeId);
+  if (!n?.remote) throw new Error(tr('Das ist kein gespiegelter Knoten.', 'That is not a mirrored node.'));
+  try {
+    const r = await api(`/v1/shares/${n.remote.share}/file`, { json: { nodeId: n.remote.origId, path }, timeoutMs: 35_000 });
+    return { ok: !!r.ok, text: String(r.text ?? '') };
+  } catch (e) {
+    return { ok: false, text: String((e as Error).message ?? e) };
+  }
+}
+
+/** Write a text file into a branch another Mind shares with us. Queued like a change. */
+export async function writeRemoteFile(nodeId: string, path: string, content: string, baseHash: string): Promise<{ queued: boolean; online: boolean; error?: string }> {
+  const s = S(); const n = nodeById(s, nodeId);
+  if (!n?.remote) throw new Error(tr('Das ist kein gespiegelter Knoten.', 'That is not a mirrored node.'));
+  if (!n.remote.canWrite) throw new Error(tr('In diesem geteilten Ast darfst du nur lesen.', 'You may only read in this shared branch.'));
+  const bad = checkFilePath(path);
+  if (bad) return { queued: false, online: false, error: bad };
+  try {
+    const r = await api('/v1/mail', { json: { kind: 'filewrite', share: n.remote.share, nodeId: n.remote.origId, data: { path, content, baseHash } } });
+    return { queued: true, online: !!r.online };
+  } catch (e) {
+    return { queued: false, online: false, error: String((e as Error).message ?? e) };
+  }
+}
+
 // ───────── connections ─────────
 export async function connectLink() {
   const r = await api('/v1/connect-invite', { json: {} });
@@ -288,18 +490,41 @@ export async function acceptLink(input: string) {
   return { peer: j.peer as { id: string; name: string } };
 }
 
-/** Share a branch with connections (replaces the member list). */
-export async function shareWith(rootId: string, mindIds: string[]) {
+/** Share a branch with connections (replaces the member list). `writers` is the subset that may also change things. */
+export async function shareWith(rootId: string, mindIds: string[], writers: string[] = []) {
   let id = cfg()?.owned?.[rootId];
   if (!id && mindIds.length) id = (await shareBranch(rootId)).shareId;
   if (!id) return;
   const { shares } = await api('/v1/shares');
-  const cur: string[] = shares.find((x: { id: string }) => x.id === id)?.memberIds ?? [];
+  const entry = shares.find((x: { id: string }) => x.id === id);
+  const cur: string[] = entry?.memberIds ?? [];
   for (const m of mindIds) if (!cur.includes(m)) await api(`/v1/shares/${id}/members`, { json: { mindId: m } });
   for (const m of cur) if (!mindIds.includes(m)) await api(`/v1/shares/${id}/members/${m}`, { method: 'DELETE' });
+  // Schreibrecht erst nach der Mitgliedschaft setzen – der Hub nimmt es nur für Mitglieder an.
+  const want = rootId===NETWORK_ROOT?[]:writers.filter((w) => mindIds.includes(w));
+  const curW: string[] = entry?.writers ?? [];
+  for (const m of want) if (!curW.includes(m)) await api(`/v1/shares/${id}/writers`, { json: { mindId: m } });
+  for (const m of curW) if (!want.includes(m)) await api(`/v1/shares/${id}/writers/${m}`, { method: 'DELETE' });
   if (!mindIds.length) await unshareBranch(rootId);
   await syncShares();
 }
 
 export const isMirror = (s: GraphState, id: string) => !!nodeById(s, id)?.remote;
 export const mirrorChildren = (s: GraphState, id: string) => children(s, id).filter((c) => !!nodeById(s, c)?.remote);
+
+/** Change recipients before publishing any newly selected contact data. */
+export async function configureNetworkShare(mindIds:string[],personIds:string[]){
+ const available=new Set((await contacts()).map(x=>x.id));
+ if(mindIds.some(id=>!available.has(id)))throw new Error('Unknown Mind recipient');
+ const allowed=new Set(personIds);
+ mutate(s=>{ensureNetwork(s);for(const n of localPeople(s))n.connectionShare=false;});
+ const old=cfg()?.owned?.[NETWORK_ROOT];
+ if(old)await pushSnapshot(NETWORK_ROOT,old);
+ await shareWith(NETWORK_ROOT,[...new Set(mindIds)],[]);
+ if(mindIds.length){
+  mutate(s=>{for(const n of localPeople(s))n.connectionShare=allowed.has(n.id);});
+  const id=cfg()?.owned?.[NETWORK_ROOT];if(id)await pushSnapshot(NETWORK_ROOT,id);
+ }
+ await syncShares();
+ return {ok:true,recipients:mindIds.length,contacts:networkSnapshot(S()).people.length};
+}

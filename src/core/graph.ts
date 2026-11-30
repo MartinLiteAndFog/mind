@@ -69,13 +69,13 @@ export function visibleEdges(s: GraphState, vis: Visible): GraphEdge[] {
 }
 
 /** Marks a content change (do not use for opening/layout). */
-export function touch(s: GraphState, nodeId: string | null, kind: string, text: string, ref?: string) {
+export function touch(s: GraphState, nodeId: string | null, kind: string, text: string, ref?: string, prev?: string) {
   const at = now();
   if (nodeId) {
     const n = nodeById(s, nodeId);
     if (n) n.lastWorkedAt = at;
   }
-  s.log.push({ at, nodeId, kind, text, ref });
+  s.log.push(prev === undefined ? { at, nodeId, kind, text, ref } : { at, nodeId, kind, text, ref, prev });
 }
 
 export function runsUnder(s: GraphState, id: string): Run[] {

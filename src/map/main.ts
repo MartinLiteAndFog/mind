@@ -1,6 +1,10 @@
+import {ensureNetwork,addLocalContact,localPeople,peerAnchor,approvedPeople} from '../core/network-sharing.ts';
+import {spectrumSectors,primarySkill,skillColor,skillPosition,hasSkillPosition,setSkillPositions,recentActivity,spectrumKey} from '../core/skill-spectrum.ts';
+import {extractLocal} from '../core/connection-ai.ts';
+import {topicClusters,people,searchPeople,contactPaths,saveObservation,closeness,requestMatches,shortestContactRoutes,contactRouteOptions,connectionExplanation,networkDistances,sectors} from '../core/connections.ts';
 import { OWNER_ID, OWNER_ALIASES, OWNER, tr, getLang, setLang, setOwner } from '../core/i18n.ts';
 import { Store } from '../ui/store.ts';
-import { defaultUpdatePrompt, planeName, type GraphState, type GraphNode, type BranchPrompt, type BotMessage } from '../core/model.ts';
+import { defaultUpdatePrompt, planeName, type GraphState, type GraphNode, type BranchPrompt, type BotMessage, type BestEntry } from '../core/model.ts';
 import { nodeById, children, addChild, touch, ancestors, descendants, removeBranch, restoreBranch } from '../core/graph.ts';
 import { taskMarkdown } from '../core/agents.ts';
 import { responsibleBot, standingPrompts, addStanding, removePrompt } from '../core/branches.ts';
@@ -30,9 +34,23 @@ type Mode = 'circle' | 'arc' | 'ltr';
 let mode: Mode = (() => { try { const m = localStorage.getItem(LAYOUT_KEY) as Mode; return m === 'arc' || m === 'ltr' || m === 'circle' ? m : 'circle'; } catch { return 'circle'; } })();
 const ROT_KEY = 'mind-rot';
 let rot = (() => { try { return Number(localStorage.getItem(ROT_KEY)) || 0; } catch { return 0; } })();
+const CONNECTION_ROT_KEY='mind-connections-rot';
+let connectionRot=(()=>{try{return Number(localStorage.getItem(CONNECTION_ROT_KEY))||0;}catch{return 0;}})();
 const PLANE_KEY = 'mind-plane';
 let plane = (() => { try { return Number(localStorage.getItem(PLANE_KEY)) || 0; } catch { return 0; } })();
-const planeView = () => (mode === 'circle' || mode === 'arc') && !focusId;
+const planeView = () => !focusId && (plane === 2 || mode === 'circle' || mode === 'arc');
+const connectionsView = () => plane === 2 && !focusId;
+const connectionFocus = () => plane === 2 && !!focusId;
+let focusPath: string[] = [];
+let requestRoute:{from:string;to:string;text:string;path?:string[]}|null=null;
+let routeOptionCache:{s:GraphState;revision:number;from:string;to:string;paths:string[][]}|null=null;
+function requestOptions(s:GraphState,from:string,to:string){
+ if(requestRoute?.path&&requestRoute.from===from&&requestRoute.to===to)return [requestRoute.path];
+ if(routeOptionCache?.s===s&&routeOptionCache.revision===s.revision&&routeOptionCache.from===from&&routeOptionCache.to===to)return routeOptionCache.paths;
+ const paths=contactRouteOptions(s,from,to);routeOptionCache={s,revision:s.revision,from,to,paths};return paths;
+}
+let requestResults:{personId:string;requestId:string;matches:ReturnType<typeof requestMatches>}|null=null;
+let returnView: {x:number;y:number;k:number} | null = null;
 /** Plane of a node = plane of its main branch (direct child of the owner). */
 function planeOf(s: GraphState, id: string): number {
   const r = root(s);
@@ -41,8 +59,14 @@ function planeOf(s: GraphState, id: string): number {
   for (let e = s.edges.find((x) => x.primary && x.to === top); e && e.from !== r; e = s.edges.find((x) => x.primary && x.to === top)) top = e.from;
   return nodeById(s, top)?.plane ?? 0;
 }
-/** used planes + one empty one to fill */
-function planeTotal(s: GraphState) { return Math.max(0, ...children(s, root(s)).map((c) => nodeById(s, c)?.plane ?? 0)) + 2; }
+const BRIDGE_IDS = ['planer'];
+function planeTotal(_s: GraphState) { return 3; }
+function bridgeOnPlane(id: string, k: number) {
+  return id === 'planer' && k < 2;
+}
+function sharedOnPlane(_s: GraphState, id: string) {
+  return bridgeOnPlane(id, plane);
+}
 let sel: { kind: 'node' | 'edge'; id: string } | null = null;
 let menuOpen = false;
 let childInput = false;
@@ -78,26 +102,97 @@ function root(s: GraphState) {
 }
 
 function layout(s: GraphState) {
+  if (connectionsView()) return layoutConnections(s);
   if (focusId && nodeById(s, focusId)) return layoutFocus(s, focusId);
   if (mode === 'arc' || mode === 'circle') return layoutArc(s, mode === 'circle');
   layoutLtr(s);
 }
 
-/** Focus: path owner → node as a horizontal line, all other subtrees relative to their path anchor. */
+// Temporary focus layout; saved fold and layout settings remain untouched.
 function layoutFocus(s: GraphState, id: string) {
-  const path = [...ancestors(s, id), id];
-  path.forEach((x) => collapsed.delete(x));
-  layoutLtr(s);
-  const onPath = new Set(path);
-  const shift = new Map<string, number>();
-  for (const [nid] of pos) {
-    let anchor: string | null = nid;
-    if (!onPath.has(nid)) { anchor = null; for (const a of [...ancestors(s, nid)].reverse()) if (onPath.has(a)) { anchor = a; break; } }
-    shift.set(nid, anchor ? -(pos.get(anchor)?.y ?? 0) : 0);
+  pos=new Map(); arcRing=0; arcDepth=0;
+  if (plane === 2) {
+    layoutConnections(s);
+    const contacts=[...pos.keys()];
+    const routes=requestRoute?requestOptions(s,requestRoute.from,requestRoute.to):[];
+    focusPath=requestRoute?(routes[0]??[requestRoute.from,requestRoute.to]):(contactPaths(s,root(s),id,8)??[root(s),id]);
+    const active=new Set(routes.length?routes.flat():focusPath);
+    pos=new Map();
+    if(routes.length){
+      const main=routes[0];main.forEach((n,i)=>pos.set(n,{x:i*270,y:0,depth:i}));
+      routes.slice(1).forEach((route,j)=>{
+        const lane=(j%2===0?-1:1)*(Math.floor(j/2)+1)*120;
+        route.forEach((n,i)=>{
+          if(pos.has(n))return;
+          // Interpolate between shared anchors so detours stay near their actual branching points.
+          let a=i-1,b=i+1;
+          while(a>=0&&!pos.has(route[a]))a--;
+          while(b<route.length&&!pos.has(route[b]))b++;
+          const left=pos.get(route[a])?.x??0,right=pos.get(route[b])?.x??(main.length-1)*270;
+          pos.set(n,{x:left+(right-left)*(i-a)/(b-a),y:lane,depth:i});
+        });
+      });
+    }else focusPath.forEach((n,i)=>pos.set(n,{x:i*270,y:0,depth:i}));
+    const others=contacts.filter(n=>!active.has(n));
+    const cols=Math.max(9,Math.ceil(focusPath.length*270/65));
+    others.forEach((n,i)=>{
+      const j=Math.floor(i/2), row=Math.floor(j/cols), col=j%cols;
+      const x=(col/(cols-1))*Math.max(540,(focusPath.length-1)*270)-Math.max(0,(540-(focusPath.length-1)*270)/2);
+      pos.set(n,{x,y:(i%2===0?-1:1)*((routes.length?Math.ceil((routes.length-1)/2)*120+95:110)+row*48),depth:2});
+    });return;
   }
-  for (const [nid, p] of pos) p.y += shift.get(nid) ?? 0;
+  focusPath=[...ancestors(s,id),id];
+  const pathSet=new Set(focusPath);
+  focusPath.forEach((n,i)=>pos.set(n,{x:i*270,y:0,depth:i}));
+  let top=-115,bottom=115;
+  const place=(n:string,d:number,sign:number):number=>{
+    const kids=collapsed.has(n)||n==='netzwerken'?[]:children(s,n).filter(c=>!pathSet.has(c));
+    let y:number;
+    if(kids.length){const ys=kids.map(c=>place(c,d+1,sign));y=(ys[0]+ys[ys.length-1])/2;}
+    else if(sign<0){y=top;top-=58;}else{y=bottom;bottom+=58;}
+    pos.set(n,{x:d*270,y,depth:d});return y;
+  };
+  let k=0;
+  focusPath.forEach((n,i)=>{for(const c of children(s,n).filter(c=>!pathSet.has(c)&&(i!==0||planeOf(s,c)===plane||mode==='ltr')))place(c,i+1,k++%2===0?-1:1);});
+  for(const bridge of BRIDGE_IDS)if(bridgeOnPlane(bridge,plane)&&nodeById(s,bridge)&&!pos.has(bridge))place(bridge,1,1);
 }
-
+function renderConnectionFocus(s:GraphState,eg:Element,ng:Element){
+  const routes=requestRoute?requestOptions(s,requestRoute.from,requestRoute.to):[contactPaths(s,root(s),focusId!,8)].filter((p):p is string[]=>!!p);
+  const active=new Set(routes.length?routes.flat():focusPath),mainNodes=new Set(routes[0]??focusPath);
+  const pair=(a:string,b:string)=>routes.some(route=>route.some((x,i)=>i>0&&((x===a&&route[i-1]===b)||(x===b&&route[i-1]===a))));
+  for(const e of s.edges){
+    if(e.primary||!['FRIEND','KENNT','VATER_VON','FAMILIE','EHE','ELTERNTEIL','HISTORISCHE_VERMITTLUNG'].includes(e.type)||pair(e.from,e.to))continue;
+    const a=pos.get(e.from),b=pos.get(e.to);if(!a||!b)continue;
+    const g=el('g',{class:'edge dim connection-focus-context','data-edge':e.id,'data-connection-from':e.from,'data-connection-to':e.to},eg);
+    const d='M'+a.x+','+a.y+' L'+b.x+','+b.y;
+    el('path',{d,class:'line',stroke:'#8b8b8b','stroke-width':1.5,...(e.type==='HISTORISCHE_VERMITTLUNG'?{'stroke-dasharray':'5 5'}:{})},g);el('path',{d,class:'hit'},g);
+  }
+  const drawn=new Set<string>();
+  for(const [routeIndex,route] of routes.entries())for(let i=1;i<route.length;i++){
+    const from=route[i-1],to=route[i],a=pos.get(from)!,b=pos.get(to)!;
+    if(!a||!b)continue;
+    const key=[from,to].sort().join('|');if(drawn.has(key))continue;drawn.add(key);
+    const e=s.edges.find(e=>!e.primary&&['FRIEND','KENNT','VATER_VON','FAMILIE','EHE','ELTERNTEIL'].includes(e.type)&&((e.from===from&&e.to===to)||(e.to===from&&e.from===to)));
+    const label=e?.type==='FRIEND'?'Freundschaft':['VATER_VON','FAMILIE','EHE','ELTERNTEIL'].includes(e?.type??'')?'Familie':'kennt';
+    const color=routeIndex>0?'#a4a4a4':e?.type==='FRIEND'?'#e58b30':['VATER_VON','FAMILIE','EHE','ELTERNTEIL'].includes(e?.type??'')?'#8e66b5':'#468caa';
+    const g=el('g',{class:'edge '+(routeIndex>0?'route-alternative-edge':'path'),'data-edge':e?.id??''},eg);
+    const d='M'+a.x+','+a.y+' L'+b.x+','+b.y;
+    el('path',{d,class:'line',stroke:color,'stroke-width':routeIndex>0?2.5:5,...(routeIndex>0?{'stroke-dasharray':'6 4'}:{})},g);el('path',{d,class:'hit'},g);
+    el('text',{x:(a.x+b.x)/2,y:(a.y+b.y)/2+28,'text-anchor':'middle',class:'focus-relation-label'+(routeIndex>0?' alt-label':'')},eg).textContent=label;
+  }
+  const ordered=[...pos].sort(([a],[b])=>Number(active.has(a))-Number(active.has(b)));
+  for(const [id,p] of ordered){
+    const n=nodeById(s,id);if(!n)continue;
+    const on=active.has(id), alternative=on&&!mainNodes.has(id), selected=sel?.kind==='node'&&sel.id===id;
+    const g=el('g',{class:'node route-node'+(on?' route-active'+(alternative?' route-alternative-node':''):' dim route-background')+(id===focusId?' focus':'')+(selected?' on':''),'data-node':id,transform:'translate('+p.x+','+p.y+')'},ng);
+    el('circle',{class:'dot',r:id===focusId?19:on?15:friendIds.has(id)?8:4},g);
+    el('title',{},g).textContent=n.title;
+    const t=el('text',{x:0,y:on?-30:-12,'text-anchor':'middle'},g);t.textContent=n.title;
+    if(!on&&!friendIds.has(id))g.classList.add('route-quiet');
+  }
+  if(!routes.length)el('text',{x:135,y:55,'text-anchor':'middle',class:'focus-relation-label'},ng).textContent='Kein bestätigter Beziehungspfad';
+  updateConnectionHover();
+}
 /** Rotates the circle around the centre (circle view only); computes x/y from base angle + rot. */
 function applyRotation(full = mode === 'circle') {
   for (const p of pos.values()) {
@@ -108,6 +203,12 @@ function applyRotation(full = mode === 'circle') {
 }
 
 function setRotation(r: number) {
+  if (connectionsView()) {
+    const next=((r%(2*Math.PI))+2*Math.PI)%(2*Math.PI),delta=orbitDelta(next-connectionRot);
+    orbitFollow=null;connectionRot=next;orbitCamera+=delta;manualRotationOffset+=delta;
+    try{localStorage.setItem(CONNECTION_ROT_KEY,String(connectionRot));}catch{}
+    applyView(false);updateDial();return;
+  }
   rot = ((r % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
   try { localStorage.setItem(ROT_KEY, String(rot)); } catch { /* */ }
   if (mode === 'circle' && !focusId) { applyRotation(true); render(); }
@@ -135,13 +236,589 @@ function layoutLtr(s: GraphState) {
  * Semicircle upwards: root bottom centre, each level a further arc. Each leaf gets enough angle
  * to keep ~SPACE px of spacing on its own arc (flat leaves need more angle).
  */
+// Independent Connections layout; does not use the Work/Life layout or rotation.
+const skillSectors = spectrumSectors;
+let connectionHits = new Set<string>();
+let connectionHoverId:string|null=null;
+// Independent, reversible orbital motion; no persisted graph/layout changes.
+let orbitPlaying=false, orbitFrame=0, orbitLast=0, orbitFollow:string|null=null, orbitZoom=1;
+const orbitPhase=new Map<number,number>();
+let orbitCamera=0, orbitFollowLeft=false,orbitTargetCamera=0,manualRotationOffset=0;
+const orbitKey=(r:number)=>Math.round(r*1000)/1000;
+const orbitRadii=()=>[...new Set([...pos.values()].filter(p=>p.depth&&p.r!==undefined).map(p=>orbitKey(p.r!)))].sort((a,b)=>a-b);
+const orbitDelta=(a:number)=>Math.atan2(Math.sin(a),Math.cos(a));
+const cameraAngle=()=>connectionsView()?orbitCamera:0;
+function cameraPoint(x:number,y:number){const a=cameraAngle();return {x:x*Math.cos(a)-y*Math.sin(a),y:x*Math.sin(a)+y*Math.cos(a)};}
+const labelSides=new Map<string,boolean>();
+function labelLeft(id:string,a:number){if(id===orbitFollow)return orbitFollowLeft;const x=Math.cos(a+cameraAngle()),old=labelSides.get(id);const left=Math.abs(x)<.12&&old!==undefined?old:x<0;labelSides.set(id,left);return left;}
+function orbitPosition(p:{x:number;y:number;depth:number;ang?:number;a0?:number;r?:number}){
+  if(!p.depth||p.a0===undefined||p.r===undefined)return;
+  p.ang=p.a0+(orbitPhase.get(orbitKey(p.r))??0);
+  p.x=p.r*Math.cos(p.ang);p.y=p.r*Math.sin(p.ang);
+}
+// Local satellite orbits are presentation-only, never alter contact closeness.
+type SatellitePlan={anchor:string;ids:string[];rx:number;ry:number;phase:number;start:number};
+let satellitePlans:SatellitePlan[]=[],satelliteTrail:string[]=[],satelliteMoving=false;
+const satellitePoints=new Map<string,{x:number;y:number}>();
+const satelliteMembers=()=>new Set(satellitePlans.flatMap(p=>p.ids));
+function localOrbitPoint(c:{x:number;y:number},a:number,rx:number,ry:number,t:number){
+  const x=rx*Math.cos(t),y=ry*Math.sin(t);return {x:c.x+x*Math.cos(a)-y*Math.sin(a),y:c.y+x*Math.sin(a)+y*Math.cos(a)};
+}
+function localOrbitCenter(c:{x:number;y:number},plan:SatellitePlan){
+  const r=Math.hypot(c.x,c.y),offset=Math.min(165,r*.55),scale=r?offset/r:0;
+  // A large eccentric orbit enclosing the entire iris; never a small detached circle.
+  return {x:c.x*scale,y:c.y*scale,angle:0};
+}
+function syncSatellitePlan(s:GraphState){
+  if(!connectionsView())return;
+  const selected=sel?.kind==='node'&&pos.get(sel.id)?.depth?sel.id:null;
+  let trail:string[]=[];
+  if(selected){
+    const prev=satelliteTrail.indexOf(selected),parent=satellitePlans.findIndex(p=>p.ids.includes(selected));
+    trail=prev>=0?satelliteTrail.slice(0,prev+1):parent>=0?[...satelliteTrail.slice(0,parent+1),selected]:[selected];
+  }
+  const plans:SatellitePlan[]=[],used=new Set(trail);
+  for(let i=0;i<trail.length;i++){
+    const anchor=trail[i],next=trail[i+1];
+    const ids=[...new Set(s.edges.filter(e=>!e.primary&&['FRIEND','KENNT','FAMILIE','EHE','ELTERNTEIL','VATER_VON','HISTORISCHE_VERMITTLUNG'].includes(e.type)&&(e.from===anchor||e.to===anchor)).map(e=>e.from===anchor?e.to:e.from).filter(id=>indirectDistances.has(id)&&pos.has(id)&&(id===next||!used.has(id))))].sort((a,b)=>nodeById(s,a)!.title.localeCompare(nodeById(s,b)!.title));
+    if(!ids.length)continue;
+    ids.forEach(id=>used.add(id));
+    const prev=satellitePlans.find(p=>p.anchor===anchor),c=pos.get(anchor)!;
+    ids.sort((a,b)=>(pos.get(a)?.a0??0)-(pos.get(b)?.a0??0)||a.localeCompare(b));
+    const offset=Math.min(165,Math.hypot(c.x,c.y)*.55);
+    const radius=Math.max(proximityRadii[3]+70+offset,indirectRadius(i+2)+offset*.45, ...ids.map(id=>pos.get(id)?.r??0));
+    const start=prev?.start??Math.atan2(ids.reduce((v,id,j)=>v+Math.sin((pos.get(id)?.ang??0)-j*2*Math.PI/ids.length),0),ids.reduce((v,id,j)=>v+Math.cos((pos.get(id)?.ang??0)-j*2*Math.PI/ids.length),0));
+    plans.push({anchor,ids,rx:radius,ry:radius,phase:prev?.phase??0,start});
+  }
+  const sig=(p:SatellitePlan[])=>p.map(x=>x.anchor+':'+x.ids.join(',')).join('|');
+  const changed=sig(plans)!==sig(satellitePlans)||trail.join('|')!==satelliteTrail.join('|');
+  satelliteTrail=trail;satellitePlans=plans;
+  for(const p of plans)for(const id of p.ids)if(!satellitePoints.has(id)){const q=pos.get(id)!;satellitePoints.set(id,{x:q.x,y:q.y});}
+  if(changed){satelliteMoving=true;ensureOrbitFrame();}
+}
+function applySatellitePositions(dt:number){
+  const targets=new Map<string,{x:number;y:number}>();
+  const ease=dt>0?1-Math.exp(-dt*6):0;
+  let moving=false;
+  const minR=proximityRadii[3]+46;
+  for(const plan of satellitePlans){
+    const anchor=pos.get(plan.anchor);if(!anchor)continue;
+    const c=localOrbitCenter(anchor,plan);
+    const planned=plan.ids.map((id,j)=>({id,q:localOrbitPoint(c,0,plan.rx,plan.ry,plan.start+plan.phase+j*2*Math.PI/plan.ids.length)}));
+    for(const {id,q} of planned){
+      const r=Math.hypot(q.x,q.y);if(r<minR&&r>0){q.x*=minR/r;q.y*=minR/r;}
+      targets.set(id,q);
+      const p=pos.get(id)!,old=satellitePoints.get(id)??{x:p.x,y:p.y};
+      // Polar interpolation prevents shortcuts through the iris and abrupt collision pushes.
+      const oldR=Math.hypot(old.x,old.y),oldA=Math.atan2(old.y,old.x),newR=Math.hypot(q.x,q.y),newA=Math.atan2(q.y,q.x);
+      const rr=Math.max(minR,oldR+(newR-oldR)*ease),aa=oldA+orbitDelta(newA-oldA)*ease;
+      old.x=rr*Math.cos(aa);old.y=rr*Math.sin(aa);
+      const d=Math.hypot(q.x-old.x,q.y-old.y);if(d<.35){old.x=q.x;old.y=q.y;}else moving=true;
+      satellitePoints.set(id,old);p.x=old.x;p.y=old.y;p.ang=Math.atan2(p.y,p.x);
+    }
+  }
+  for(const [id,old] of satellitePoints){
+    if(targets.has(id))continue;
+    const p=pos.get(id);if(!p){satellitePoints.delete(id);continue;}
+    const r0=Math.hypot(old.x,old.y),r1=Math.hypot(p.x,p.y),a0=Math.atan2(old.y,old.x),a1=Math.atan2(p.y,p.x);
+    const rr=r0+(r1-r0)*ease,aa=a0+orbitDelta(a1-a0)*ease;old.x=rr*Math.cos(aa);old.y=rr*Math.sin(aa);
+    if(Math.hypot(p.x-old.x,p.y-old.y)<.35){satellitePoints.delete(id);continue;}
+    moving=true;p.x=old.x;p.y=old.y;p.ang=Math.atan2(p.y,p.x);
+  }
+  satelliteMoving=moving;
+}
+function satelliteGuide(){
+  for(const guide of document.querySelectorAll('#edges [data-local-orbit]')){
+    const plan=satellitePlans.find(p=>p.anchor===guide.getAttribute('data-local-orbit'));if(!plan)continue;
+    const p=pos.get(plan.anchor);if(!p)continue;const c=localOrbitCenter(p,plan);
+    guide.setAttribute('transform','translate('+c.x+','+c.y+') rotate('+c.angle*180/Math.PI+')');
+  }
+}
+function orbitButton(){
+  svg.classList.toggle('network-orbit-playing',orbitPlaying);
+  for(const [id,disabled] of [['orbit-play',orbitPlaying],['orbit-pause',!orbitPlaying],['orbit-stop',false]] as const){
+    const b=document.getElementById(id) as HTMLButtonElement|null;if(!b)continue;
+    b.hidden=!connectionsView();b.disabled=disabled;
+  }
+  document.getElementById('orbit-play')?.setAttribute('aria-pressed',String(orbitPlaying));
+}
+function irisLabel(t:Element,phase:number){
+  const a=Number(t.getAttribute('data-angle')),r=Number(t.getAttribute('data-label-radius'));
+  if(t.classList.contains('legend-inside')){const flip=Math.sin(a+phase+cameraAngle())>0;t.setAttribute('transform','translate('+r*Math.cos(a)+','+r*Math.sin(a)+') rotate('+(a*180/Math.PI+90+(flip?180:0))+')');t.setAttribute('text-anchor','middle');return;}
+  const left=Math.cos(a+phase+cameraAngle())<0;
+  t.setAttribute('transform','translate('+r*Math.cos(a)+','+r*Math.sin(a)+') rotate('+(a*180/Math.PI+(left?180:0))+')');
+  t.setAttribute('text-anchor',left?'end':'start');
+}
+function orbitUpdate(dt=0){
+  for(const p of pos.values())orbitPosition(p);
+  applySatellitePositions(dt);satelliteGuide();
+  const members=satelliteMembers();
+  for(const g of document.querySelectorAll('#nodes [data-node]')){
+    const p=pos.get(g.getAttribute('data-node')!);if(!p||!p.depth)continue;
+    g.setAttribute('transform','translate('+p.x+','+p.y+')');
+    g.classList.toggle('local-satellite',members.has(g.getAttribute('data-node')!));
+    if(!g.classList.contains('friend')&&!g.classList.contains('on')&&!g.classList.contains('pointer-hover')&&!g.classList.contains('match')&&!g.classList.contains('known-to-selection'))continue;
+    if(g.classList.contains('known-to-selection'))continue;
+    const t=g.querySelector('.connection-name'),dot=g.querySelector('.dot');
+    if(t&&dot){const a=p.ang??0,left=labelLeft(g.getAttribute('data-node')!,a),r=Number(dot.getAttribute('r'))+5;
+      t.setAttribute('x',String(left?-r:r));t.setAttribute('text-anchor',left?'end':'start');
+      t.setAttribute('transform','rotate('+(a*180/Math.PI+(left?180:0))+')');}
+  }
+  for(const g of document.querySelectorAll('#edges [data-activity-node]')){const p=pos.get(g.getAttribute('data-activity-node')!);if(p)g.setAttribute('transform','rotate('+((p.ang??0)*180/Math.PI)+')');}
+  for(const g of document.querySelectorAll('#edges [data-orbit-radius]')){if(g.classList.contains('iris-legend')&&!svg.classList.contains('network-legend-visible'))continue;const r=Number(g.getAttribute('data-orbit-radius'));const phase=orbitPhase.get(r)??0;g.setAttribute('transform','rotate('+(phase*180/Math.PI)+')');for(const t of g.querySelectorAll('[data-label-radius]'))irisLabel(t,phase);}
+  for(const g of document.querySelectorAll('#edges [data-belt-radius]')){const r=Number(g.getAttribute('data-belt-radius'));g.setAttribute('transform','rotate('+((orbitPhase.get(r)??0)*180/Math.PI)+')');}
+  updateOrbitEdges();
+}
+function updateHubRays(){
+  if(orbitPlaying)return;
+  for(const g of document.querySelectorAll('#edges .hub-rays:not([hidden])')){
+    const p=pos.get(g.getAttribute('data-hub')!);if(!p)continue;
+    g.setAttribute('transform','translate('+p.x+','+p.y+')');
+    for(const ray of g.querySelectorAll('[data-ray-to]')){
+      const q=pos.get(ray.getAttribute('data-ray-to')!);if(!q)continue;
+      const dx=q.x-p.x,dy=q.y-p.y,d=Math.hypot(dx,dy);
+      const strength=hubStrength(g.getAttribute('data-hub')!);
+      const length=Math.min(d,40+strength*40);
+      ray.setAttribute('transform','rotate('+Math.atan2(dy,dx)*180/Math.PI+') scale('+length/80+',1)');
+    }
+  }
+}
+function updateOrbitEdges(){
+  for(const line of document.querySelectorAll('#edges [data-mind-peer]')){const p=pos.get(line.getAttribute('data-mind-peer')!);if(p){const l=Math.hypot(p.x,p.y)||1;line.setAttribute('d','M'+p.x/l*48+','+p.y/l*48+' L'+p.x+','+p.y);}}
+  updateHubRays();
+  for(const e of document.querySelectorAll('#edges [data-connection-from].connection-lit,#edges [data-connection-from].hub-secondary,#edges [data-connection-from].hub-overview')){
+    const a=pos.get(e.getAttribute('data-connection-from')!),b=pos.get(e.getAttribute('data-connection-to')!);if(!a||!b)continue;
+    if(e.matches('.connections-spoke')){
+      const p=a.depth?a:b,l=Math.hypot(p.x,p.y)||1;
+      e.setAttribute('d','M'+p.x/l*48+','+p.y/l*48+' L'+p.x/l*(l-11)+','+p.y/l*(l-11));
+    }else{
+      const d=e.querySelector('.indirect')?'M'+a.x+','+a.y+' L'+b.x+','+b.y:'M'+a.x+','+a.y+' Q'+(a.x+b.x)*.32+','+(a.y+b.y)*.32+' '+b.x+','+b.y;
+      for(const path of e.querySelectorAll('path'))path.setAttribute('d',d);
+    }
+  }
+}
+function personWindowMaxHeight(){return Math.min(480,Math.floor(innerHeight*.48));}
+function orbitFocusY(){return Math.min(innerHeight*.5,innerHeight-personWindowMaxHeight()-(innerWidth<=700?162:118));}
+function orbitTick(now:number){
+  orbitFrame=0;
+  if(!connectionsView()){orbitPlaying=false;orbitFollow=null;orbitLast=0;orbitButton();return;}
+  const dt=orbitLast?Math.min(.05,(now-orbitLast)/1000):1/60;orbitLast=now;
+  if(orbitPlaying){
+    const radii=orbitRadii();
+    radii.forEach((r,i)=>{const speed=(.012+.061*(i+1)/(radii.length+1))*(i%2?1:-1);orbitPhase.set(r,((orbitPhase.get(r)??0)+dt*speed)%(2*Math.PI));});
+    satellitePlans.forEach((p,i)=>p.phase=(p.phase+dt*(i%2?-.22:.16))%(2*Math.PI));
+  }
+  if(orbitPlaying||satelliteMoving)orbitUpdate(dt);
+  const p=orbitFollow&&sel?.kind==='node'&&sel.id===orbitFollow?pos.get(orbitFollow):undefined;
+  if(p&&!drag&&!rotDrag){
+    const ease=1-Math.exp(-dt*5);
+    view.k+=(orbitZoom-view.k)*ease;
+    orbitTargetCamera=-(p.ang??0)+(orbitFollowLeft?Math.PI:0);
+    orbitCamera+=orbitDelta(orbitTargetCamera-orbitCamera)*ease;
+    const q=cameraPoint(p.x,p.y);
+    view.x+=(innerWidth*.5-q.x*view.k-view.x)*ease;
+    view.y+=(orbitFocusY()-q.y*view.k-view.y)*ease;
+    applyView(true);
+  }else if(orbitPlaying||satelliteMoving){applyView(true);}
+  const q=p?cameraPoint(p.x,p.y):null;
+  const moving=!!p&&!!q&&(Math.abs(view.k-orbitZoom)>.001||Math.abs(orbitDelta(orbitTargetCamera-orbitCamera))>.001||Math.hypot(innerWidth*.5-q.x*view.k-view.x,orbitFocusY()-q.y*view.k-view.y)>.25);
+  if(orbitPlaying||moving||satelliteMoving)orbitFrame=requestAnimationFrame(orbitTick);else orbitLast=0;
+}
+function ensureOrbitFrame(){if(!orbitFrame){orbitLast=0;orbitFrame=requestAnimationFrame(orbitTick);}}
+function followOrbitNode(id:string){
+  activeLabelOffsets.clear();
+  if(!connectionsView()||!pos.get(id)?.depth)return;
+  orbitFollowLeft=Math.cos((pos.get(id)?.ang??0)+orbitCamera)<0;orbitFollow=id;orbitTargetCamera=-(pos.get(id)?.ang??0)+(orbitFollowLeft?Math.PI:0);orbitZoom=Math.min(1.3,Math.max(.58,view.k*1.28));placePop(true);ensureOrbitFrame();
+}
+function installOrbit(){
+  const make=(id:string,label:string,title:string,action:()=>void)=>{
+    const b=document.createElement('button');b.id=id;b.type='button';b.textContent=label;b.title=title;b.setAttribute('aria-label',title);b.addEventListener('click',action);return b;
+  };
+  const play=make('orbit-play','▶','Play – Ringe animieren',()=>{orbitPlaying=true;orbitButton();ensureOrbitFrame();});
+  const pause=make('orbit-pause','Ⅱ','Pause – Position halten',()=>{orbitPlaying=false;orbitButton();updateHubRays();placePop(true);});
+  const stop=make('orbit-stop','■','Stopp – Ausgangsposition',()=>{
+    orbitPlaying=false;orbitFollow=null;cancelAnimationFrame(orbitFrame);orbitFrame=0;orbitLast=0;orbitPhase.clear();orbitCamera=0;
+    if(satelliteTrail.length||satellitePoints.size){sel=null;satellitePlans=[];satelliteTrail=[];satellitePoints.clear();satelliteMoving=false;}
+    draw();fit();orbitButton();
+  });
+  $('hud').prepend(play,pause,stop);orbitButton();
+}
+const hubCounts=new Map<string,number>();
+function countHubs(s:GraphState){
+  hubCounts.clear();const owner=root(s),adj=new Map<string,Set<string>>();
+  for(const e of s.edges){if(e.primary||e.from===owner||e.to===owner||!pos.has(e.from)||!pos.has(e.to)||!['FRIEND','KENNT','VATER_VON','FAMILIE','EHE','ELTERNTEIL','HISTORISCHE_VERMITTLUNG'].includes(e.type))continue;
+    for(const [a,b] of [[e.from,e.to],[e.to,e.from]]){if(!adj.has(a))adj.set(a,new Set());adj.get(a)!.add(b);}
+  }
+  for(const [id,neighbours] of adj)hubCounts.set(id,neighbours.size);
+}
+const hubStrength=(id:string)=>Math.min(1,Math.log1p(Math.max(0,(hubCounts.get(id)??0)-2))/Math.log(19));
+function updateConnectionHover(){
+  const selected=sel?.kind==='node'&&sel.id!==root(S())?sel.id:null;
+  const activeIds=[...new Set([connectionHoverId,selected].filter((id):id is string=>!!id&&id!==root(S())))];
+  const known=new Set([...document.querySelectorAll('#nodes .known-to-selection')].map(g=>g.getAttribute('data-node')!));
+  for(const g of document.querySelectorAll('#nodes .connection-person')){const id=g.getAttribute('data-node')!;g.classList.toggle('hub-in-focus',!!selected&&known.has(id)&&id!==selected&&hubStrength(id)>.25);g.classList.toggle('hub-selected',id===selected&&hubStrength(id)>.12);}
+  for(const g of document.querySelectorAll('#edges .hub-rays')){
+    const id=g.getAttribute('data-hub')!;
+    const focused=!!selected&&(known.has(id)||id===selected);
+    g.toggleAttribute('hidden',!!selected&&!focused);
+    g.classList.toggle('hub-rays-focused',focused);
+    g.classList.toggle('hub-rays-selected',id===selected);
+    for(const stop of document.querySelectorAll('#hub-ray-gradient-'+CSS.escape(id)+' stop')){const original=stop.getAttribute('data-original-color')??stop.getAttribute('stop-color')??'#d5ac32';stop.setAttribute('data-original-color',original);stop.setAttribute('stop-color',focused?'#d5ac32':original);}
+  }
+  const routes=activeIds.map(id=>indirectDistances.has(id)?contactPaths(S(),root(S()),id,indirectDistances.get(id)!):null);
+  for(const edge of document.querySelectorAll('#edges [data-connection-from]')){
+    const a=edge.getAttribute('data-connection-from'),b=edge.getAttribute('data-connection-to');
+    const local=satellitePlans.some(p=>(p.anchor===a&&p.ids.includes(b??''))||(p.anchor===b&&p.ids.includes(a??'')));
+    const chain=[root(S()),...satelliteTrail];
+    const onChain=chain.some((id,i)=>i>0&&((id===a&&chain[i-1]===b)||(id===b&&chain[i-1]===a)));
+    edge.classList.toggle('local-orbit-edge',local);edge.classList.toggle('orbit-chain',onChain);
+    const active=activeIds.some(id=>id===a||id===b)||local||onChain;
+    const onRoute=routes.some(route=>route?.some((id,i)=>i>0&&((id===a&&route[i-1]===b)||(id===b&&route[i-1]===a))));
+    // Two-hop focus: all edges incident to the selected person or their neighbours.
+    const owner=root(S()),relation=edge.classList.contains('connections-relation');
+    const primary=!!selected&&(a===selected||b===selected);
+    const secondary=!!selected&&relation&&!primary&&!onChain&&(known.has(a??'')||known.has(b??''));
+    const strength=Math.max(hubStrength(a??''),hubStrength(b??''));
+    edge.classList.toggle('hub-secondary',secondary);
+    edge.classList.toggle('network-gold',primary||secondary||onChain);
+    edge.classList.toggle('hub-overview',!selected&&relation&&strength>0);
+    edge.classList.toggle('connection-lit',active||onRoute||primary);
+    (edge as SVGElement).style.setProperty('--hub-edge',(.035+.26*strength).toFixed(3));
+    (edge as SVGElement).style.setProperty('--focus-edge',primary?'0.9':onChain?'0.85':'0.46');
+
+
+  }
+  if(connectionsView())updateOrbitEdges();
+}
+function installConnectionHover(){
+  let previousX=NaN,previousY=NaN;
+  const setHover=(id:string|null)=>{
+    if(id===connectionHoverId)return;
+    if(connectionHoverId)document.querySelector('#nodes [data-node="'+CSS.escape(connectionHoverId)+'"]')?.classList.remove('pointer-hover');
+    connectionHoverId=id;
+    if(id){const g=document.querySelector('#nodes [data-node="'+CSS.escape(id)+'"]');g?.classList.add('pointer-hover');const p=pos.get(id),t=g?.querySelector('.connection-name'),dot=g?.querySelector('.dot');if(p&&t&&dot){const a=p.ang??0,left=labelLeft(id,a),r=Number(dot.getAttribute('r'))+5;t.setAttribute('x',String(left?-r:r));t.setAttribute('text-anchor',left?'end':'start');t.setAttribute('transform','rotate('+(a*180/Math.PI+(left?180:0))+')');}}
+    updateConnectionHover();
+  };
+  svg.addEventListener('pointermove',ev=>{
+    if(!connectionsView()&&!connectionFocus())return;
+    if(ev.clientX===previousX&&ev.clientY===previousY)return;
+    previousX=ev.clientX;previousY=ev.clientY;
+    if(drag||rotDrag){setHover(null);return;}
+    setHover((ev.target as Element).closest('[data-node]')?.getAttribute('data-node')??null);
+  });
+  svg.addEventListener('pointerleave',()=>{previousX=previousY=NaN;setHover(null);});
+}
+
+let contactIds = new Set<string>(), friendIds = new Set<string>();
+let sectorArcs: {title:string; a:number; b:number}[] = [];
+const proximityRadii=[0,190,315,440,1050,1290];
+let indirectDistances=new Map<string,number>();
+let indirectRings:number[]=[];
+function indirectRadius(depth:number){return 520+90*Math.log2(Math.max(1,depth-1));}
+const proximityBands=[0,0,0,0,54,76];
+const proximityNames=['','Innerster Kreis','Freunde','Äußerer Freundeskreis','Bekannte','Business / weitere'];
+let spectrumPending=false;
+const spectrumTried=new Set<string>();
+function updateMissingSpectrum(s:GraphState){
+  if(spectrumPending)return;
+  const missing=new Map<string,{sector:string;label:string}>();
+  for(const n of people(s)){const p=primarySkill(n);if(!p.label)continue;const key=spectrumKey(p.sector,p.label);if(!hasSkillPosition(p.sector,p.label)&&!spectrumTried.has(key))missing.set(key,{sector:p.sector,label:p.label});}
+  if(!missing.size)return;
+  const batch=[...missing.values()].slice(0,300);
+  spectrumPending=true;
+  fetch('/api/skill-spectrum',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(batch)}).then(async r=>{if(!r.ok)throw Error('Embedding unavailable');const data=await r.json();if(!Array.isArray(data))throw Error('Embedding unavailable');setSkillPositions(data);for(const x of batch)spectrumTried.add(spectrumKey(x.sector,x.label));if(connectionsView())draw();}).catch(()=>{for(const x of batch)spectrumTried.add(spectrumKey(x.sector,x.label));}).finally(()=>{spectrumPending=false;});
+}
+function layoutConnections(s: GraphState) {
+  updateMissingSpectrum(s);
+  pos = new Map();
+  const r = root(s);
+  friendIds = new Set(children(s,'freunde').filter(id=>id!=='geburtstage'));
+  contactIds = new Set();
+  const visit = (id:string) => {
+    if (id==='geburtstage' || id==='dienste-organisationen') return;
+    const kids=children(s,id);
+    const n=nodeById(s,id);if(n&&(!kids.length||n.type==='Person'))contactIds.add(id);
+    kids.forEach(visit);
+  };
+  for(const c of children(s,'netzwerken')) visit(c);
+  for(const n of s.nodes)if(n.remote?.network&&!(n.remote.origId==='netzwerken'&&peerAnchor(s,n.remote.peerId??'')))contactIds.add(n.id);
+  const distances=networkDistances(s,r);
+  indirectDistances=new Map();
+  for(const id of contactIds){
+    const n=nodeById(s,id),d=distances.get(id);
+    if(d!==undefined&&d>=2&&(n?.connectionVia||closeness(s,id)>=4))indirectDistances.set(id,d);
+    else if(n?.remote?.network&&n.remote.origId!=='netzwerken')indirectDistances.set(id,Math.max(2,d??2));
+  }
+  // Distances 2,3,4,... occupy their own yellow rings, between friends and gray contacts.
+  const maxDepth=Math.max(4,...indirectDistances.values());
+  indirectRings=Array.from({length:maxDepth-1},(_,i)=>i+2);
+  proximityRadii[4]=indirectRadius(maxDepth)+70;
+  proximityRadii[5]=proximityRadii[4]+85;
+  const rings=new Map([...contactIds].map(id=>[id,indirectDistances.has(id)?10+indirectDistances.get(id)!:closeness(s,id)]));
+  const allRings=[1,2,3,...indirectRings.map(d=>10+d),4,5];
+  const radius=(ring:number)=>ring>=12?indirectRadius(ring-10):proximityRadii[ring];
+  const groups=skillSectors.map(title=>({title,ids:[...contactIds].filter(id=>{
+    const n=nodeById(s,id);const sector=n?primarySkill(n).sector:undefined;
+    return (sector&&skillSectors.includes(sector)?sector:'Weitere / offen')===title;
+  })}));
+  const weights=groups.map(g=>Math.max(.18,...allRings.map(ring=>{
+    const count=g.ids.filter(id=>rings.get(id)===ring).length;
+    return count*(ring<=3?42:ring>=12?24:16)/(radius(ring)*(ring<=3?1:ring>=12?2:5));
+  })));
+  const total=weights.reduce((a,b)=>a+b,0);
+  const ringLanes=new Map(allRings.map(ring=>[ring,ring<=3?1:Math.max(1,...groups.map((g,i)=>Math.min(ring>=12?3:7,Math.ceil(g.ids.filter(id=>rings.get(id)===ring).length/Math.max(1,(2*Math.PI*weights[i]/total)*radius(ring)/(ring>=12?24:16))))))]));
+  if(manualRotationOffset){
+    const a=manualRotationOffset,co=Math.cos(a),si=Math.sin(a);
+    for(const p of satellitePoints.values()){const x=p.x*co-p.y*si,y=p.x*si+p.y*co;p.x=x;p.y=y;}
+    for(const p of satellitePlans)p.start+=a;
+    orbitCamera-=a;manualRotationOffset=0;
+  }
+  let start=-Math.PI/2+connectionRot;
+  sectorArcs=[];pos.set(r,{x:0,y:0,depth:0,r:0});
+  groups.forEach((g,i)=>{
+    const end=start+2*Math.PI*weights[i]/total;
+    sectorArcs.push({title:g.title,a:start,b:end});
+    for(const ring of allRings){
+      const ids=g.ids.filter(id=>rings.get(id)===ring).sort((a,b)=>primarySkill(nodeById(s,a)!).position-primarySkill(nodeById(s,b)!).position||nodeById(s,a)!.title.localeCompare(nodeById(s,b)!.title));
+      const n=ids.length,rr0=radius(ring),band=ring>=12?Math.min(36,(indirectRadius(ring-9)-indirectRadius(ring-10))*.8):proximityBands[ring];
+      const lanes=ringLanes.get(ring)??1;
+      ids.forEach((id,j)=>{
+        const lane=j%lanes,row=Math.floor(j/lanes),rows=Math.ceil(n/lanes);
+        const ang=start+(end-start)*(.035+.93*(row+.5+(lane%2)*.12)/Math.max(1,rows));
+        const rr=rr0+(lanes===1?0:(lane/(lanes-1)-.5)*band);
+        pos.set(id,{x:rr*Math.cos(ang),y:rr*Math.sin(ang),depth:ring,ang,r:rr,a0:ang});
+      });
+    }
+    start=end;
+  });
+  for(const p of pos.values())orbitPosition(p);
+  syncSatellitePlan(s);applySatellitePositions(0);
+  arcRing=0;arcDepth=0;
+}
+function renderConnections(s:GraphState,eg:Element,ng:Element) {
+  countHubs(s);
+  const r=root(s);
+  const radial=(rr:number,a:number)=>[rr*Math.cos(a),rr*Math.sin(a)];
+  const maxR=Math.max(proximityRadii[5]+proximityBands[5]/2,...[...pos.values()].map(p=>p.r??0))+34;
+  for(let ring=1;ring<=5;ring++){
+    const rr=proximityRadii[ring];
+    el('circle',{cx:0,cy:0,r:rr,class:'proximity-ring ring-'+ring,'data-proximity-ring':ring},eg);
+  }
+  // Indirect degree remains data, not a visible ring guide.
+  const allRadii=orbitRadii();
+  // Static, restrained iris: no moving translucent image layers or fibres.
+  const iris=el('g',{class:'iris-simple','pointer-events':'none'},eg);
+  const inner=124,outer=proximityRadii[3]+12;
+  sectorArcs.forEach(sect=>{
+    const a=sect.a+.005,b=sect.b-.005;if(b<=a)return;
+    const large=b-a>Math.PI?1:0;
+    const d='M'+radial(outer,a).join(',')+' A'+outer+','+outer+' 0 '+large+' 1 '+radial(outer,b).join(',')+' L'+radial(inner,b).join(',')+' A'+inner+','+inner+' 0 '+large+' 0 '+radial(inner,a).join(',')+' Z';
+    el('path',{d,fill:skillColor(sect.title,.5,true),'fill-opacity':.11,class:'iris-sector'},iris);
+  });
+  // A thin, saturated outer legend tracks the outermost contact lane, not the iris.
+  const lastR=allRadii.at(-1)??maxR,legendR=maxR+4,legendPhase=orbitPhase.get(lastR)??0;
+  const legend=el('g',{'data-orbit-radius':lastR,class:'iris-legend',transform:'rotate('+(legendPhase*180/Math.PI)+')','pointer-events':'none'},eg);
+  sectorArcs.forEach((sect,j)=>{
+    const a=sect.a+.003,b=sect.b-.003;if(b<=a)return;
+    const slices=5;for(let k=0;k<slices;k++){const x=a+(b-a)*k/slices,y=a+(b-a)*(k+1)/slices+.0001;el('path',{d:'M'+radial(legendR,x).join(',')+' A'+legendR+','+legendR+' 0 0 1 '+radial(legendR,y).join(','),stroke:skillColor(sect.title,(k+.5)/slices),class:'iris-legend-stripe'},legend);}
+    const mid=(sect.a+sect.b)/2,t=el('text',{class:'connections-sector-label legend-inside','data-angle':mid,'data-label-radius':legendR-30,y:4},legend);t.textContent=sect.title;irisLabel(t,legendPhase);
+  });
+  // The pale central iris opening masks activity fibres.
+  const innerActivity=el('g',{class:'activity-inner-layer','pointer-events':'none'},eg);
+  // Recent documented activity, independent of radial closeness. Spikes track the contact angle.
+  for(const [id,p] of pos){
+    if(!p.depth)continue;
+    const n=nodeById(s,id)!;const activity=recentActivity(n);
+    if(activity.score<.08)continue;
+    const sk=primarySkill(n),color=skillColor(sk.sector,sk.position);
+    const angle=(p.ang??0)*180/Math.PI;
+    const g=el('g',{'data-activity-node':id,transform:'rotate('+angle+')','pointer-events':'none'},p.depth>3?eg:innerActivity);
+    const defs=el('defs',{},g),gid='activity-'+id;
+    if(p.depth>3){
+      // External activity is a neutral signal, not a relationship edge.
+      const end=(p.r??0)-10,start=Math.max(proximityRadii[3]+24,end-95-activity.score*95);
+      if(end<=start)continue;
+      const grad=el('linearGradient',{id:gid,gradientUnits:'userSpaceOnUse',x1:start,y1:0,x2:end,y2:0},defs);
+      for(const [offset,opacity] of [[0,0],[.55,.24],[1,.75]])el('stop',{offset,'stop-color':'#858b90','stop-opacity':opacity},grad);
+      el('path',{d:'M'+start+',0 L'+end+',0',stroke:'url(#'+gid+')','stroke-width':1.25,'stroke-linecap':'round',opacity:.35+.45*activity.score,class:'activity-external'},g);
+    }else{
+      // Rounded outer root, fine inward-pointing tip; length encodes activity, not closeness.
+      const base=(p.r??proximityRadii[3])+12+activity.score*12,tip=18;
+      const width=1+activity.score*2.6;
+      const grad=el('linearGradient',{id:gid,gradientUnits:'userSpaceOnUse',x1:tip,y1:0,x2:base,y2:0},defs);
+      for(const [offset,opacity] of [[0,0],[(106-tip)/(base-tip),0],[(125-tip)/(base-tip),.25],[(156-tip)/(base-tip),.72],[1,.76]])el('stop',{offset:Math.max(0,Math.min(1,offset)),'stop-color':color,'stop-opacity':opacity},grad);
+      el('path',{d:'M'+tip+',0 Q'+(base-45)+','+(-width*.65)+' '+(base-5)+','+(-width)+' Q'+base+','+(-width)+' '+base+',0 Q'+base+','+width+' '+(base-5)+','+width+' Q'+(base-45)+','+(width*.65)+' '+tip+',0 Z',fill:'url(#'+gid+')',opacity:.18+.66*activity.score,class:'activity-spike'},g);
+    }
+  }
+  for(const plan of satellitePlans){
+    const guide=el('ellipse',{'data-local-orbit':plan.anchor,rx:plan.rx,ry:plan.ry,class:'local-orbit-guide','pointer-events':'none'},eg);
+    const p=pos.get(plan.anchor);if(p){const c=localOrbitCenter(p,plan);guide.setAttribute('transform','translate('+c.x+','+c.y+') rotate('+c.angle*180/Math.PI+')');}
+  }
+  // Keep the full network visible, but prioritize the selected person's documented neighbours.
+  const selected=sel?.kind==='node'&&sel.id!==r?sel.id:null;
+  const known=new Set<string>();
+  if(selected)for(const e of s.edges){
+    if(e.primary||!['FRIEND','KENNT','VATER_VON','FAMILIE','EHE','ELTERNTEIL','HISTORISCHE_VERMITTLUNG'].includes(e.type))continue;
+    if(e.from===selected)known.add(e.to);else if(e.to===selected)known.add(e.from);
+  }
+  const revealed=new Set<string>([...known,...satelliteTrail,...connectionHits,...(selected?[selected]:[])]);
+  const chain=[r,...satelliteTrail];
+  const onChain=(a:string,b:string)=>chain.some((id,i)=>i>0&&((id===a&&chain[i-1]===b)||(id===b&&chain[i-1]===a)));
+  const visibleEdge=(a:string,b:string)=>!!selected&&(a===selected||b===selected||onChain(a,b));
+  // The belt is batched by orbital radius and approximate hue. Unrevealed indirect
+  // contacts require no individual DOM nodes, labels, hit areas or relationship paths.
+  const batches=new Map<string,{r:number;color:string;strong:boolean;d:string;count:number}>();
+  for(const [id,p] of pos){
+    if(!indirectDistances.has(id)||revealed.has(id)||p.r===undefined||p.a0===undefined)continue;
+    const n=nodeById(s,id)!,sk=primarySkill(n),color=skillColor(sk.sector,Math.round(sk.position*3)/3);
+    const strong=hubStrength(id)>.25,radius=orbitKey(p.r),key=[radius,color,strong].join('|');
+    const batch=batches.get(key)??{r:radius,color,strong,d:'',count:0};
+    let hash=0;for(const c of id)hash=(Math.imul(hash,31)+c.charCodeAt(0))>>>0;
+    const rr=Math.max(proximityRadii[3]+38,p.r+((hash%1001)/1000-.5)*48);
+    const x=rr*Math.cos(p.a0),y=rr*Math.sin(p.a0);
+    batch.d+='M'+x.toFixed(2)+','+y.toFixed(2)+'h.01';batch.count++;batches.set(key,batch);
+  }
+  const belt=el('g',{class:'asteroid-belt','pointer-events':'none'},eg);
+  for(const batch of batches.values()){
+    const g=el('g',{'data-belt-radius':batch.r,transform:'rotate('+((orbitPhase.get(batch.r)??0)*180/Math.PI)+')','data-belt-count':batch.count},belt);
+    if(batch.strong)el('path',{d:batch.d,fill:'none',stroke:batch.color,'stroke-width':19,'stroke-opacity':.19,'stroke-linecap':'round'},g);
+    el('path',{d:batch.d,fill:'none',stroke:batch.color,'stroke-width':batch.strong?12:10,'stroke-opacity':batch.strong?.95:.72,'stroke-linecap':'round'},g);
+  }
+  // Blue dashed Mind links are distinct from personal relationship edges.
+  for(const [id,p] of pos){const n=nodeById(s,id);if(!n?.connectionMind||id===r)continue;
+    const l=Math.hypot(p.x,p.y)||1;
+    const line=el('path',{class:'mind-peer-line','data-mind-peer':id,d:'M'+p.x/l*48+','+p.y/l*48+' L'+p.x+','+p.y,'pointer-events':'none'},eg);
+    el('title',{},line).textContent=n.connectionMind.name+(n.connectionMind.peerId?' · Mind link':' · Mind link pending');
+  }
+  // Only actual personal relations to the owner; hidden at overview scale.
+  for(const e of s.edges){
+    if(e.primary||!['FRIEND','KENNT','FAMILIE','EHE','ELTERNTEIL','VATER_VON'].includes(e.type)||!(e.from===r||e.to===r))continue;
+    const id=e.from===r?e.to:e.from,p=pos.get(id);if(!p||!visibleEdge(r,id)||nodeById(s,id)?.connectionMind)continue;
+    const l=Math.hypot(p.x,p.y)||1,begin=48,end=l-11;
+    el('path',{d:'M'+p.x/l*begin+','+p.y/l*begin+' L'+p.x/l*end+','+p.y/l*end,class:'connections-spoke friend owner-route-only','data-connection-from':r,'data-connection-to':id},eg);
+  }
+  for(const e of s.edges){
+    if(e.primary||e.from===r||e.to===r||!['FRIEND','KENNT','VATER_VON','FAMILIE','EHE','ELTERNTEIL','HISTORISCHE_VERMITTLUNG'].includes(e.type))continue;
+    if(!visibleEdge(e.from,e.to))continue;
+    const a=pos.get(e.from),b=pos.get(e.to);if(!a||!b)continue;
+    const indirect=indirectDistances.has(e.from)||indirectDistances.has(e.to);
+    const mx=(a.x+b.x)*.32,my=(a.y+b.y)*.32;
+    const g=el('g',{'data-edge':e.id,class:'connections-relation','data-connection-from':e.from,'data-connection-to':e.to},eg);
+    const d=indirect?'M'+a.x+','+a.y+' L'+b.x+','+b.y:'M'+a.x+','+a.y+' Q'+mx+','+my+' '+b.x+','+b.y;
+    el('path',{d,class:indirect?'indirect':e.type==='HISTORISCHE_VERMITTLUNG'?'historical':['VATER_VON','FAMILIE','EHE','ELTERNTEIL'].includes(e.type)?'family':'knows'},g);
+    el('path',{d,class:'hit'},g);
+    el('title',{},g).textContent=(nodeById(s,e.from)?.title??e.from)+' · '+(e.type==='HISTORISCHE_VERMITTLUNG'?'historische Kontaktvermittlung':e.type==='VATER_VON'?'Vater von':e.type==='EHE'?'verheiratet':e.type==='ELTERNTEIL'?'Elternteil von':e.type==='FAMILIE'?'Familie':'kennt')+' · '+(nodeById(s,e.to)?.title??e.to);
+  }
+  const rayDefs=el('defs',{},eg);
+  const commonGlow=el('radialGradient',{id:'friend-glow-shared'},rayDefs);
+  for(const [offset,opacity] of [[0,.72],[.63,.72],[.79,.4],[1,0]])el('stop',{offset,'stop-color':'#fff4a0','stop-opacity':opacity},commonGlow);
+  const hubGlow=el('radialGradient',{id:'hub-glow-shared'},rayDefs);
+  for(const [offset,opacity] of [[0,.5],[.4,.28],[.72,.09],[1,0]])el('stop',{offset,'stop-color':'#f4d957','stop-opacity':opacity},hubGlow);
+  const measure=document.createElement('canvas').getContext('2d')!;measure.font='600 9px system-ui';
+  const ordered=[...pos].filter(([id])=>!indirectDistances.has(id)||revealed.has(id)).sort(([a],[b])=>Number(friendIds.has(a)||a===r||!!nodeById(s,a)?.connectionHighlight||!!nodeById(s,a)?.connectionVia)-Number(friendIds.has(b)||b===r||!!nodeById(s,b)?.connectionHighlight||!!nodeById(s,b)?.connectionVia));
+  for(const [id,p] of ordered){
+    const n=nodeById(s,id)!; const own=id===r,degree=indirectDistances.get(id),friend=p.depth<=3&&!degree,marked=!!degree||!!n.connectionHighlight||!!n.connectionVia;
+    const g=el('g',{class:'node connection-person '+(own?'owner':marked?'indirect':friend?'friend':'other')+(!own&&!marked?' proximity-'+p.depth:'')+(connectionHits.has(id)?' match':'')+(sel?.kind==='node'&&sel.id===id?' on':''),'data-node':id,...(degree?{'data-indirect-degree':degree}:!own&&!marked?{'data-proximity':p.depth}:{}),transform:'translate('+p.x+','+p.y+')'},ng);
+    const rad=own?48:degree?6:marked?7:friend?(p.depth===1?13:p.depth===2?11:9):4;
+    const skill=primarySkill(n),color=skillColor(skill.sector,skill.position);
+    const outside=!own&&(!!degree||p.depth>3);
+    if(friend&&!own){
+      el('circle',{class:'friend-halo',r:rad+7,fill:'url(#friend-glow-shared)','pointer-events':'none'},g);
+    }
+    if(!own){
+      const strength=hubStrength(id),count=hubCounts.get(id)??0;g.setAttribute('data-contact-count',String(count));
+      if(strength>.12){
+        el('circle',{class:'hub-halo',r:rad+5+strength*13,fill:'url(#hub-glow-shared)',opacity:.22+strength*.6,'pointer-events':'none'},g);
+        g.setAttribute('style','--hub-strength:'+strength.toFixed(3));
+      }
+    }
+    el('circle',{class:'dot'+(outside?' sector-dot':''),r:rad,...(outside?{style:'--sector-color:'+color}: {})},g);
+    const title=el('title',{},g);title.textContent=n.title+(!own?' · '+(hubCounts.get(id)??0)+' dokumentierte weitere Kontakte':'')+(degree?' · '+degree+' Verbindungen entfernt':!own&&!marked?' · '+proximityNames[p.depth]:'')+(n.connectionSkills?.length?' · '+n.connectionSkills.map(k=>k.label).join(', '):'');
+    const ang=p.ang??0,left=labelLeft(id,ang),deg=ang*180/Math.PI+(left?180:0);
+    const t=el('text',{class:'connection-name',x:own?0:left?-rad-5:rad+5,y:own?0:4,'text-anchor':own?'middle':left?'end':'start',transform:own?'':'rotate('+deg+')'},g);
+    t.textContent=own?(n.title.trim()[0]??"M").toUpperCase():n.title;
+    if(friend&&!own){const width=measure.measureText(n.title).width;const limit=p.depth===3?112:98;const fs=Math.min(9,9*limit/Math.max(1,width));t.setAttribute('style','--quiet-font:'+fs.toFixed(2)+'px');}
+    if(degree)g.classList.add('network-indirect');
+    if(selected){if(id===selected||known.has(id))g.classList.add('known-to-selection');else g.classList.add('outside-selection');}
+    if(satelliteMembers().has(id))g.classList.add('local-satellite');
+    if(connectionHoverId===id)g.classList.add('pointer-hover');
+  }
+  updateConnectionHover();
+}
+function installNetworkManager(){
+ const b=document.createElement('button');b.id='network-manager-btn';b.textContent=tr('Netzwerk','Network');$('hud').prepend(b);
+ const panel=document.createElement('dialog');panel.id='network-manager';document.body.appendChild(panel);
+ const paint=async()=>{
+  const response=await fetch('/api/hub/contacts').then(r=>r.json()).catch(()=>({contacts:[],shares:[],error:'Offline'}));
+  const peers:NonNullable<typeof hubContacts>=response.contacts??[];
+  const contacts=localPeople(S()).filter(n=>n.type==='Person').sort((a,b)=>a.title.localeCompare(b.title));
+  const shared=(response.shares??[]).find((x:any)=>x.own&&x.rootId==='netzwerken');
+  const selectedPeers=new Set<string>(shared?.memberIds??[]);
+  panel.innerHTML='<header><strong>'+tr('Mein Netzwerk','My network')+'</strong><button data-net="close">×</button></header><section><h3>'+tr('Kontakt anlegen','Add contact')+'</h3><input id="net-name" placeholder="'+tr('Name','Name')+'"><input id="net-skill" placeholder="'+tr('Beruf / Kompetenz','Profession / skill')+'"><select id="net-sector">'+skillSectors.map(x=>'<option>'+esc(x)+'</option>').join('')+'</select><select id="net-degree"><option value="1">1 · close</option><option value="2" selected>2 · friends</option><option value="3">3 · extended friends</option><option value="4">4 · acquaintances</option><option value="5">5 · business</option></select><button data-net="add">'+tr('Hinzufügen','Add')+'</button></section><section><h3>'+tr('Mind-Verbindung zuordnen','Link a peer Mind')+'</h3><select id="net-local"><option value="">— '+tr('Kontakt','Contact')+' —</option>'+contacts.map(n=>'<option value="'+esc(n.id)+'">'+esc(n.title)+'</option>').join('')+'</select><select id="net-peer"><option value="">— Mind —</option>'+peers.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+(p.online?' · online':' · offline')+'</option>').join('')+'</select><button data-net="bind">'+tr('Zuordnen','Link')+'</button></section><section><h3>'+tr('Netzwerk freigeben','Share network')+'</h3><p>'+tr('Nur ausgewählte Kontakte mit Name, Kompetenz und ihren Verbindungen. Keine privaten Notizen, Dateien oder Nachrichten. Empfänger können nur lesen.','Only selected contacts, names, skills and connections. No private notes, files or messages. Recipients can only read.')+'</p><div>'+peers.map(p=>'<label><input type="checkbox" data-net-peer="'+esc(p.id)+'" '+(selectedPeers.has(p.id)?'checked':'')+'> '+esc(p.name)+'</label>').join(' ')+'</div><input id="net-filter" placeholder="'+tr('Kontakte filtern','Filter contacts')+'"><div class="net-people">'+contacts.map(n=>'<label data-net-name="'+esc(n.title.toLowerCase())+'"><input type="checkbox" data-net-person="'+esc(n.id)+'" '+(n.connectionShare?'checked':'')+'> '+esc(n.title)+'</label>').join('')+'</div><button data-net="share">'+tr('Auswahl speichern und teilen','Save selection and share')+'</button><p class="hint">'+tr('Keine Auswahl von Empfängern = Freigabe beenden.','No recipients selected = stop sharing.')+'</p></section><div id="net-status" role="status"></div>';
+  panel.querySelector('#net-filter')?.addEventListener('input',e=>{const q=(e.target as HTMLInputElement).value.toLowerCase();for(const label of panel.querySelectorAll<HTMLElement>('[data-net-name]'))label.hidden=!(label.dataset.netName??'').includes(q);});
+  panel.onclick=async e=>{
+   const action=(e.target as HTMLElement).closest<HTMLElement>('[data-net]')?.dataset.net;if(!action)return;
+   const val=(id:string)=>(panel.querySelector('#'+id) as HTMLInputElement|HTMLSelectElement)?.value.trim()??'';
+   const status=panel.querySelector('#net-status')!;
+   try{
+    if(action==='close'){panel.close();return;}
+    if(action==='add'){const name=val('net-name');if(!name)return;addLocalContact(S(),name.slice(0,160),val('net-skill').slice(0,160),val('net-sector'),Number(val('net-degree')) as 1|2|3|4|5);store.save();await store.saveNow();if(store.dirty||store.conflict)throw Error('Save failed');draw();await paint();return;}
+    if(action==='bind'){const n=nodeById(S(),val('net-local')),p=peers.find(x=>x.id===val('net-peer'));if(!n||n.remote||!p)return;for(const x of localPeople(S()))if(x.connectionMind?.peerId===p.id&&x.id!==n.id)delete x.connectionMind;n.connectionMind={name:p.name,peerId:p.id};store.save();await store.saveNow();if(store.dirty||store.conflict)throw Error('Save failed');await fetch('/api/hub/sync',{method:'POST'});await refresh(true);await paint();return;}
+    if(action==='share'){
+     if(response.error)throw Error(response.error);
+     const ids=[...panel.querySelectorAll<HTMLInputElement>('[data-net-peer]:checked')].map(x=>x.dataset.netPeer!);
+     const people=new Set([...panel.querySelectorAll<HTMLInputElement>('[data-net-person]:checked')].map(x=>x.dataset.netPerson!));
+     if(!confirm(tr('Diese Auswahl mit den markierten Minds teilen?','Share this selection with the checked Minds?')))return;
+     await store.saveNow();if(store.dirty||store.conflict)throw Error('Save failed');
+     const res=await fetch('/api/network-share',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mindIds:ids,personIds:[...people]})});
+     const result=await res.json();if(!res.ok)throw Error(result.error??'Share failed');
+     status.textContent=tr('Freigabe gespeichert','Sharing saved')+' · '+result.contacts+' contacts · '+result.recipients+' Minds';
+     await refresh(true);return;
+    }
+   }catch(err){status.textContent=String(err);}
+  };
+ };
+ b.onclick=()=>{if(!panel.open)panel.showModal();void paint();};
+}
+function installConnectionTools(){
+ const panel=document.createElement('section');panel.id='connection-tools';panel.hidden=true;
+ panel.innerHTML='<div class="ct-head"><b>Connections</b><button type="button" id="ct-toggle">Text erfassen</button></div><input id="ct-search" placeholder="Person oder Thema suchen …"><div id="ct-results"></div><div id="ct-form" hidden><textarea id="ct-text" rows="4" placeholder="Neue Beobachtung, z. B. Lukas kennt Friedrich und war in Panama"></textarea><button id="ct-ai">Lokal mit KI analysieren</button><button id="ct-analyze">Wortcluster</button><small id="ct-ai-status"></small><select id="ct-person"></select><input id="ct-new" placeholder="Oder neue Person (Name)"><textarea id="ct-labels" rows="2" placeholder="Themen, durch Komma getrennt"></textarea><select id="ct-other"></select><select id="ct-relation"><option value="KENNT">kennt</option><option value="VATER_VON">Vater von</option></select><button id="ct-save">Geprüfte Angaben speichern</button><small>KI- und Wortcluster-Vorschläge bitte prüfen. Gespeichert wird erst nach Bestätigung.</small></div>';
+ document.body.appendChild(panel);
+ const legend=document.createElement('div');legend.className='proximity-legend';legend.innerHTML=proximityNames.slice(1).map((name,i)=>(i===3?'<span><i class="proximity-key key-indirect">2+</i>Indirekte Kontakte · Skill-Farbe</span>':'')+'<span><i class="proximity-key key-'+(i+1)+'">'+(i+1)+'</i>'+name+'</span>').join('');panel.appendChild(legend);
+ const get=(id:string)=>panel.querySelector('#'+id)!;
+ const val=(id:string)=>(get(id) as HTMLInputElement).value;
+ const options=()=>{for(const id of ['ct-person','ct-other']){const select=get(id) as HTMLSelectElement;const old=select.value;select.replaceChildren(new Option(id==='ct-person'?'Person auswählen':'Keine zusätzliche Beziehung',''));for(const n of people(S()).sort((a,b)=>a.title.localeCompare(b.title)))select.add(new Option(n.title,n.id));select.value=old;}};
+ get('ct-toggle').addEventListener('click',()=>{const form=get('ct-form') as HTMLElement;form.hidden=!form.hidden;if(!form.hidden)options();});
+ get('ct-analyze').addEventListener('click',()=>{options();const raw=val('ct-text');const clusters=topicClusters(raw);(get('ct-labels') as HTMLTextAreaElement).value=clusters.flat().slice(0,16).join(', ');const matches=people(S()).filter(n=>raw.toLowerCase().includes(n.title.toLowerCase()));if(matches.length===1)(get('ct-person') as HTMLSelectElement).value=matches[0].id;});
+ get('ct-ai').addEventListener('click',async()=>{
+  const button=get('ct-ai') as HTMLButtonElement,status=get('ct-ai-status');
+  const raw=val('ct-text');if(!raw.trim())return;
+  button.disabled=true;status.textContent='Lokale KI analysiert …';
+  try{
+   const x=await extractLocal(raw);
+   if(raw!==val('ct-text')){status.textContent='Text wurde geändert – erneut analysieren.';return;}
+   options();
+   const resolve=(name:string)=>{if(!name.trim())return '';const ps=people(S());const exact=ps.filter(n=>n.title.toLowerCase()===name.toLowerCase());if(exact.length===1)return exact[0].id;const prefix=ps.filter(n=>n.title.toLowerCase().startsWith(name.toLowerCase()+' '));return prefix.length===1?prefix[0].id:'';};
+   (get('ct-person') as HTMLSelectElement).value=resolve(x.person);
+   (get('ct-new') as HTMLInputElement).value=val('ct-person')?'':x.person;
+   (get('ct-labels') as HTMLTextAreaElement).value=x.topics.join(', ');
+   (get('ct-other') as HTMLSelectElement).value=resolve(x.relatedPerson);
+   (get('ct-relation') as HTMLSelectElement).value=x.relation||'KENNT';
+   status.textContent='Vorschlag prüfen'+(x.relatedPerson&&!val('ct-other')?' · Beziehungspartner nicht eindeutig: '+x.relatedPerson:'')+'.';
+  }catch(e){status.textContent='Lokale KI noch nicht verfügbar: '+String(e)+'. Wortcluster bleiben nutzbar.';}
+  finally{button.disabled=false;}
+ });
+ get('ct-save').addEventListener('click',async()=>{try{const raw=val('ct-text');const id=saveObservation(S(),val('ct-person'),val('ct-new'),raw,val('ct-labels').split(','),val('ct-other'),val('ct-relation'));await store.saveNow();if(store.conflict){note('Speicherkonflikt – bitte neu laden.');return;}options();sel={kind:'node',id};draw();note('Beobachtung gespeichert');}catch(e){note(String(e));}});
+ get('ct-search').addEventListener('input',()=>{const q=val('ct-search');const hits=searchPeople(S(),q);connectionHits=new Set(hits.map(h=>h.id));const results=get('ct-results');results.replaceChildren();for(const h of hits.slice(0,10)){const b=document.createElement('button');const path=contactPaths(S(),root(S()),h.id);b.textContent=h.title+(path?' · '+path.map(id=>nodeById(S(),id)?.title??id).join(' → '):'');b.addEventListener('click',()=>setFocus(h.id));results.append(b);}draw();});
+}
 function layoutArc(s: GraphState, full = false) {
   pos = new Map();
   // Clear semicircle (180° … 360°). Each node gets a sector; children split it by their number of
   // leaves, with a minimum share for small branches.
   const A0 = full ? 0 : Math.PI, A1 = 2 * Math.PI;
   const rid = root(s);
-  const kidsOf = (id: string) => (collapsed.has(id) ? [] : id === rid ? children(s, id).filter((c) => (nodeById(s, c)?.plane ?? 0) === plane) : children(s, id));
+  const bridgeIds = BRIDGE_IDS.filter(id => bridgeOnPlane(id, plane) && nodeById(s, id) && planeOf(s, id) !== plane);
+  const kidsOf = (id: string): string[] => (collapsed.has(id) || (id === 'netzwerken' && plane !== 2) ? [] : id === rid ? [...children(s, id).filter((c) => (nodeById(s, c)?.plane ?? 0) === plane), ...bridgeIds] : children(s, id));
   const leafCount = new Map<string, number>();
   let maxDepth = 1;
   const count = (id: string, d: number): number => {
@@ -234,11 +911,13 @@ function draw() {
 
 function render() {
   const s = S();
-  const pathSet = focusId ? new Set([...ancestors(s, focusId), focusId]) : null;
+  const pathSet = focusId ? new Set(focusPath) : null;
   const eg = $('edges');
   const ng = $('nodes');
   eg.replaceChildren();
   ng.replaceChildren();
+  if(connectionFocus()){renderConnectionFocus(s,eg,ng);applyView(false);renderPop();return;}
+  if (connectionsView()) { renderConnections(s,eg,ng); applyView(false); renderPop(); return; }
   if (arcNow() && arcRing) {
     // faint guides: baseline and semicircle rings per level
     // zones: one softly tinted half-ring band per level, alternating light/lighter; plus the baseline
@@ -252,21 +931,35 @@ function render() {
   }
   const r = root(s);
   if (planeView()) {
+    for (const id of BRIDGE_IDS.filter(id => planeOf(s, id) !== plane && pos.has(id))) {
+      const b = pos.get(id)!;
+      if (!s.edges.some(e => e.primary && e.from === r && e.to === id)) el('path', { class: 'xlink', d: 'M0,0 L' + b.x + ',' + b.y }, eg);
+    }
     // other planes stand perpendicular to this one: seen from the side as a line through the owner
-    const other = [...new Set(children(s, r).map((c) => nodeById(s, c)?.plane ?? 0))].filter((k) => k !== plane).sort((a, b) => a - b);
+    const other = [0, 1, 2].filter(k => k !== plane);
     if (other.length) {
       const R = Math.max(arcRing * (arcDepth + 0.5), 260);
       el('path', { class: 'planeaxis', d: mode === 'circle' ? `M0,${-R} L0,${R}` : `M0,0 L0,${-R}` }, eg);
-      const lb = el('text', { class: 'planelabel', x: 8, y: -R + 14, 'data-plane': other[0] }, eg) as SVGTextElement;
-      lb.textContent = other.map((k) => `${planeName(s, k)} · ${children(s, r).filter((c) => (nodeById(s, c)?.plane ?? 0) === k).length} ${tr('Äste', 'branches')}`).join('  ·  ');
+      other.forEach((k, i) => {
+        const lb = el('text', { class: 'planelabel', x: 8, y: -R + 14 + i * 20, 'data-plane': k }, eg) as SVGTextElement;
+        lb.textContent = planeName(s, k);
+      });
     }
   }
 
   for (const e of s.edges) {
+    if (planeView() && plane === 2 && (e.primary || e.type === 'FRIEND')) continue;
     const a = pos.get(e.from), b = pos.get(e.to);
     if (!a || !b) continue;
     if (!e.primary) {
-      el('path', { class: `xlink${pathSet ? ' dim' : ''}`, d: curve(a, b) }, eg);
+      if (planeView() && plane === 2) {
+        if (!['KENNT', 'VATER_VON'].includes(e.type)) continue;
+        const d = `M${a.x},${a.y} Q0,0 ${b.x},${b.y}`;
+        const path = el('path', { d, fill: 'none', stroke: e.type === 'VATER_VON' ? '#8e66b5' : '#468caa', 'stroke-width': 2.4, 'stroke-opacity': .85 }, eg);
+        el('title', {}, path).textContent = (nodeById(s, e.from)?.title ?? e.from) + ' · ' + (e.type === 'VATER_VON' ? 'Vater von' : 'kennt') + ' · ' + (nodeById(s, e.to)?.title ?? e.to);
+      } else if (!['FRIEND', 'KENNT', 'VATER_VON', 'HISTORISCHE_VERMITTLUNG'].includes(e.type)) {
+        el('path', { class: `xlink${pathSet ? ' dim' : ''}`, d: curve(a, b) }, eg);
+      }
       continue;
     }
     const g = el('g', { class: `edge${sel?.kind === 'edge' && sel.id === e.id ? ' on' : ''}${pathSet ? (pathSet.has(e.from) && pathSet.has(e.to) ? ' path' : ' dim') : ''}`, 'data-edge': e.id }, eg);
@@ -278,7 +971,7 @@ function render() {
       const eb = off(b, a, nodeById(s, e.to)?.isBot ? 16 : 10);
       d = e.from === r ? `M${sa.x},${sa.y} L${eb.x},${eb.y}` : lineStyle === 'step' ? curve(a, b) : curve({ ...sa, ang: a.ang }, { ...eb, ang: b.ang });
     } else d = curve({ x: a.x + (e.from === r ? 14 : 9) + (nodeById(s, e.from)?.isBot ? 21 : 15), y: a.y }, { x: b.x - (nodeById(s, e.to)?.isBot ? 16 : 10), y: b.y });
-    el('path', { class: 'line', d, stroke: branchColor(s, e.to), 'stroke-width': Math.max(2, 6 - b.depth) }, g);
+    el('path', { class: 'line', d, stroke: pathSet && !(pathSet.has(e.from)&&pathSet.has(e.to)) ? '#999' : branchColor(s, e.to), 'stroke-width': pathSet && pathSet.has(e.from)&&pathSet.has(e.to) ? 5 : Math.max(2, 6 - b.depth) }, g);
     el('path', { class: 'hit', d }, g);
     // marker when the branch carries instructions
     const n = s.branchPrompts.filter((p) => p.edgeId === e.id).length;
@@ -293,7 +986,7 @@ function render() {
     const isRoot = id === r;
     // Owner in the centre (circle/semicircle view): button as large as the free inner circle where the rays begin
     const bigRoot = isRoot && arcNow() && !!arcRing;
-    const rad = bigRoot ? rootRad() : isRoot ? 14 : 9;
+    const rad = bigRoot ? rootRad() : pathSet&&id===focusId ? 18 : isRoot ? 14 : 9;
     const g = el('g', { class: `node${bigRoot ? ' big' : ''}${sel?.kind === 'node' && sel.id === id ? ' on' : ''}${pathSet && !pathSet.has(id) ? ' dim' : ''}${pathSet && id === focusId ? ' focus' : ''}`, 'data-node': id, transform: `translate(${p.x},${p.y})` }, ng);
     if (node.isBot && !bigRoot) el('circle', { class: 'ring', r: rad + 6 }, g);
     if (node.isBot && liveRuns.some((x) => x.nodeId === id && x.status === 'läuft')) { const sp = el('g', { class: 'zs' }, g); el('circle', { class: 'spin-ring', r: bigRoot ? rad - 14 : rad + 11 }, sp); el('title', {}, sp).textContent = tr('arbeitet gerade', 'working right now'); }
@@ -362,12 +1055,55 @@ function drawActs(s: GraphState) {
 }
 
 /** follow=true only when the owner pans/zooms: then the window moves with the node. */
+const activeLabelOffsets=new Map<string,number>();
+function arrangeActiveLabels(){
+  if(!connectionsView()||sel?.kind!=='node'||sel.id===root(S())){activeLabelOffsets.clear();return;}
+  const entries=[...document.querySelectorAll('#nodes .known-to-selection')].map(g=>{
+    const id=g.getAttribute('data-node')!,p=pos.get(id),t=g.querySelector('.connection-name'),dot=g.querySelector('.dot');
+    if(!p||!t||!dot||id===root(S()))return null;
+    const q=cameraPoint(p.x,p.y),left=labelLeft(id,p.ang??0),pad=(Number(dot.getAttribute('r'))+5)*view.k;
+    const width=(t.textContent?.length??0)*Math.max(6.1,13*view.k*.52)+8;
+    const x=q.x*view.k+(left?-pad:pad);
+    return {id,t,left,pad,x,y:q.y*view.k,lo:left?x-width:x,hi:left?x:x+width};
+  }).filter((x):x is NonNullable<typeof x>=>!!x).sort((a,b)=>Number(b.id===sel?.id)-Number(a.id===sel?.id)||a.y-b.y||a.id.localeCompare(b.id));
+  const placed:typeof entries=[];
+  for(const e of entries){
+    let y=e.y;
+    const step=Math.max(15,13*view.k+5);
+    if(e.id!==sel.id){
+      for(let k=0;k<20;k++){
+        const overlaps=placed.some(p=>e.lo<p.hi+5&&e.hi>p.lo-5&&Math.abs(y-p.y)<step);
+        if(!overlaps)break;
+        const n=Math.floor(k/2)+1;y=e.y+(k%2?-1:1)*n*step;
+      }
+    }
+    const target=y-e.y,old=activeLabelOffsets.get(e.id)??target,offset=Math.abs(target-old)<.4?target:old+(target-old)*.28;
+    activeLabelOffsets.set(e.id,offset);
+    e.t.setAttribute('transform','rotate('+(-orbitCamera*180/Math.PI)+')');
+    e.t.setAttribute('text-anchor',e.left?'end':'start');
+    e.t.setAttribute('x',String((e.left?-e.pad:e.pad)/view.k));
+    e.t.setAttribute('y',String(4+offset/view.k));
+    placed.push({...e,y:e.y+offset});
+  }
+}
+let lastViewFont='',lastPopFollow=0;
 function applyView(follow = true) {
-  vp.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
+  vp.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k}) rotate(${cameraAngle()*180/Math.PI})`);
   // labels stay readable when zooming out: at least ~11.5 px on screen
-  svg.style.setProperty('--fs', `${Math.max(13, 11.5 / view.k).toFixed(1)}px`);
-  svg.style.setProperty('--zf', (Math.max(13, 11.5 / view.k) / 13).toFixed(3));
-  if (!$('pop').hidden) placePop(follow);
+  const isNetwork=connectionsView();
+  svg.classList.toggle('network-map',isNetwork);
+  const legendR=proximityRadii[5]+proximityBands[5]/2+38;
+  svg.classList.toggle('network-legend-visible',isNetwork&&legendR*view.k<Math.min(innerWidth,Math.max(160,innerHeight-80))*.52);
+  const font=(isNetwork?13:Math.max(13,Math.round(11.5/view.k*4)/4)).toFixed(2);
+  if(font!==lastViewFont){lastViewFont=font;svg.style.setProperty('--fs',font+'px');svg.style.setProperty('--zf',(Number(font)/13).toFixed(3));}
+  if(isNetwork){const m=document.querySelector('#nodes .connection-person.owner .connection-name');m?.setAttribute('transform','rotate('+(-cameraAngle()*180/Math.PI)+')');}
+  arrangeActiveLabels();
+  if(connectionsView()&&orbitFollow){
+    const g=document.querySelector('#nodes [data-node="'+CSS.escape(orbitFollow)+'"]');
+    const t=g?.querySelector('.connection-name'),dot=g?.querySelector('.dot');
+    if(t&&dot){const left=orbitFollowLeft,r=Number(dot.getAttribute('r'))+5;t.setAttribute('transform','rotate('+(-orbitCamera*180/Math.PI)+')');t.setAttribute('x',String(left?-r:r));t.setAttribute('text-anchor',left?'end':'start');}
+  }
+  if (!$('pop').hidden&&(!follow||!connectionsView()||(!orbitPlaying&&performance.now()-lastPopFollow>100))){lastPopFollow=performance.now();placePop(follow);}
 }
 
 function viewFor(pts: { x: number; y: number }[], padX = 220, padY = 80) {
@@ -379,7 +1115,11 @@ function viewFor(pts: { x: number; y: number }[], padX = 220, padY = 80) {
 
 function fit() {
   // circle/semicircle: more margin for the radiating labels
-  if (mode === 'circle' && !focusId) {
+  if (connectionsView()) {
+    orbitFollow=null;orbitCamera=0;orbitUpdate();
+    const usable=Math.max(160,innerHeight-80);
+    Object.assign(view,{k:Math.min(1.25,Math.min(innerWidth,usable)*.72/(2*proximityRadii[3])),x:innerWidth/2,y:usable/2});
+  } else if (mode === 'circle' && !focusId) {
     // circle: fit to the full radius so nothing leaves the view while rotating
     const R = Math.max(230, ...[...pos.values()].map((p) => p.r ?? 0)) + 170;
     Object.assign(view, viewFor([{ x: -R, y: -R }, { x: R, y: R }], 0, 0));
@@ -408,18 +1148,23 @@ function animateTo(target: typeof pos, targetView: { k: number; x: number; y: nu
   animFrame = requestAnimationFrame(step);
 }
 
-function setFocus(id: string | null) {
-  focusId = id;
-  const s = S();
-  const prev = new Map([...pos].map(([k, v]) => [k, { ...v }]));
-  layout(s);
-  const target = pos;
-  const pts = focusId ? [...ancestors(s, focusId), focusId].map((x) => target.get(x)!).filter(Boolean) : [...target.values()];
-  const tv = viewFor(pts, focusId ? 360 : 220, focusId ? 360 : 80);
-  pos = prev;
-  animateTo(target, tv);
+function setFocus(id: string | null, route?:{from:string;to:string;text:string;path?:string[]}) {
+  requestRoute=route??null;
+  cancelAnimationFrame(animFrame);
+  if(id===root(S()))id=null;
+  if(id&&!nodeById(S(),id))return;
+  if(!focusId&&id)returnView={...view};
+  focusId=id;
+  satellitePlans=[];satelliteTrail=[];satellitePoints.clear();satelliteMoving=false;
+  if(!id){sel=null;draw();if(returnView){Object.assign(view,returnView);applyView();}else fit();returnView=null;return;}
+  sel=null;
+  const prev=new Map([...pos].map(([k,v])=>[k,{...v}]));
+  layout(S());const target=pos;
+  const active=requestRoute?requestOptions(S(),requestRoute.from,requestRoute.to).flat():focusPath;
+  const pts=(active.length?active:focusPath).map(x=>target.get(x)!).filter(Boolean);
+  const tv=viewFor(pts,320,360);
+  pos=prev;updatePlaneBtn();animateTo(target,tv);
 }
-
 // ───────── Popover ─────────
 
 function anchor(): { x: number; y: number } | null {
@@ -433,7 +1178,8 @@ function anchor(): { x: number; y: number } | null {
     if (a && b) p = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 + 10 };
   }
   if (!p) return null;
-  return { x: p.x * view.k + view.x, y: p.y * view.k + view.y };
+  const q=cameraPoint(p.x,p.y);
+  return { x: q.x * view.k + view.x, y: q.y * view.k + view.y };
 }
 
 /**
@@ -446,6 +1192,27 @@ function placePop(force = false) {
   if (pop.classList.contains('big')) { pop.style.left = ''; pop.style.top = ''; pop.style.maxHeight = ''; return; }
   const key = pop.dataset.key ?? '';
   const cap = pop.classList.contains('sized') ? 4000 : 620;
+  if(pop.classList.contains('person-popup')){
+    const a=anchor();if(!a)return;
+    const node=sel?.kind==='node'?document.querySelector('#nodes [data-node="'+CSS.escape(sel.id)+'"]'):null;
+    const dot=node?.querySelector('.dot')?.getBoundingClientRect();
+    const rect=node?.querySelector('.connection-name')?.getBoundingClientRect();
+    const tracking=!!orbitFollow&&sel?.kind==='node'&&sel.id===orbitFollow;
+    const cx=tracking?innerWidth*.5:dot?(dot.left+dot.right)/2:a.x,cy=tracking?orbitFocusY():dot?(dot.top+dot.bottom)/2:a.y;
+    const margin=16,gap=18,bottomSafe=innerWidth<=700?126:82;
+    const below=tracking?cy+Math.max(14,(dot?.height??18)/2)+gap:Math.max(cy,dot?.bottom??cy,rect?.bottom??cy)+gap;
+    const above=Math.min(cy,dot?.top??cy,rect?.top??cy)-gap;
+    const maxH=personWindowMaxHeight();
+    const belowSpace=innerHeight-bottomSafe-below,aboveSpace=above-margin;
+    const useBelow=!!orbitFollow||belowSpace>=Math.min(260,maxH)||belowSpace>=aboveSpace;
+    const available=useBelow?belowSpace:aboveSpace;
+    pop.style.maxHeight=Math.max(160,Math.min(maxH,available))+'px';
+    const w=pop.offsetWidth,h=pop.offsetHeight;
+    const x=cx-w*.67,y=useBelow?below:above-h;
+    pop.style.left=Math.max(margin,Math.min(innerWidth-w-margin,x))+'px';
+    pop.style.top=Math.max(margin,Math.min(innerHeight-h-bottomSafe,y))+'px';
+    pop.dataset.placed=key;return;
+  }
   if (!force && pop.dataset.placed === key && pop.style.top) {
     const top = parseFloat(pop.style.top);
     pop.style.maxHeight = `${Math.max(140, Math.min(cap, innerHeight - top - 8))}px`;
@@ -578,6 +1345,18 @@ function tdItem(x: string, k: 'pos' | 'neg') {
   return `<div class="td ${k}"><b>${md(todo)}</b><span class="bef">${md(m[0])}</span></div>`;
 }
 
+/** Top of a strategy node: best variant of its own strategy (by the inherited ranking rule), below it places 2–3 in grey. */
+function bestHtml(id: string) {
+  const s = S(); const n = nodeById(s, id)!;
+  const ruled = [id, ...ancestors(s, id)].some((x) => nodeById(s, x)?.bestRule?.text);
+  if (!n.best && !ruled) return '';
+  const num = (v: number | undefined, d = 0) => v === undefined ? '?' : v.toLocaleString(LOC(), { maximumFractionDigits: d });
+  const fw = (e: BestEntry) => e.forward === 'ja' ? `<span class="fw ok" title="${tr('Hält auch im Walk-Forward', 'Holds in walk-forward too')}">${tr('vorwärts', 'forward')} ✓</span>` : e.forward === 'nein' ? `<span class="fw no" title="${tr('Kippt im Walk-Forward – Warnung, kein Ausschluss', 'Fails in walk-forward – warning, not exclusion')}">${tr('vorwärts', 'forward')} ✗</span>` : `<span class="fw" title="${tr('Walk-Forward noch nicht geprüft', 'Walk-forward not checked yet')}">${tr('vorwärts', 'forward')} ?</span>`;
+  const row = (e: BestEntry, cls: string, rank: number) => `<div class="bv ${cls}"${e.basis ? ` title="${esc(tr('Basis', 'Basis') + ': ' + e.basis)}"` : ''}><span class="rk">${rank}</span><b>${esc(e.name)}</b><span class="m">${e.profitEur === undefined ? '?' : (e.profitEur >= 0 ? '+' : '') + num(e.profitEur)} ${esc(e.unit ?? '€')}</span><span class="m">Sharpe ${num(e.sharpe, 2)}</span><span class="m">DD ${num(e.maxDdPct, 1)} %</span>${fw(e)}</div>`;
+  if (!n.best) return `<div class="best empty">${tr('Beste Variante: noch nicht ermittelt.', 'Best variant: not determined yet.')}</div>`;
+  return `<div class="best">${row(n.best.top, 'top', 1)}${n.best.runners.map((r, i) => row(r, 'run', i + 2)).join('')}<div class="tdmeta">${esc(n.best.at.slice(0, 10))} · ${esc(who(n.best.by))}${n.best.top.basis ? ` · ${esc(n.best.top.basis)}` : ''}</div></div>`;
+}
+
 function todosHtml(id: string, bot: boolean) {
   const n = nodeById(S(), id)!;
   const t = n.todos;
@@ -622,7 +1401,7 @@ function detailsHtml(n: { id: string; summary: string; openPoints: string[]; isB
   if (!nodeFilesCache.has(n.id)) loadNodeFiles(n.id);
   const files = (nodeFilesCache.get(n.id) ?? []).filter((f) => !/^(CLAUDE|AGENTS)\.md$/.test(f.path));
   const filesHtml = files.length ? `<div class="files"><div class="grp">${tr('Dateien', 'Files')}</div>${files.slice(0, 30).map((f) => `<div class="file" data-a="readfile" data-id="${esc(f.path)}" title="${/\.(pdf|png|jpe?g|gif|webp|svg|html?)$/i.test(f.path) ? tr('Klicken zum Ansehen', 'Click to view') : tr('Klicken zum Lesen', 'Click to read')}"><span>${/\.pdf$/i.test(f.path) ? '📕' : /\.(png|jpe?g|gif|webp|svg)$/i.test(f.path) ? '🖼' : '📄'} ${esc(f.path)}</span><a class="dl" href="/api/node-raw?id=${encodeURIComponent(n.id)}&path=${encodeURIComponent(f.path)}&dl=1" download title="${tr('Herunterladen', 'Download')}">⤓</a><i>${f.size < 1024 ? f.size + ' B' : Math.round(f.size / 1024) + ' KB'} · ${esc(new Date(f.at).toLocaleString(LOC(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}</i></div>`).join('')}</div>` : '';
-  const hasMore = older > 0 || n.openPoints.length > 0 || !!instr || decs.length > 0;
+  const hasMore = older > 0 || n.openPoints.length > 0 || !!instr || decs.length > 0 || inResearch(n.id);
   // New: changes of the last 48 h (notes, summary …) – so work from chats/connector becomes visible
   const since = Date.now() - 48 * 3_600_000;
   const news = S().log.filter((l) => l.nodeId === n.id && Date.parse(l.at) > since && !/^(Lauf|Run) |Modell im Chat|Model in chat/.test(l.text)).slice(-4).reverse();
@@ -632,10 +1411,36 @@ function detailsHtml(n: { id: string; summary: string; openPoints: string[]; isB
     ${hasMore ? `<div class="more-btn" data-a="details">${detailsOpen ? CHEV.replace('M1 1l4 4 4-4', 'M1 5l4-4 4 4') : CHEV} ${[older ? tr(`${older} ältere Nachrichten`, `${older} older messages`) : '', n.openPoints.length ? tr(`${n.openPoints.length} offene Punkte`, `${n.openPoints.length} open points`) : '', decs.length ? tr(`${decs.length} Entscheidungen`, `${decs.length} decisions`) : '', instr ? tr('Arbeitsanweisung', 'Work instruction') : ''].filter(Boolean).join(' · ')}</div>` : ''}
     ${detailsOpen ? `<div class="details">
       ${instr ? `<div class="instr"><div class="grp">${tr('Arbeitsanweisung', 'Work instruction')} · ${esc(instr.at.slice(0, 10))} · ${esc(who(instr.by))} · <b class="lnk" data-a="instr">${tr('bearbeiten', 'edit')}</b></div>${md(instr.text).replace(/\n/g, '<br>')}</div>` : ''}
+      ${whyHtml(n.id)}
       ${decHtml}
       ${n.openPoints.length ? `<div class="dop">${n.openPoints.map((p) => `<div>· ${md(p)}</div>`).join('')}</div>` : ''}
       ${older ? talkHtml((m) => f(m) && all.indexOf(m) < older, null, 200) : ''}
     </div>` : ''}`;
+}
+
+// Research memory (Zep): "why is this step here, what did we expect?" – only in the quant branches
+let research: { enabled: boolean; roots: string[]; sent: number; queued: number } | null = null;
+fetch('/api/research').then((r) => r.json()).then((x) => { research = x; }).catch(() => { research = null; });
+const inResearch = (id: string) => !!research && [id, ...ancestors(S(), id)].some((x) => research!.roots.includes(x));
+const whyRes = new Map<string, { q: string; busy?: boolean; error?: string; hits?: { kind: string; text: string; validAt?: string | null; invalidAt?: string | null; createdAt?: string | null }[] }>();
+function whyHtml(id: string) {
+  if (!inResearch(id)) return '';
+  const r = whyRes.get(id);
+  const d = (x?: string | null) => (x ? x.slice(0, 10) : '?');
+  const body = !r ? '' : r.busy ? `<div class="mut">${tr('Sucht im Forschungsgedächtnis …', 'Searching the research memory …')}</div>`
+    : r.error ? `<div class="mut">${esc(r.error)}</div>`
+    : !r.hits?.length ? `<div class="mut">${tr('Nichts gefunden. Neue Schritte braucht Zep einige Sekunden bis Minuten.', 'Nothing found. Zep needs a few seconds to minutes for new steps.')}</div>`
+    : `${r.hits.filter((h) => h.kind === 'episode').map((h) => `<div class="dec">${esc(h.text).replace(/\n/g, '<br>')}</div>`).join('')}${r.hits.some((h) => h.kind === 'fact') ? `<div class="grp">${tr('Fakten im Wissensnetz', 'Facts in the knowledge graph')}</div>${r.hits.filter((h) => h.kind === 'fact').map((h) => `<div class="wf${h.invalidAt ? ' old' : ''}">· ${esc(h.text)} <i>${tr('ab', 'from')} ${esc(d(h.validAt ?? h.createdAt))}${h.invalidAt ? ` · ${tr('überholt', 'superseded')} ${esc(d(h.invalidAt))}` : ''}</i></div>`).join('')}` : ''}`;
+  return `<div class="why"><div class="grp">${tr('Warum? · Forschungsgedächtnis', 'Why? · research memory')}${research && !research.enabled ? tr(' (ZEP_API_KEY fehlt)', ' (ZEP_API_KEY missing)') : ''}</div><div class="row" style="gap:6px"><input id="why-q" placeholder="${tr('z. B. Warum steht diese Stufe hier, was haben wir erwartet?', 'e.g. Why is this stage here, what did we expect?')}" style="flex:1"><button data-a="why">${tr('Fragen', 'Ask')}</button></div>${body}</div>`;
+}
+async function askWhyUi(id: string, q: string) {
+  if (!q.trim()) return;
+  whyRes.set(id, { q, busy: true }); renderPop();
+  try {
+    const r = await fetch(`/api/why?id=${encodeURIComponent(id)}&q=${encodeURIComponent(q)}`); const j = await r.json();
+    whyRes.set(id, r.ok ? { q, hits: j.hits ?? [] } : { q, error: String(j.error ?? r.status) });
+  } catch (e) { whyRes.set(id, { q, error: String((e as Error).message ?? e) }); }
+  if (sel?.kind === 'node' && sel.id === id) renderPop();
 }
 
 const newsOpen = new Set<string>();
@@ -651,6 +1456,21 @@ async function openReader(id: string, path: string) {
   (el as unknown as { _txt: string })._txt = txt;
   el.hidden = false;
 }
+/** Read a file of a mirrored node: the hub asks the owner's Mind for it, nothing is cached there. */
+async function openRemoteReader(id: string, path: string) {
+  const n = nodeById(S(), id);
+  const el = $('reader');
+  el.innerHTML = `<div class="rdwrap"><div class="rtop"><b>${esc(path)}</b><i>${esc(n?.title ?? id)}</i><span class="sp"></span><span class="ic" data-rd="close" title="${tr('Schließen (Esc)', 'Close (Esc)')}">×</span></div><div class="rdbody"><div class="mut">${tr(`Wird bei ${esc(n?.remote?.origin ?? '?')} abgerufen …`, `Fetching from ${esc(n?.remote?.origin ?? '?')} …`)}</div></div></div>`;
+  el.hidden = false;
+  let txt: string;
+  try {
+    const r = await (await fetch(`/api/hub/file?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}`)).json();
+    txt = r.ok ? String(r.text ?? '') : String(r.text || r.error || tr('Nicht erreichbar.', 'Not reachable.'));
+  } catch (e) { txt = String((e as Error).message ?? e); }
+  el.innerHTML = `<div class="rdwrap"><div class="rtop"><b>${esc(path)}</b><i>${esc(n?.title ?? id)}</i><span class="sp"></span><span class="ic" data-rd="copy" title="${tr('Text kopieren', 'Copy text')}">⧉</span><span class="ic" data-rd="close" title="${tr('Schließen (Esc)', 'Close (Esc)')}">×</span></div><div class="rdbody">${/\.md$/i.test(path) ? txt.split('\n').map((l: string) => { const h = l.match(/^(#{1,6})\s+(.*)$/); if (h) return `<div class="rdh h${h[1].length}">${md(h[2])}</div>`; if (/^\s*(-{3,}|\*{3,})\s*$/.test(l)) return '<hr>'; return l.trim() ? `<div>${md(l)}</div>` : '<div class="rdgap"></div>'; }).join('') : `<pre>${esc(txt)}</pre>`}</div></div>`;
+  (el as unknown as { _txt: string })._txt = txt;
+}
+
 const askLink = new Set<string>(); // nodes whose chat link should be saved after the first open
 
 /**
@@ -790,13 +1610,13 @@ function nodeMenuHtml(id: string, isBot: boolean) {
   if (nodeMenu === 'share') {
     const n = nodeById(S(), id)!;
     const sh = shareInfo?.shares.find((x) => x.own && x.rootId === id);
-    const list = shareInfo ? (shareInfo.contacts.length ? shareInfo.contacts.map((c) => `<label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" data-sharewith="${esc(c.id)}" ${sh?.memberIds?.includes(c.id) ? 'checked' : ''}> ${esc(c.name)} <span class="hint">${c.online ? '● online' : 'offline'}</span></label>`).join('')
+    const list = shareInfo ? (shareInfo.contacts.length ? shareInfo.contacts.map((c) => `<label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" data-sharewith="${esc(c.id)}" ${sh?.memberIds?.includes(c.id) ? 'checked' : ''}> ${esc(c.name)} <span class="hint">${c.online ? '● online' : 'offline'}</span><span class="sp"></span><label style="gap:4px;cursor:pointer" title="${tr('Darf Zusammenfassung, offene Punkte, Kurzlage, Entscheidungen und Textdateien in diesem Ast ändern', 'May change summary, open points, short status, decisions and text files in this branch')}"><input type="checkbox" data-sharewrite="${esc(c.id)}" ${sh?.writers?.includes(c.id) ? 'checked' : ''}> <span class="hint">${tr('darf ändern', 'may change')}</span></label></label>`).join('')
       : `<div class="hint">${tr('Noch keine Verbindungen. Lade jemanden ein:', 'No connections yet. Invite someone:')}</div>`) : `<div class="hint">${shareErr ? esc(shareErr) : tr('Lädt …', 'Loading …')}</div>`;
     return `<div class="form"><div class="grp">${tr(`„${esc(n.title)}“ teilen mit`, `Share "${esc(n.title)}" with`)}</div>${list}
       ${shareInfo?.contacts.length ? `<div class="row"><span class="sp"></span><button data-a="sharewith-save">${tr('Speichern', 'Save')}</button></div>` : ''}
       <div class="grp">${tr('Neue Person', 'New person')}</div><div class="hint">${tr('Erzeugt einen Link (einmalig, 7 Tage). Wer ihn in seinem Mind unter Regeln → Hub einfügt, ist mit dir verbunden und erscheint hier.', 'Creates a link (single use, 7 days). Whoever pastes it in their Mind under Rules → Hub is connected with you and appears here.')}</div>
       ${linkOut ? `<div class="row"><input id="link-out" readonly value="${esc(linkOut)}"><button data-a="link-copy">${tr('Kopieren', 'Copy')}</button></div>` : `<div class="row"><button data-a="connect-link">${tr('Verbindungslink erzeugen', 'Create connection link')}</button></div>`}
-      <div class="hint">${tr('Private Unteräste werden nie geteilt. Die andere Seite sieht den Ast nur lesend und kann deinen Bot fragen.', 'Private sub-branches are never shared. The other side sees the branch read-only and can ask your bot.')}</div></div>`;
+      <div class="hint">${tr('Private Unteräste werden nie geteilt. Ohne „darf ändern“ sieht die andere Seite den Ast nur lesend und kann deinen Bot fragen.', 'Private sub-branches are never shared. Without "may change" the other side sees the branch read-only and can ask your bot.')}</div></div>`;
   }
   if (nodeMenu === 'uprompt') return `<div class="form"><div class="hint">${tr('Gilt für ↻ an allen Bots.', 'Applies to ↻ on all bots.')}</div><textarea id="uprompt-text" style="min-height:180px">${esc(S().updatePrompt ?? defaultUpdatePrompt())}</textarea><div class="row"><span class="hint" data-a="uprompt-reset" style="cursor:pointer">${tr('Standard wiederherstellen', 'Restore default')}</span><span class="sp"></span><button data-a="uprompt-save">${tr('Speichern', 'Save')}</button></div></div>`;
   if (nodeMenu === 'archive') return `<div class="form"><textarea id="arch-text" placeholder="${tr('Chat-Auszug einfügen', 'Paste chat excerpt')}"></textarea><div class="row"><input id="arch-link" placeholder="${tr('Link zum Chat (optional)', 'Link to the chat (optional)')}"><button data-a="arch-save">${tr('Archivieren', 'Archive')}</button></div></div>`;
@@ -839,6 +1659,37 @@ function okLineHtml(id: string) {
   return `<div class="okline" title="${tr(`Was ${esc(n.title)} tut, wenn du OK gibst (Stand ${esc(n.okNext.at.slice(0, 16).replace('T', ' '))})`, `What ${esc(n.title)} does when you give OK (as of ${esc(n.okNext.at.slice(0, 16).replace('T', ' '))})`)}"><span class="okl">${tr('Bei OK:', 'On OK:')}</span><b>${esc(n.okNext.text)}</b>${q ? `<i>${q - okUsedToday(id)}/${q}</i>` : ''}<span class="okbtn${busy ? ' off' : ''}" data-a="ok" title="${busy ? tr('Bot arbeitet gerade', 'Bot is working right now') : tr('Freigeben – der Bot führt das jetzt aus', 'Approve – the bot runs this now')}">OK</span></div>`;
 }
 
+function personProfileHtml(n:GraphNode){
+ if(n.remote?.network)return '<div class="mhead"><span class="ttl">'+esc(n.title)+'</span><span class="sp"></span><span class="ic path-icon" data-a="focus-path">⇥</span><span class="ic" data-a="close">×</span></div><div class="body person-body"><p>'+esc(n.connectionSkills?.[0]?.label??'')+'</p><p class="hint">'+esc('Shared by '+n.remote.origin+' · read only')+'</p></div>';
+ const s=S(),requests=n.connectionRequests??[],skills=[...new Set((n.connectionSkills??[]).map(k=>k.label))];
+ const profile=n.connectionProfile;
+ const headline=profile?.headline||skills.slice(0,3).join(' · ')||'Berufliches Profil noch offen';
+ const related=s.edges.filter(e=>!e.primary&&['FRIEND','KENNT','VATER_VON','FAMILIE','EHE','ELTERNTEIL','HISTORISCHE_VERMITTLUNG'].includes(e.type)&&(e.from===n.id||e.to===n.id)).map(e=>({id:e.from===n.id?e.to:e.from,edge:e}));
+ related.sort((a,b)=>Number(b.id===n.connectionVia)-Number(a.id===n.connectionVia)||Number(b.id===satelliteTrail.at(-2))-Number(a.id===satelliteTrail.at(-2))||Number(b.id===root(s))-Number(a.id===root(s))||Number(b.edge.type==='FRIEND')-Number(a.edge.type==='FRIEND'));
+ const personLink=(r:typeof related[number])=>{
+   const name=nodeById(s,r.id)?.title??r.id;
+   const context=r.edge.connectionContext?.at(-1)?.text??'';
+   const relation=r.edge.type==='FRIEND'?'Freundschaft':r.edge.type==='EHE'?'Ehe':r.edge.type==='VATER_VON'||r.edge.type==='FAMILIE'||r.edge.type==='ELTERNTEIL'?'Familie':'Dokumentierte Verbindung';
+   return '<button class="person-neighbour" data-a="person-neighbour" data-person="'+esc(r.id)+'" title="'+esc(context||relation)+'">'+esc(name)+'<small>'+esc(r.id===n.connectionVia?'Über diesen Kontakt · '+relation:relation)+'</small></button>';
+ };
+ const result=requestResults?.personId===n.id?requestResults:null;
+ const resultHtml=result?'<div class="person-matches">'+(result.matches.length?result.matches.map(m=>'<button class="person-match" data-a="request-route" data-target="'+esc(m.id)+'"><b>'+esc(m.title)+'</b><small>'+(m.paths.length?m.paths[0].length-1+' Verbindungen':'Kein bestätigter Weg')+'</small></button>').join(''):'Keine passenden Personen gefunden.')+'</div>':'';
+ const focus='<span class="ic path-icon" data-a="focus-path" role="button" title="Pfad fokussieren" aria-label="Pfad fokussieren">⇥</span>';
+ return '<div class="mhead"><span class="ttl" data-rename="'+esc(n.id)+'">'+esc(n.title)+'</span><span class="sp"></span>'+focus+'<span class="ic" data-a="big" title="Vergrößern">⤢</span><span class="ic" data-a="close" title="Schließen">×</span></div>'+
+ '<div class="person-meta person-headline">'+esc(headline)+'</div>'+
+ '<div class="body person-body">'+(profile?.bio?'<div class="person-bio">'+esc(profile.bio)+'</div>':'')+
+ '<section class="person-section"><h4>Wer kennt diese Person?</h4>'+(related.length?'<div class="person-neighbours">'+related.slice(0,4).map(personLink).join('')+'</div>'+(related.length>4?'<details><summary>Weitere '+(related.length-4)+' Verbindungen</summary>'+related.slice(4).map(personLink).join('')+'</details>':''):'<div class="hint">Noch keine bestätigte Verbindung</div>')+'</section>'+
+ (skills.length?'<section class="person-section person-plus"><h4><i>+</i> Kompetenzen</h4><div class="person-skill-tags">'+skills.slice(0,12).map(x=>'<span>'+esc(x)+'</span>').join('')+'</div></section>':'')+
+ (requests.length?'<section class="person-section person-minus"><h4><i>−</i> Gesuche</h4>'+requests.map(q=>'<div class="person-request"><div>'+esc(q.text)+'</div>'+(q.simulation?'<small>Simulation – keine echte Anfrage</small>':'')+'<button data-a="request-activate" data-request="'+esc(q.id)+'">Weg finden</button></div>').join('')+resultHtml+'</section>':'')+
+ '<details class="person-section person-settings"><summary>Gesuch hinzufügen</summary><div class="row"><input id="person-request-input" placeholder="Neue Anfrage …"><button data-a="request-add">Speichern</button></div></details>'+
+ '<details class="person-section person-settings"><summary>Profil & Quellen</summary>'+
+ '<div class="person-history">'+esc(n.summary||'Noch keine Angaben')+'</div>'+
+ (profile?.source?'<p class="person-history">'+esc(profile.source)+'</p>':'')+
+ '<div class="hint">Kontaktursprung: '+esc(n.connectionOrigin?.text??'Nicht dokumentiert')+'</div>'+
+ ((n.connectionObservations??[]).length?'<details><summary>Beobachtungen & Quellen</summary>'+n.connectionObservations!.map(o=>'<p><small>'+esc(o.at.slice(0,10))+'</small> '+esc(o.text)+'</p>').join('')+'</details>':'')+'</details>'+
+ '<details class="person-section person-settings"><summary>Skill-Farbe & Aktivität bearbeiten</summary><div class="row"><span class="skill-swatch" style="background:'+skillColor(primarySkill(n).sector,primarySkill(n).position)+'"></span><select id="person-sector">'+skillSectors.map(x=>'<option'+(x===primarySkill(n).sector?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select></div><div class="row"><input id="person-primary-skill" value="'+esc(n.connectionPrimarySkill??primarySkill(n).label)+'" placeholder="Hauptskill"><button data-a="skill-save">Speichern</button></div><div class="row"><select id="person-activity-kind"><option value="email">E-Mail</option><option value="call">Telefonat</option><option value="meeting">Treffen</option><option value="message">Nachricht</option><option value="reported">Kürzlicher Kontakt</option><option value="mention">Erwähnung</option><option value="research">Recherche</option></select><button data-a="activity-add">Heute erfassen</button></div></details>'+
+ '</div><div class="foot person-note-foot"><div class="livebar" id="livebar" hidden></div><div class="row ask"><textarea id="prompt" rows="2" placeholder="Notiz zu '+esc(n.title)+' …" aria-label="Notiz zum Kontakt"></textarea><button type="button" id="mic" data-a="mic" title="Spracheingabe" aria-label="Spracheingabe">🎤</button><button type="button" data-a="send" title="Notiz speichern" aria-label="Notiz speichern">↑</button></div></div>';
+}
 function renderPop() {
   if ((document.activeElement as HTMLElement | null)?.classList.contains('rename')) return; // renaming in progress
   const pop = $('pop');
@@ -847,7 +1698,7 @@ function renderPop() {
   const same = pop.dataset.key === key && !pop.hidden;
   const vals = new Map<string, string>();
   if (same) pop.querySelectorAll<HTMLInputElement>('input[id],textarea[id]').forEach((el) => vals.set(el.id, el.value));
-  const focusId = same ? (document.activeElement as HTMLElement | null)?.id || null : null;
+  const inputFocusId = same ? (document.activeElement as HTMLElement | null)?.id || null : null;
   const keepScroll = (pop.querySelector('.body') as HTMLElement | null)?.scrollTop ?? 0;
   pop.dataset.key = key;
   let html = '';
@@ -856,7 +1707,9 @@ function renderPop() {
   if (sel.kind === 'node') {
     const n = nodeById(s, sel.id);
     if (!n) { sel = null; pop.hidden = true; return; }
-    html = `${n.isBot ? modelHead(n.id) : `<div class="mhead"><span class="ttl" data-rename="${esc(n.id)}" title="${tr('Doppelklick: umbenennen', 'Double-click: rename')}">${esc(n.title)}</span>${chefOf(n.id) && !n.remote ? `<i class="eff">· ${tr('Chef', 'Boss')}: ${esc(nodeById(s, chefOf(n.id)!)?.title)}</i>` : ''}<span class="sp"></span><span class="ic act" data-a="mkbot" title="${tr('Agent für diesen Knoten anlegen', 'Create an agent for this node')}">+</span><span class="ic" data-a="big" title="${big ? tr('Verkleinern', 'Make smaller') : tr('Groß ansehen', 'View large')}">${big ? '⤡' : '⤢'}</span><span class="ic" data-a="nmenu" title="${tr('Mehr', 'More')}">⋯</span><span class="ic" data-a="min" title="${minimized ? tr('Wieder öffnen', 'Reopen') : tr('Minimieren', 'Minimize')}">${minimized ? '▢' : '–'}</span><span class="ic" data-a="close" title="${tr('Schließen (Esc)', 'Close (Esc)')}">×</span></div>`}
+    if(plane===2&&n.id!==root(s)&&contactIds.has(n.id))html=personProfileHtml(n);else html = `${n.isBot ? modelHead(n.id) : `<div class="mhead"><span class="ttl" data-rename="${esc(n.id)}" title="${tr('Doppelklick: umbenennen', 'Double-click: rename')}">${esc(n.title)}</span>${chefOf(n.id) && !n.remote ? `<i class="eff">· ${tr('Chef', 'Boss')}: ${esc(nodeById(s, chefOf(n.id)!)?.title)}</i>` : ''}<span class="sp"></span><span class="ic act" data-a="mkbot" title="${tr('Agent für diesen Knoten anlegen', 'Create an agent for this node')}">+</span><span class="ic" data-a="big" title="${big ? tr('Verkleinern', 'Make smaller') : tr('Groß ansehen', 'View large')}">${big ? '⤡' : '⤢'}</span><span class="ic" data-a="nmenu" title="${tr('Mehr', 'More')}">⋯</span><span class="ic" data-a="min" title="${minimized ? tr('Wieder öffnen', 'Reopen') : tr('Minimieren', 'Minimize')}">${minimized ? '▢' : '–'}</span><span class="ic" data-a="close" title="${tr('Schließen (Esc)', 'Close (Esc)')}">×</span></div>`}
+      <button class="focus-action" data-a="focus-path">${tr(focusId===n.id?'Fokus aufheben':'Pfad fokussieren',focusId===n.id?'Exit focus':'Focus path')}</button>
+      ${bestHtml(n.id)}
       ${n.isBot ? okLineHtml(n.id) : ''}
       ${n.isBot ? modelMenuHtml(n.id) : ''}
       ${nodeMenuHtml(n.id, !!n.isBot)}
@@ -874,6 +1727,7 @@ function renderPop() {
     const standing = prompts.filter((p) => p.kind === 'dauerhaft');
     const recent = prompts.filter((p) => p.kind === 'einmalig').slice(-3).reverse();
     html = `<div class="head"><span>${esc(nodeById(s, e.from)?.title)} → ${esc(nodeById(s, e.to)?.title)}</span><span>${bot ? `Bot: ${esc(nodeById(s, bot)?.title)}` : tr('kein Bot', 'no bot')} <span class="ic" data-a="close" title="${tr('Schließen (Esc)', 'Close (Esc)')}">×</span></span></div>
+      <button class="focus-action" data-a="focus-path">${tr('Pfad fokussieren','Focus path')}</button>
       <div class="body">
         ${standing.length ? `<div class="chips">${standing.map(promptChip).join('')}</div>` : ''}
         ${talkHtml((m) => threadsOfEdge(e.id).has(m.threadId), bot)}
@@ -886,12 +1740,16 @@ function renderPop() {
         <span class="ic plus" data-a="plus" title="${tr('Vorlage als dauerhafte Anweisung für diese Branch', 'Template as a standing instruction for this branch')}">+</span>
       </div></div>`;
   }
+  if(html.includes('class="focus-action"')&&html.includes('data-a="close"')){
+    html=html.replace(/<button class="focus-action"[^>]*>[^<]*<\/button>/,'').replace(/<span class="ic" data-a="close"/,'<span class="ic path-icon" data-a="focus-path" role="button" title="Pfad fokussieren" aria-label="Pfad fokussieren">⇥</span><span class="ic" data-a="close"');
+  }
+  pop.classList.toggle('person-popup',sel.kind==='node'&&plane===2&&contactIds.has(sel.id)&&sel.id!==root(s));
   setPop(pop, html, same);
   if (sel.kind !== 'node') pop.classList.remove('min', 'big');
   pop.hidden = false;
   placePop();
   for (const [id, v] of vals) { const el = document.getElementById(id) as HTMLInputElement | null; if (el && !el.value) el.value = v; }
-  const inp = (document.getElementById(focusId ?? '') ?? (same ? null : document.getElementById('prompt') ?? document.getElementById('child-title'))) as HTMLInputElement | null;
+  const inp = (document.getElementById(inputFocusId ?? '') ?? (same ? null : document.getElementById('prompt') ?? document.getElementById('child-title'))) as HTMLInputElement | null;
   inp?.focus();
   // Chat behaviour: scroll down on new messages or running work, at the top when opening (short status first)
   const body = pop.querySelector('.body') as HTMLElement | null;
@@ -1077,7 +1935,7 @@ $('cockpit').addEventListener('click', async (ev) => {
     case 'mchat': $('cockpit').hidden = true; ownerChat = true; sel = { kind: 'node', id: root(S()) }; draw(); break;
     case 'big': { const b = !t.closest('.cwrap')!.classList.contains('big'); try { localStorage.setItem('mind-ck-big', b ? '1' : '0'); } catch { /* */ } cockpitSig = ''; renderCockpit(); break; }
     case 'resetsize': try { localStorage.removeItem('mind-ck-size'); } catch { /* */ } cockpitSig = ''; renderCockpit(); break;
-    case 'go': $('cockpit').hidden = true; sel = { kind: 'node', id }; if (mode !== 'ltr' && planeOf(S(), id) !== plane && id !== root(S())) { plane = Math.max(0, planeOf(S(), id)); } draw(); break;
+    case 'go': $('cockpit').hidden = true; sel = { kind: 'node', id }; if (mode !== 'ltr' && planeOf(S(), id) !== plane && id !== root(S()) && !sharedOnPlane(S(), id)) { plane = Math.max(0, planeOf(S(), id)); } draw(); break;
     case 'ok': if (!t.classList.contains('off')) { const r = await postJ('/api/ok', { nodeId: id, scope: 'self' }); note(r.started.length ? tr(`${nodeById(S(), id)?.title}: OK gegeben – arbeitet.`, `${nodeById(S(), id)?.title}: OK given – working.`) : tr(`${nodeById(S(), id)?.title} arbeitet schon oder wartet.`, `${nodeById(S(), id)?.title} is already working or waiting.`)); await refresh(true); cockpitSig = ''; renderCockpit(); } break;
     case 'ask': if (askOpen.has(id)) askOpen.delete(id); else askOpen.add(id); cockpitSig = ''; renderCockpit(); (document.getElementById(`ck-${id}`) as HTMLInputElement | null)?.focus(); break;
     case 'ans': if (ansOpen.has(id)) ansOpen.delete(id); else ansOpen.add(id); cockpitSig = ''; renderCockpit(); break;
@@ -1162,15 +2020,21 @@ function applyLang() {
   if (cn) cn.innerHTML = tr('Keine Verbindung zum App-Server – bitte <b>Mind</b> auf dem Desktop starten. Eingaben werden danach nachgereicht.', 'No connection to the app server – please start <b>Mind</b> on the desktop. Input will be sent afterwards.');
 }
 
+let refreshInProgress=false;
+function networkRenderSignature(s:GraphState){
+  return JSON.stringify([people(s).map(n=>[n.id,n.title,n.connectionCloseness,n.connectionVia,n.connectionHighlight,n.connectionSector,n.connectionPrimarySkill,n.connectionProfile,n.connectionSkills,n.connectionActivity,n.connectionMind,n.remote?.network,n.remote?.online]),s.edges.filter(e=>!e.primary||contactIds.has(e.to)).map(e=>[e.from,e.to,e.type,e.primary])]);
+}
 async function refresh(force = false) {
+  if(refreshInProgress&&!force)return;
   if (store.backend !== 'datei') return;
+  refreshInProgress=true;
   try {
     const h = await fetch('/api/health').catch(() => null);
     if (!h || !h.ok) { setOffline(true); return; }
     if (!$('conn').hidden) { setOffline(false); if (store.dirty) await store.saveNow(); force = true; note(tr('Wieder verbunden.', 'Reconnected.')); }
     const prevBusy = liveRuns.filter((x) => x.status === 'läuft').map((x) => x.nodeId).sort().join();
     liveRuns = await (await fetch('/api/bot/runs')).json();
-    if (liveRuns.filter((x) => x.status === 'läuft').map((x) => x.nodeId).sort().join() !== prevBusy) render();
+    if (liveRuns.filter((x) => x.status === 'läuft').map((x) => x.nodeId).sort().join() !== prevBusy) {if(connectionsView())renderPop();else render();}
     chatPend = await (await fetch('/api/chat/pending')).json();
     const prevAuto = JSON.stringify(autoSt);
     autoSt = await (await fetch('/api/auto')).json().catch(() => null);
@@ -1179,9 +2043,10 @@ async function refresh(force = false) {
     if (sel?.kind === 'node' && !$('pop').hidden) loadNodeFiles(sel.id);
     const { revision } = await (await fetch('/api/rev')).json();
     if ((force || revision > S().revision || store.conflict) && !store.dirty) {
+      const before=connectionsView()?networkRenderSignature(S()):null;
       await store.reload();
       applyLang();
-      draw();
+      if(before!==null&&before===networkRenderSignature(S()))renderPop();else draw();
       for (const m of S().botMessages) {
         if (m.kind !== 'frage' && m.to === OWNER_ID && !spokenMsgs.has(m.id) && (tts?.readAloud === 'immer' || (tts?.readAloud === 'stimme' && voiceThreads.has(m.threadId)))) {
           spokenMsgs.add(m.id);
@@ -1189,8 +2054,9 @@ async function refresh(force = false) {
         }
       }
     } else if (!$('pop').hidden && runSig() !== lastSig) renderPop();
+    renderGlobalAnswer();
     lastSig = runSig();
-  } catch { /* server restarted */ }
+  } catch { /* server restarted */ } finally {refreshInProgress=false;}
 }
 
 const VOICE_KEY = 'quant-map-voice';
@@ -1321,7 +2187,7 @@ function openCleanup() {
   loadCleanup();
 }
 
-let shareInfo: { contacts: { id: string; name: string; online: boolean }[]; shares: { id: string; rootId: string; own: boolean; memberIds?: string[] }[] } | null = null;
+let shareInfo: { contacts: { id: string; name: string; online: boolean }[]; shares: { id: string; rootId: string; own: boolean; memberIds?: string[]; writers?: string[] }[] } | null = null;
 let shareErr = '';
 let linkOut = '';
 let hub: { configured: boolean; enabled: boolean; url: string; connected: boolean; error: string; mcpUrl: string; shares: { id: string; title: string; own: boolean; owner: string; members: string[]; ownerOnline: boolean }[] } | null = null;
@@ -1353,9 +2219,15 @@ let lastMirrorSync = 0;
 function mirrorHtml(n: GraphNode) {
   const r = n.remote!;
   if (Date.now() - lastMirrorSync > 15_000) { lastMirrorSync = Date.now(); fetch('/api/hub/sync', { method: 'POST' }).catch(() => {}); }
-  const files = r.files?.length ? `<div class="mut">${tr('Dateien dort', 'Files there')}: ${r.files.slice(0, 12).map(esc).join(', ')}</div>` : '';
+  const files = r.files?.length
+    ? `<div class="files"><div class="grp">${tr(`Dateien bei ${esc(r.origin)}`, `Files at ${esc(r.origin)}`)}</div>${r.files.slice(0, 30).map((f) => `<div class="file" data-a="readremotefile" data-id="${esc(f)}" title="${tr('Klicken zum Lesen – wird bei Bedarf dort abgerufen', 'Click to read – fetched from there on demand')}"><span>📄 ${esc(f)}</span></div>`).join('')}</div>`
+    : '';
   const msgs = r.msgs?.length ? `<div class="mut" style="margin-top:4px">${r.msgs.slice(-3).map((m) => `<div><b>${esc(m.from)}:</b> ${esc(m.text.slice(0, 220))}</div>`).join('')}</div>` : '';
-  return `<div class="mirror"><b>${tr(`Gespiegelt aus dem Mind von ${esc(r.origin)}`, `Mirrored from ${esc(r.origin)}'s Mind`)}</b> · ${tr('Stand', 'as of')} ${esc(new Date(r.at).toLocaleString(LOC(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}${r.online ? '' : ` · ${tr('gerade offline', 'offline right now')}`}<div class="mut">${tr(`Nur lesen. Deine Nachricht unten geht an den Bot bei ${esc(r.origin)}.`, `Read only. Your message below goes to the bot at ${esc(r.origin)}.`)}</div>${files}${msgs}</div>`;
+  const how = r.canWrite
+    ? tr(`Du darfst hier ändern. Änderungen gehen an das Mind von ${esc(r.origin)} und kommen von dort zurück${r.online ? '' : ' – gerade offline, sie warten'}. Deine Nachricht unten geht an den Bot dort.`,
+      `You may make changes here. They go to ${esc(r.origin)}'s Mind and come back from there${r.online ? '' : ' – offline right now, they will wait'}. Your message below goes to the bot there.`)
+    : tr(`Nur lesen. Deine Nachricht unten geht an den Bot bei ${esc(r.origin)}.`, `Read only. Your message below goes to the bot at ${esc(r.origin)}.`);
+  return `<div class="mirror"><b>${tr(`Gespiegelt aus dem Mind von ${esc(r.origin)}`, `Mirrored from ${esc(r.origin)}'s Mind`)}</b> · ${tr('Stand', 'as of')} ${esc(new Date(r.at).toLocaleString(LOC(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}${r.online ? '' : ` · ${tr('gerade offline', 'offline right now')}`}${r.canWrite ? ` · <b>${tr('änderbar', 'changeable')}</b>` : ''}<div class="mut">${how}</div>${files}${msgs}</div>`;
 }
 
 async function loadConn() {
@@ -1602,7 +2474,9 @@ function toggleMic() {
   rec.interimResults = true;
   rec.continuous = true;
   const base = getInp()!.value ? getInp()!.value + ' ' : '';
+  const inputKey=$('pop').dataset.key;
   rec.onresult = (e) => {
+    if($('pop').dataset.key!==inputKey||$('pop').hidden)return;
     let fin = '', interim = '';
     for (let i = 0; i < e.results.length; i++) {
       const r = e.results[i] as ArrayLike<{ transcript: string }> & { isFinal: boolean };
@@ -1614,30 +2488,100 @@ function toggleMic() {
     spoken = true;
   };
   rec.onerror = (e) => { note(e.error === 'not-allowed' ? tr('Mikrofon nicht erlaubt – im Browser freigeben (im Claude-Fenster ist es gesperrt, bitte Chrome/Safari).', 'Microphone not allowed – grant it in the browser (it is blocked in the Claude window, please use Chrome/Safari).') : `${tr('Spracheingabe', 'Voice input')}: ${e.error}`); };
-  rec.onend = () => { rec = null; setRecUi(false); getInp()?.focus(); };
+  rec.onend = () => { rec = null; setRecUi(false); if($('pop').dataset.key===inputKey)getInp()?.focus(); };
   rec.start();
   setRecUi(true);
 }
 
-function sendInput() {
+// Global query dock. Independent from the selected contact and contact notes.
+let globalRec:Rec|null=null,globalThread:string|null=null,globalRun:string|null=null,globalVoice=false,globalPreview='',globalQuestion='';
+function installGlobalDock(){
+  const dock=document.createElement('section');dock.id='global-dock';
+  dock.innerHTML='<div id="global-answer" hidden><div class="global-answer-head"><b>Mind</b><button id="global-answer-close" aria-label="Antwort schließen">×</button></div><div id="global-answer-body"></div></div><form id="global-form" autocomplete="off"><div class="global-input-shell"><input id="global-prompt" aria-label="Frage an ganz Mind" placeholder="Frag Mind …"><button id="global-submit" type="submit" aria-label="Senden">↑</button></div><button id="global-mode" type="button" title="Spracheingabe" aria-label="Spracheingabe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3M9 22h6"/></svg></button></form><div id="global-transcript" hidden></div>';
+  document.body.appendChild(dock);
+  const input=$('global-prompt') as HTMLInputElement,form=$('global-form'),mode=$('global-mode') as HTMLButtonElement;
+  const stop=()=>{globalVoice=false;dock.classList.remove('voice');mode.title='Spracheingabe';mode.setAttribute('aria-label','Spracheingabe');$('global-transcript').hidden=true;input.focus();};
+  mode.addEventListener('click',()=>{
+    if(globalVoice){if(globalRec)globalRec.stop();stop();return;}
+    const Ctor=(window as unknown as {SpeechRecognition?:new()=>Rec;webkitSpeechRecognition?:new()=>Rec}).SpeechRecognition??(window as unknown as {webkitSpeechRecognition?:new()=>Rec}).webkitSpeechRecognition;
+    if(!Ctor){note('Spracheingabe in diesem Browser nicht verfügbar.');return;}
+    if(rec)rec.stop();
+    const r=new Ctor();globalRec=r;globalVoice=true;dock.classList.add('voice');mode.title='Aufnahme beenden';mode.setAttribute('aria-label','Aufnahme beenden');
+    $('global-transcript').hidden=false;$('global-transcript').textContent='Sprich jetzt …';
+    r.lang=LOC();r.continuous=true;r.interimResults=true;
+    const base=input.value.trim()?input.value.trim()+' ':'';
+    r.onresult=e=>{if(globalRec!==r)return;let txt='';for(let i=0;i<e.results.length;i++)txt+=e.results[i][0].transcript;input.value=base+txt;$('global-transcript').textContent=input.value;};
+    r.onerror=e=>{note('Spracheingabe: '+e.error);};
+    r.onend=()=>{if(globalRec===r){globalRec=null;stop();}};
+    try{r.start();}catch{globalRec=null;stop();note('Mikrofon konnte nicht gestartet werden.');}
+  });
+  form.addEventListener('submit',e=>{e.preventDefault();if(globalVoice)return;void submitGlobalQuery(input);});
+  $('global-answer-close').addEventListener('click',()=>{$('global-answer').hidden=true;});
+}
+async function submitGlobalQuery(input:HTMLInputElement){
+  const question=input.value.trim();if(!question)return;
+  if(globalRun&&liveRuns.some(r=>r.id===globalRun&&r.status==='läuft')){note('Die vorherige Frage läuft noch.');return;}
+  globalQuestion=question;globalThread='global-'+crypto.randomUUID();globalRun=null;globalPreview='';
+  const s=S(),owner=root(s),contacts=people(s);
+  const subject=contacts.filter(n=>question.toLowerCase().includes(n.title.toLowerCase())).sort((a,b)=>b.title.length-a.title.length)[0];
+  const from=subject?.id??owner;
+  const query=subject?question.slice(0,question.toLowerCase().indexOf(subject.title.toLowerCase()))+' '+question.slice(question.toLowerCase().indexOf(subject.title.toLowerCase())+subject.title.length):question;
+  const matches=requestMatches(s,from,query).filter(m=>m.id!==owner);
+  const preview=document.createElement('div');
+  for(const m of matches.slice(0,4)){
+    const btn=document.createElement('button');btn.className='global-route';btn.textContent=m.title+' · '+(m.paths[0]?m.paths[0].map(id=>nodeById(s,id)?.title??id).join(' → '):'Kein bestätigter Weg')+' · '+m.matchedLabels.join(', ');
+    btn.addEventListener('click',()=>{if(!m.paths.length){note('Kein bestätigter Weg');return;}if(plane!==2){plane=2;}setFocus(m.id,{from,to:m.id,text:query});});
+    preview.appendChild(btn);
+  }
+  globalPreview=matches.length?'Lokale Treffer (Schlüsselwörter, keine KI-Bewertung):':'Keine eindeutigen lokalen Treffer.';
+  const box=$('global-answer');box.hidden=false;const body=$('global-answer-body');body.replaceChildren();
+  const text=document.createElement('p');text.textContent=globalPreview;body.append(text,preview);
+  const answer=document.createElement('div');answer.id='global-ai-answer';answer.textContent='Frage an den Hauptbot …';body.append(answer);
+  try{
+    await store.saveNow();if(store.conflict)throw Error('Speicherkonflikt');
+    const hints=matches.slice(0,8).map(m=>m.title+' | '+m.matchedLabels.join(', ')+' | '+(m.paths[0]?.map(id=>nodeById(s,id)?.title??id).join(' → ')??'kein bestätigter Weg')).join('\n');
+    const r=await fetch('/api/bot/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nodeId:owner,threadId:globalThread,via:'text',text:'Globale Frage an MIND, nur beantworten, keine Daten verändern oder Kontakte anschreiben. Verwende belegte Daten und kennzeichne Unsicherheit. Bei Netzwerkfragen nenne den Weg und warum.\nFrage: '+question+'\nLokale Suchkandidaten (nicht verifiziert):\n'+hints})});
+    if(!r.ok)throw Error(await r.text());
+    const run=await r.json();globalRun=run.id;liveRuns.push(run);input.value='';renderGlobalAnswer();
+  }catch(e){answer.textContent='Hauptbot nicht erreichbar: '+String(e);}
+}
+function renderGlobalAnswer(){
+  if(!globalThread)return;const answer=document.getElementById('global-ai-answer');if(!answer)return;
+  const message=S().botMessages.filter(m=>m.threadId===globalThread&&(m.kind==='antwort'||m.kind==='fehler')).at(-1);
+  const run=liveRuns.find(r=>r.id===globalRun);
+  if(message){answer.textContent=message.text;answer.classList.remove('pending');}
+  else if(run?.status==='fehlgeschlagen'){answer.textContent='Hauptbot-Lauf fehlgeschlagen. Lokale Treffer bleiben verfügbar.';}
+  else if(run){answer.textContent=(run.model||run.runtime)+' · '+(run.status==='fertig'?'Antwort wird geladen …':'arbeitet …');}
+}
+
+async function sendInput() {
   const inp = getInp();
   if (!inp || !inp.value.trim()) return;
   const v = inp.value;
+  if(rec){rec.onresult=()=>{};rec.stop();}
+  if(sel?.kind==='node'&&plane===2&&contactIds.has(sel.id)){
+    const id=sel.id;
+    try{
+      saveObservation(S(),id,'',v.trim(),[],'','');
+      await store.saveNow();
+      if(store.conflict){note('Speicherkonflikt – Notiz nicht bestätigt.');return;}
+      if($('pop').dataset.key==='node:'+id){const field=getInp();if(field&&field.value===v)field.value='';renderPop();}
+      note('Notiz zum Kontakt gespeichert.');
+    }catch(e){note(String(e));}
+    spoken=false;return;
+  }
   inp.value = '';
-  rec?.stop();
   send(v, spoken ? 'stimme' : 'text');
   spoken = false;
 }
 
 // ───────── Interaction ─────────
 
-svg.addEventListener('dblclick', (ev) => {
-  const nodeEl = (ev.target as Element).closest('[data-node]');
-  const edgeId = (ev.target as Element).closest('[data-edge]')?.getAttribute('data-edge');
-  const id = nodeEl?.getAttribute('data-node') ?? (edgeId ? S().edges.find((e) => e.id === edgeId)?.to ?? null : null);
+let lastMapClick:{key:string;at:number;x:number;y:number}|null=null;
+let lastFocusClick=0;
+svg.addEventListener('dblclick',(ev)=>{
   ev.preventDefault();
-  if (!id || id === focusId) { setFocus(null); note(tr('Fokus aufgehoben.', 'Focus cleared.')); return; }
-  setFocus(id);
+  if(!(ev.target as Element).closest('[data-node],[data-edge]')&&focusId&&performance.now()-lastFocusClick>600)setFocus(null);
 });
 
 svg.addEventListener('click', async (ev) => {
@@ -1658,6 +2602,16 @@ svg.addEventListener('click', async (ev) => {
   if (nid && sel?.kind === 'node' && sel.id === nid && minimized) { minimized = false; renderPop(); return; }
   minimized = false;
   const edgeEl = t.closest('[data-edge]');
+  const clickedEdge=edgeEl?.getAttribute('data-edge');
+  const key=nid?'node:'+nid:clickedEdge?'edge:'+clickedEdge:'';
+  const now=performance.now();
+  if(key&&lastMapClick?.key===key&&now-lastMapClick.at<500&&Math.hypot(ev.clientX-lastMapClick.x,ev.clientY-lastMapClick.y)<12){
+    lastMapClick=null;lastFocusClick=now;
+    const target=nid??S().edges.find(e=>e.id===clickedEdge)?.to;
+    if(target)setFocus(target===focusId?null:target);
+    return;
+  }
+  lastMapClick=key?{key,at:now,x:ev.clientX,y:ev.clientY}:null;
   menuOpen = false;
   childInput = false;
   modelMenu = false;
@@ -1671,10 +2625,30 @@ svg.addEventListener('click', async (ev) => {
   }
   ownerChat = false;
   if (nodeEl) sel = { kind: 'node', id: nodeEl.getAttribute('data-node')! };
-  else if (edgeEl) sel = { kind: 'edge', id: edgeEl.getAttribute('data-edge')! };
+  else if (edgeEl) {
+    const e=S().edges.find(x=>x.id===edgeEl.getAttribute('data-edge'));
+    const current=satelliteTrail.at(-1);
+    if(connectionsView()&&e&&current&&(e.from===current||e.to===current)){const id=e.from===current?e.to:e.from;sel={kind:'node',id};}
+    else sel = { kind: 'edge', id: edgeEl.getAttribute('data-edge')! };
+  }
   else sel = null;
   draw();
+  if(connectionsView()&&sel?.kind==='node')followOrbitNode(sel.id);else orbitFollow=null;
 });
+
+/** Rename a mirrored node: the change travels to the owner's Mind and comes back with the next snapshot. */
+async function renameRemote(id: string, title: string) {
+  const n = nodeById(S(), id); const r = n?.remote;
+  if (!r) return;
+  if (!r.canWrite) { note(tr(`Nur lesen – „${esc(n!.title)}“ gehört zum Mind von ${esc(r.origin)}. Frage den Bot dort unten im Fenster.`, `Read only – "${esc(n!.title)}" belongs to ${esc(r.origin)}'s Mind. Ask the bot there in the box below.`)); return; }
+  try {
+    const res = await (await fetch('/api/hub/write', { method: 'POST', body: JSON.stringify({ nodeId: id, cmd: 'set-title', args: [title] }) })).json();
+    if (res.error) { note(res.error); return; }
+    note(res.online
+      ? tr(`An ${esc(r.origin)} geschickt – erscheint nach dem nächsten Abgleich.`, `Sent to ${esc(r.origin)} – appears after the next sync.`)
+      : tr(`Vorgemerkt – ${esc(r.origin)}s Mind ist offline, die Änderung wird übernommen, sobald es wieder läuft.`, `Queued – ${esc(r.origin)}'s Mind is offline, the change will be applied once it runs again.`));
+  } catch (e) { note(String((e as Error).message ?? e)); }
+}
 
 // Double-click on the name in the window: rename (Enter saves, Esc cancels)
 $('pop').addEventListener('dblclick', (ev) => {
@@ -1692,7 +2666,12 @@ $('pop').addEventListener('dblclick', (ev) => {
     if (done) return; done = true;
     const v = inp.value.trim();
     inp.blur(); // window may redraw again
-    if (save && v && v !== n.title) { const old = n.title; n.title = v; touch(S(), id, 'bearbeitung', tr(`Umbenannt: „${old}“ → „${v}“.`, `Renamed: "${old}" → "${v}".`)); commit(); note(tr(`Umbenannt in „${v}“.`, `Renamed to "${v}".`)); }
+    if (save && v && v !== n.title) {
+      // Gespiegelter Knoten: lokal zu schreiben wäre sinnlos, der nächste Abgleich baut die Spiegelung neu auf.
+      // Mit Schreibrecht geht die Umbenennung als Post an den Eigentümer, ohne Recht sagen wir, dass es nicht geht.
+      if (n.remote) { void renameRemote(id, v); renderPop(); return; }
+      const old = n.title; n.title = v; touch(S(), id, 'bearbeitung', tr(`Umbenannt: „${old}“ → „${v}“.`, `Renamed: "${old}" → "${v}".`)); commit(); note(tr(`Umbenannt in „${v}“.`, `Renamed to "${v}".`));
+    }
     else renderPop();
   };
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); } });
@@ -1703,6 +2682,42 @@ $('pop').addEventListener('click', async (ev) => {
   const t = ev.target as HTMLElement;
   const s = S();
   const a = t.closest('[data-a]')?.getAttribute('data-a');
+  if(sel?.kind==='node'&&['skill-save','activity-add'].includes(a??'')){
+    const n=nodeById(s,sel.id);if(!n||!contactIds.has(n.id))return;
+    if(a==='skill-save'){
+      const sector=(document.getElementById('person-sector') as HTMLSelectElement).value;
+      const label=(document.getElementById('person-primary-skill') as HTMLInputElement).value.trim().slice(0,160);
+      if(!skillSectors.includes(sector))return;n.connectionSector=sector;n.connectionPrimarySkill=label||undefined;n.connectionSectorProvisional=false;
+    }else{
+      const kind=(document.getElementById('person-activity-kind') as HTMLSelectElement).value as NonNullable<GraphNode['connectionActivity']>[number]['kind'];
+      if(!['email','call','meeting','message','mention','research','reported'].includes(kind))return;
+      (n.connectionActivity??=[]).push({kind,at:new Date().toISOString()});
+    }
+    commit();return;
+  }
+  if(sel?.kind==='node'&&['request-add','request-activate','request-route'].includes(a??'')){
+    const n=nodeById(s,sel.id)!;
+    if(a==='request-add'){
+      const input=document.getElementById('person-request-input') as HTMLInputElement;
+      const text=input?.value.trim();if(!text)return;
+      (n.connectionRequests??=[]).push({id:'req-'+crypto.randomUUID(),text,at:new Date().toISOString(),simulation:true});
+      input.value='';requestResults=null;commit();return;
+    }
+    if(a==='request-activate'){
+      const q=n.connectionRequests?.find(q=>q.id===t.closest('[data-request]')?.getAttribute('data-request'));
+      if(!q)return;const matches=requestMatches(s,n.id,q.text);requestResults={personId:n.id,requestId:q.id,matches};renderPop();
+      const best=matches[0];if(best?.paths.length){setFocus(best.id,{from:n.id,to:best.id,text:q.text});note(best.paths.length+' kürzeste Wege · '+(best.paths[0].length-1)+' Verbindungen');}
+      return;
+    }
+    const target=t.closest('[data-target]')?.getAttribute('data-target');
+    const q=n.connectionRequests?.find(q=>q.id===requestResults?.requestId);
+    if(target&&q){if(shortestContactRoutes(s,n.id,target).length)setFocus(target,{from:n.id,to:target,text:q.text});else note('Kein bestätigter Weg');}return;
+  }
+  if(a==='person-neighbour'){
+    const id=t.closest('[data-person]')?.getAttribute('data-person');if(!id||id===root(s))return;
+    if(focusId)setFocus(null);sel={kind:'node',id};draw();followOrbitNode(id);return;
+  }
+  if(a==='focus-path'&&sel){const id=sel.kind==='node'?sel.id:S().edges.find(e=>e.id===sel!.id)?.to;if(id)setFocus(focusId===id?null:id);return;}
   const preset = t.closest('[data-preset]')?.getAttribute('data-preset');
   const del = t.getAttribute('data-del');
   const run = t.getAttribute('data-run');
@@ -1768,6 +2783,9 @@ $('pop').addEventListener('click', async (ev) => {
     nodeMenu = null;
     touch(s, n.id, 'bot', n.isBot ? tr('Agent angelegt.', 'Agent created.') : tr('Agent entfernt.', 'Agent removed.'));
     commit();
+  } else if (a === 'readremotefile' && sel.kind === 'node') {
+    const fp = (t.closest('[data-id]') as HTMLElement).dataset.id!;
+    await openRemoteReader(sel.id, fp);
   } else if (a === 'readfile' && sel.kind === 'node') {
     if (t.closest('a.dl')) return;
     const fp = (t.closest('[data-id]') as HTMLElement).dataset.id!;
@@ -1818,6 +2836,7 @@ $('pop').addEventListener('click', async (ev) => {
   } else if (a === 'mset') { modelMenu = modelMenu === 'set' ? false : 'set'; renderPop();
   } else if (a === 'mmore') { modelMenu = modelMenu === 'add' ? false : 'add'; renderPop();
   } else if (a === 'details') { detailsOpen = !detailsOpen; renderPop();
+  } else if (a === 'why' && sel.kind === 'node') { askWhyUi(sel.id, (document.getElementById('why-q') as HTMLInputElement | null)?.value ?? '');
   } else if (a === 'summarize' && sel.kind === 'node') { send(SUMMARIZE(), 'vorlage');
   } else if (a === 'open-chat' && sel.kind === 'node') { openChat(sel.id);
   } else if (a === 'nmenu') { nodeMenu = nodeMenu ? null : 'menu'; renderPop();
@@ -1842,7 +2861,8 @@ $('pop').addEventListener('click', async (ev) => {
     renderPop();
   } else if (a === 'sharewith-save' && sel.kind === 'node') {
     const ids = [...document.querySelectorAll<HTMLInputElement>('#pop [data-sharewith]')].filter((x) => x.checked).map((x) => x.dataset.sharewith!);
-    note((await dgText({ cmd: 'share-with', args: [sel.id, ...ids], as: OWNER_ID, mandate: OWNER_ID })).trim());
+    const wr = [...document.querySelectorAll<HTMLInputElement>('#pop [data-sharewrite]')].filter((x) => x.checked).map((x) => x.dataset.sharewrite!).filter((x) => ids.includes(x));
+    note((await dgText({ cmd: 'share-with', args: [sel.id, ...ids, ...(wr.length ? ['--write', ...wr] : [])], as: OWNER_ID, mandate: OWNER_ID })).trim());
     nodeMenu = null; return refresh(true);
   } else if (a === 'connect-link') {
     const txt = await dgText({ cmd: 'connect', args: [], as: OWNER_ID, mandate: OWNER_ID });
@@ -1926,6 +2946,7 @@ $('pop').addEventListener('click', async (ev) => {
 
 $('pop').addEventListener('keydown', async (ev) => {
   const t = ev.target as HTMLInputElement;
+  if (t.id === 'why-q' && ev.key === 'Enter' && sel?.kind === 'node') { ev.preventDefault(); return askWhyUi(sel.id, t.value); }
   if (t.id === 'chatlink-inline' && ev.key === 'Enter' && sel?.kind === 'node') {
     const v = t.value.trim();
     if (!/^https:\/\/(claude\.ai|chatgpt\.com|chat\.openai\.com)\//.test(v)) { note(tr('Bitte den Link aus der Adresszeile von claude.ai oder chatgpt.com einfügen.', 'Please paste the link from the address bar of claude.ai or chatgpt.com.')); return; }
@@ -1951,7 +2972,7 @@ $('pop').addEventListener('keydown', async (ev) => {
     return refresh(true);
   }
   if (ev.key !== 'Enter') return;
-  if (t.id === 'prompt') sendInput();
+  if (t.id === 'prompt'&&!ev.shiftKey) {ev.preventDefault();void sendInput();}
   if (t.id === 'child-title' && sel?.kind === 'node' && t.value.trim()) {
     const n = addChild(S(), sel.id, t.value.trim());
     if (sel.id === root(S()) && planeView() && plane) n.plane = plane;
@@ -1970,7 +2991,7 @@ document.addEventListener('keydown', (ev) => {
     if (!$('cockpit').hidden) { $('cockpit').hidden = true; return; }
     if (modelMenu || nodeMenu || menuOpen) { modelMenu = false; nodeMenu = null; menuOpen = false; renderPop(); return; }
     if (big) { big = false; renderPop(); return; }
-    if (focusId && !sel) { setFocus(null); return; }
+    if (focusId) { setFocus(null); return; }
     sel = null; rec?.stop(); draw();
   }
 });
@@ -1982,7 +3003,8 @@ let rotDrag: { a: number; rot: number } | null = null;
 const angleAt = (x: number, y: number) => Math.atan2(y - view.y, x - view.x); // centre = owner (origin)
 svg.addEventListener('pointerdown', (ev) => {
   if ((ev.target as Element).closest('[data-node],[data-edge]')) return;
-  if (ev.altKey && mode === 'circle' && !focusId) { rotDrag = { a: angleAt(ev.clientX, ev.clientY), rot }; dragged = false; return; }
+  if (ev.altKey && (connectionsView()||mode === 'circle') && !focusId) { rotDrag = { a: angleAt(ev.clientX, ev.clientY), rot:connectionsView()?connectionRot:rot }; dragged = false; return; }
+  orbitFollow=null;
   drag = { x: ev.clientX, y: ev.clientY, vx: view.x, vy: view.y };
   dragged = false;
 });
@@ -2007,6 +3029,7 @@ addEventListener('pointerup', () => {
 });
 svg.addEventListener('wheel', (ev) => {
   ev.preventDefault();
+  orbitFollow=null;
   // pinch (ctrl) or mouse wheel zooms; trackpad swipe pans
   const mouseWheel = ev.deltaMode !== 0 || (ev.deltaX === 0 && Math.abs(ev.deltaY) >= 50);
   if (ev.ctrlKey || ev.metaKey || mouseWheel) {
@@ -2047,29 +3070,71 @@ addEventListener('pointerup', () => { if (popDrag) { popDrag = null; $('pop').cl
 // ───────── Rotation slider (right, vertical): full turn over its length; scrolling turns finely; double-click = 0 ─────────
 function updateDial() {
   const sl = document.getElementById('rot-slider') as HTMLInputElement | null;
-  if (sl && document.activeElement !== sl) sl.value = String((rot * 180) / Math.PI);
+  if (sl && document.activeElement !== sl) sl.value = String(((connectionsView()?connectionRot:rot) * 180) / Math.PI);
 }
 {
   const sl = $('rot-slider') as HTMLInputElement;
   sl.addEventListener('input', () => setRotation((Number(sl.value) * Math.PI) / 180));
   sl.addEventListener('change', () => sl.blur());
   sl.addEventListener('dblclick', () => { setRotation(0); sl.value = '0'; });
-  $('rotor').addEventListener('wheel', (ev) => { ev.preventDefault(); ev.stopPropagation(); setRotation(rot + ev.deltaY * 0.003); }, { passive: false });
+  $('rotor').addEventListener('wheel', (ev) => { ev.preventDefault(); ev.stopPropagation(); setRotation((connectionsView()?connectionRot:rot) + ev.deltaY * 0.003); }, { passive: false });
 }
 
 // ───────── Planes: rotate about the vertical through the owner onto the next (perpendicular) circle plane ─────────
 function updatePlaneBtn() {
   const b = $('plane-btn');
   const tot = planeTotal(S());
-  if (plane >= tot) plane = 0;
-  b.hidden = !planeView();
-  const empty = !children(S(), root(S())).some((c) => (nodeById(S(), c)?.plane ?? 0) === plane);
+  if (plane < 0 || plane >= tot) plane = 0;
+  b.hidden = false;
+  if(focusId){b.textContent=tr('← Gesamtansicht','← Overview');b.title=tr('Fokus verlassen','Exit focus');}
+  const cp=document.getElementById('connection-tools');if(cp)cp.hidden=true;
+  const nm=document.getElementById('network-manager-btn');if(nm)nm.hidden=!connectionsView();
+  if(!connectionsView()){orbitPlaying=false;orbitFollow=null;orbitCamera=0;satellitePlans=[];satelliteTrail=[];satellitePoints.clear();satelliteMoving=false;}orbitButton();
+  for(const id of ['layout-btn','lines-btn','rotor']){const ctl=document.getElementById(id);if(ctl)ctl.hidden=id==='rotor'?!!focusId||(!connectionsView()&&mode!=='circle'):connectionsView();}
+  updateDial();
+  let routeInfo=document.getElementById('request-route-info');
+  if(!routeInfo){routeInfo=document.createElement('div');routeInfo.id='request-route-info';document.body.appendChild(routeInfo);}
+  routeInfo.hidden=!requestRoute||!connectionFocus();
+  if(requestRoute&&connectionFocus()){const routes=requestRoute.path?[requestRoute.path]:shortestContactRoutes(S(),requestRoute.from,requestRoute.to);routeInfo.textContent=requestRoute.text+' | '+(requestRoute.path?'Ausgewählter Weg':routes.length+' kürzeste Wege')+' · '+((routes[0]?.length??1)-1)+' Verbindungen';}
+  let explanation=document.getElementById('connection-route-explanation');
+  if(!explanation){
+    explanation=document.createElement('aside');explanation.id='connection-route-explanation';
+    explanation.setAttribute('aria-live','polite');document.body.appendChild(explanation);
+  }
+  explanation.hidden=!connectionFocus();
+  if(connectionFocus()){
+    const state=S(),from=requestRoute?.from??root(state),to=requestRoute?.to??focusId!;
+    const routes=requestRoute?.path?[requestRoute.path]:requestRoute?shortestContactRoutes(state,from,to):[contactPaths(state,from,to,8)].filter((p):p is string[]=>!!p);
+    const name=(id:string)=>nodeById(state,id)?.title??id;
+    const heading=document.createElement('strong');
+    heading.textContent=(requestRoute?'Lösungsvorschlag: ':'Kontakt: ')+name(to);
+    const body=document.createElement('p');
+    body.textContent=connectionExplanation(state,from,to,routes);
+    explanation.replaceChildren(heading,body);
+    if(requestRoute&&!requestRoute.path){
+      const alternatives=document.createElement('div');alternatives.className='route-alternatives';
+      const candidates=requestMatches(state,from,requestRoute.text).filter(m=>m.id!==to);
+      if(candidates.length){
+        const label=document.createElement('div');label.className='route-alt-heading';label.textContent='Weitere mögliche Treffer';alternatives.appendChild(label);
+        for(const m of candidates.slice(0,3)){
+          const item=document.createElement('button');item.type='button';item.className='route-alt-candidate';
+          item.textContent=m.title+' · '+m.matchedLabels.join(', ')+(m.paths.length?' · '+(m.paths[0].length-1)+' Verbindungen':' · kein bestätigter Weg');
+          item.disabled=!m.paths.length;
+          item.addEventListener('click',()=>{if(requestRoute&&m.paths.length)setFocus(m.id,{from,text:requestRoute.text,to:m.id});});
+          alternatives.appendChild(item);
+        }
+      }
+      if(alternatives.childElementCount)explanation.appendChild(alternatives);
+    }
+  }
+  const empty = plane !== 2 && !BRIDGE_IDS.some(id => bridgeOnPlane(id, plane) && nodeById(S(), id)) && !children(S(), root(S())).some((c) => (nodeById(S(), c)?.plane ?? 0) === plane);
+  if(focusId)return;
   b.textContent = `⟳ ${planeName(S(), plane)}${empty ? tr(' (leer)', ' (empty)') : ''} · ${plane + 1}/${tot}`;
-  b.title = tr(`Um die Senkrechte drehen: nächste Kreis-Ebene (${tot - 1} belegt + 1 leere zum Befüllen). Neue Hauptäste an ${OWNER()} landen auf der Ebene, die du gerade siehst.`, `Rotate about the vertical: next circle plane (${tot - 1} used + 1 empty to fill). New main branches on ${OWNER()} land on the plane you are currently viewing.`);
+  b.title = tr(`Um die Senkrechte drehen: nächste Kreis-Ebene (Work / Life / Connections). Neue Hauptäste an ${OWNER()} landen auf der Ebene, die du gerade siehst.`, `Rotate about the vertical: next circle plane (Work / Life / Connections). New main branches on ${OWNER()} land on the plane you are currently viewing.`);
 }
 let flipping = false;
 function flipPlane(to?: number) {
-  if (flipping || !planeView()) return;
+  if (flipping || focusId) return;
   const tot = planeTotal(S());
   const next = to ?? (plane + 1) % tot;
   if (next === plane) return;
@@ -2083,7 +3148,7 @@ function flipPlane(to?: number) {
       if (plane !== next) {
         plane = next;
         try { localStorage.setItem(PLANE_KEY, String(plane)); } catch { /* */ }
-        if (sel?.kind === 'node' && sel.id !== root(S()) && planeOf(S(), sel.id) !== plane) sel = null;
+        if (sel?.kind === 'node' && sel.id !== root(S()) && !sharedOnPlane(S(), sel.id) && planeOf(S(), sel.id) !== plane) sel = null;
         if (sel?.kind === 'edge') sel = null;
         draw(); fit(); updatePlaneBtn();
       }
@@ -2094,7 +3159,7 @@ function flipPlane(to?: number) {
   };
   requestAnimationFrame(step);
 }
-$('plane-btn').addEventListener('click', (ev) => { ev.preventDefault(); flipPlane(); });
+$('plane-btn').addEventListener('click', (ev) => { ev.preventDefault(); if(focusId)setFocus(null);else flipPlane(); });
 $('edges').addEventListener('click', (ev) => { const p = (ev.target as Element).closest('[data-plane]'); if (p) flipPlane(Number(p.getAttribute('data-plane'))); });
 
 // ───────── Window sizes: drag bottom-right, size is remembered ─────────
@@ -2118,6 +3183,11 @@ function saveFold() { try { localStorage.setItem(FOLD_KEY, JSON.stringify([...co
 (async () => {
   await store.load();
   applyLang();
+  installConnectionTools();
+  installNetworkManager();
+  installGlobalDock();
+  installConnectionHover();
+installOrbit();
   const lb = document.createElement('a');
   lb.href = '#'; lb.id = 'layout-btn';
   const MODES = (): Record<Mode, [string, string]> => ({ circle: ['◯', tr('Kreis', 'Circle')], arc: ['◠', tr('Halbkreis', 'Semicircle')], ltr: ['→', tr('links nach rechts', 'left to right')] });
@@ -2153,6 +3223,14 @@ function saveFold() { try { localStorage.setItem(FOLD_KEY, JSON.stringify([...co
   loadTts();
   draw();
   fit();
+  const params=new URLSearchParams(location.search);
+  const requestedFocus=params.get('focus'),requestedPath=params.get('path')?.split(',')??[];
+  const validPath=requestedPath.length>=2&&new Set(requestedPath).size===requestedPath.length&&requestedPath.every(id=>!!nodeById(S(),id))&&requestedPath.slice(1).every((id,i)=>S().edges.some(e=>!e.primary&&['FRIEND','KENNT','VATER_VON','FAMILIE','EHE','ELTERNTEIL','HISTORISCHE_VERMITTLUNG'].includes(e.type)&&((e.from===requestedPath[i]&&e.to===id)||(e.to===requestedPath[i]&&e.from===id))));
+  if(validPath){
+    plane=2;draw();fit();const to=requestedPath.at(-1)!;
+    setFocus(to,{from:requestedPath[0],to,text:'Ausgewählter Kontaktweg',path:requestedPath});
+    history.replaceState(null,'',location.pathname);
+  }else if(requestedFocus&&nodeById(S(),requestedFocus)){const p=planeOf(S(),requestedFocus);if(p>=0&&p<3)plane=p;draw();fit();setFocus(requestedFocus);history.replaceState(null,'',location.pathname);}
   setInterval(() => refresh(), 1500);
   setInterval(() => {
     spinIdx++;

@@ -9,11 +9,32 @@ export const SCHEMA_VERSION = 2;
 
 export type ISO = string;
 
+/** One ranked variant: hindsight numbers over the full period (ranking basis) and the walk-forward check (warning, not exclusion). */
+export interface BestEntry { name: string; profitEur?: number; sharpe?: number; maxDdPct?: number; forward?: 'ja' | 'nein' | 'offen'; basis?: string; /** unit of profitEur when not euro, e.g. USDT, %, R */ unit?: string }
+
 export interface GraphNode {
   id: string;
   title: string;
   type: string; // topic, strategy, strategy variant, decision, counter-calculation, open question, backtest, … (German labels in older data)
   summary: string;
+  /** Explicit local link to a peer Mind; a label alone is not an authenticated connection. */
+  connectionMind?: {name:string;peerId?:string};
+  /** Owner approved this individual for the minimal network snapshot. Default: private. */
+  connectionShare?: boolean;
+  connectionProfile?: {headline:string;bio?:string;source?:string};
+  connectionOrigin?: {text:string;source:string;certainty:'confirmed'|'context'|'unknown'};
+  connectionSector?: string; // explicitly assigned or provisional sector, independent of skills
+  connectionSectorProvisional?: boolean;
+  connectionPrimarySkill?: string; // explicit display skill within sector
+  connectionActivity?: {kind: "email"|"call"|"meeting"|"message"|"research"|"mention"|"reported";at:ISO}[];
+  connectionInterests?: string[];
+  connectionRequests?: {id:string;text:string;at:ISO;simulation?:boolean}[];
+  connectionCloseness?: 1|2|3|4|5; // personal proximity, independent of skill sector
+  connectionVia?: string; // explicitly indirect contact, no direct owner spoke
+  connectionHighlight?: boolean;
+  connectionTopics?: {label:string;source:string;at:ISO}[];
+  connectionObservations?: {text:string;at:ISO}[];
+  connectionSkills?: { sector: string; label: string; source: string; }[];
   openPoints: string[];
   sourceIds: string[];
   lastWorkedAt: ISO | null; // last content change or documented work run
@@ -24,6 +45,10 @@ export interface GraphNode {
   instruction?: { text: string; at: ISO; by: string };
   /** Short status: positive to-dos (successes, things to build on) and negative ones (problems), each with a short why. */
   todos?: { pos: string[]; neg: string[]; at: ISO; by: string };
+  /** Best variant of the node's own strategy (place 1) plus the next two (grey), ranked by the inherited bestRule. */
+  best?: { top: BestEntry; runners: BestEntry[]; at: ISO; by: string };
+  /** Ranking rule for "best variant", applies to this node and all nodes below (nearest one wins). */
+  bestRule?: { text: string; at: ISO; by: string };
   pos2d?: { x: number; y: number }; // taken over from the 2D pilot
   /** Circle plane (0 = first) – only on main branches directly under the owner; child nodes inherit it. */
   plane?: number;
@@ -45,7 +70,7 @@ export interface GraphNode {
   /** Private branch: invisible to bots outside this branch (search, read, folders). */
   private?: boolean;
   /** Mirror of a branch another Mind shares with us (read-only, refreshed by the hub). */
-  remote?: { share: string; origin: string; origId: string; bot: boolean; online: boolean; at: string; files?: string[]; msgs?: { at: string; from: string; text: string }[] };
+  remote?: { share: string; origin: string; network?:boolean; peerId?:string; origId: string; bot: boolean; online: boolean; at: string; files?: string[]; msgs?: { at: string; from: string; text: string }[]; canWrite?: boolean };
   /** This branch is shared through the hub (share id). */
   sharedAs?: string;
 }
@@ -55,6 +80,7 @@ export interface GraphEdge {
   from: string;
   to: string;
   type: string; // UNTERTHEMA (subtopic), VARIANTE (variant), ERGEBNIS (result), NICHT_PARITAETISCH (not parity), … – persisted values
+  connectionContext?: {text:string;sourceId:string}[]; // documented context beyond the relationship type
   sourceIds: string[];
   primary: boolean; // exactly one primary (hierarchy) edge per child node
 }
@@ -209,7 +235,8 @@ export interface AgentTask {
 
 export interface Delegation { from: string; to: string }
 
-export interface LogEntry { at: ISO; nodeId: string | null; kind: string; text: string; ref?: string }
+/** `prev` hält den vorherigen Wert eines überschriebenen Textfeldes, damit eine Änderung zurückgeholt werden kann. */
+export interface LogEntry { at: ISO; nodeId: string | null; kind: string; text: string; ref?: string; prev?: string }
 
 export interface GraphState {
   schema: typeof SCHEMA;
@@ -332,6 +359,6 @@ export const defaultUpdatePrompt = () => updatePromptText(tr);
 export const DEFAULT_UPDATE_PROMPT = updatePromptText((de) => de);
 
 export const DEFAULT_OK_POOL = 30;
-export const DEFAULT_PLANE_NAMES = ['Work', 'Live'];
-export const planeName = (s: { planeNames?: string[] }, k: number) => s.planeNames?.[k] || DEFAULT_PLANE_NAMES[k] || tr(`Ebene ${k + 1}`, `Plane ${k + 1}`);
+export const DEFAULT_PLANE_NAMES = ['Work', 'Life', 'Connections'];
+export const planeName = (s: { planeNames?: string[] }, k: number) => k === 2 ? 'Connections' : (k === 1 && s.planeNames?.[k] === 'Live' ? 'Life' : s.planeNames?.[k]) || DEFAULT_PLANE_NAMES[k] || tr(`Ebene ${k + 1}`, `Plane ${k + 1}`);
 export const okDay = () => new Date().toISOString().slice(0, 10);

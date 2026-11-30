@@ -100,3 +100,40 @@ export const personContext = (nodeId: string) => zepContext(personThread(nodeId)
 export const personDelete = (nodeId: string) => call('DELETE', `/users/${encodeURIComponent(personUser(nodeId))}`);
 /** Removes the old, wrongly attributed memory (bot runs saved as the person). */
 export const legacyDelete = (botId: string, person: string) => call('DELETE', `/users/${encodeURIComponent(uid(botId, person))}`);
+
+// ───────── Research graph: why did a research step happen, what did we expect? ─────────
+// One Zep graph (not bound to a bot or person) for the reasoning of the quant bots.
+// Every `dg decide` in a research node becomes one episode; the graph links steps over time.
+
+export const RESEARCH_GRAPH = process.env.ZEP_RESEARCH_GRAPH || 'mind-quant-research';
+
+export async function graphEnsure(graphId: string, name: string): Promise<void> {
+  try { await call('POST', '/graph/create', { graph_id: graphId, name }); } catch (e) { if (!/ 40[09] /.test(String(e))) throw e; }
+}
+
+export const graphAdd = (graphId: string, data: string, createdAt?: string, sourceDescription?: string) =>
+  call('POST', '/graph', { graph_id: graphId, type: 'text', data: data.slice(0, 9500), created_at: createdAt, source_description: sourceDescription });
+
+export interface GraphHit { kind: 'fact' | 'episode'; text: string; validAt?: string | null; invalidAt?: string | null; createdAt?: string | null; score?: number | null }
+
+/** Search facts (edges) and the episodes themselves – facts answer "what", episodes keep the original wording. */
+export async function graphSearch(graphId: string, query: string, limit = 8): Promise<GraphHit[]> {
+  const q = query.slice(0, 400);
+  const [edges, eps] = await Promise.all([
+    call('POST', '/graph/search', { graph_id: graphId, query: q, scope: 'edges', limit }).catch(() => ({})),
+    call('POST', '/graph/search', { graph_id: graphId, query: q, scope: 'episodes', limit: Math.min(limit, 5) }).catch(() => ({})),
+  ]);
+  const out: GraphHit[] = [];
+  for (const e of eps.episodes ?? []) out.push({ kind: 'episode', text: String(e.content ?? ''), createdAt: e.created_at ?? null, score: e.score ?? null });
+  for (const e of edges.edges ?? []) out.push({ kind: 'fact', text: String(e.fact ?? ''), validAt: e.valid_at ?? null, invalidAt: e.invalid_at ?? null, createdAt: e.created_at ?? null, score: e.score ?? null });
+  if (!out.some((h) => h.kind === 'episode')) {
+    // Fallback: original wording via the episodes the top facts came from
+    const uuids = [...new Set((edges.edges ?? []).flatMap((e: any) => (Array.isArray(e.episodes) ? e.episodes : [])))].slice(0, 4) as string[];
+    const got = await Promise.all(uuids.map((u) => call('GET', `/graph/episodes/${encodeURIComponent(u)}`).catch(() => null)));
+    got.filter(Boolean).forEach((e: any) => out.unshift({ kind: 'episode', text: String(e.content ?? ''), createdAt: e.created_at ?? null }));
+  }
+  const seen = new Set<string>();
+  return out.filter((h) => { const k = `${h.kind}|${h.text}`; if (!h.text || seen.has(k)) return false; seen.add(k); return true; });
+}
+
+export const graphDelete = (graphId: string) => call('DELETE', `/graph/${encodeURIComponent(graphId)}`);
