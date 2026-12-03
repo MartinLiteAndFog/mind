@@ -29,6 +29,12 @@ export interface GraphNode {
   connectionActivity?: {kind: "email"|"call"|"meeting"|"message"|"research"|"mention"|"reported";at:ISO}[];
   connectionInterests?: string[];
   connectionRequests?: {id:string;text:string;at:ISO;simulation?:boolean}[];
+  /** Contact card: what the person is doing right now, what they need, and the earlier statuses (archive, newest last). */
+  connectionNow?: {text:string;at:ISO;by?:string};
+  connectionNeed?: {text:string;at:ISO;by?:string};
+  connectionNowHistory?: {text:string;at:ISO;by?:string}[];
+  /** Ways to reach the person with one click; entered by the owner, never by bots. */
+  connectionContact?: {email?:string;phone?:string};
   connectionCloseness?: 1|2|3|4|5; // personal proximity, independent of skill sector
   connectionVia?: string; // explicitly indirect contact, no direct owner spoke
   connectionHighlight?: boolean;
@@ -181,6 +187,9 @@ export interface AgentProfile {
   model: string; // model profile, e.g. haiku / opus / fable / gpt
   workdir: string;
   allowedSourceIds: string[];
+  /** Optional explicit selection; undefined preserves existing defaults. */
+  sourceMode?: "all" | "selected";
+  sourceConnectors?: import("./bot-routing.ts").SourceConnector[];
   instructions: string;
   /** Several models for one bot: first = chair (forms the consensus and writes). */
   members?: BotMember[];
@@ -197,7 +206,7 @@ export interface AgentProfile {
   chatUrl?: string;
 }
 
-export interface BotMember { runtime: 'claude' | 'codex' | 'test' | 'chat'; model: string; chatModel?: string }
+export interface BotMember { runtime: 'claude' | 'codex' | 'test' | 'chat' | 'local'; model: string; chatModel?: string }
 
 export type TaskStatus = 'wartend' | 'läuft' | 'fertig' | 'fehlgeschlagen';
 
@@ -355,10 +364,26 @@ const updatePromptText = (t: (de: string, en: string) => string) => t(`Aktualisi
 7. Define your next action on approval. Your "on OK I will...". Prioritize it based on your new overview and keep it handy and not too large. Break large undertakings into parts for this and store interim reports. Phrase this undertaking in at most 8 words.`);
 /** Default update prompt in the current language (call at use time, not at import). */
 export const defaultUpdatePrompt = () => updatePromptText(tr);
+/** Update rule for a contact's bot: no chain of command, just look, archive, renew the status. */
+export const contactUpdatePrompt = (name: string, id: string) => tr(`Aktualisieren (Kontakt ${name}). Keine Rückfragen an Chef oder ${OWNER()}, keine Kurzlage, keine Unter-Bots – nur das hier:
+
+1. Schau, was es zu ${name} Neues gibt: öffentliche Seiten und Beiträge, dazu Mails und Termine, soweit du sie lesen darfst. Nur lesen.
+2. Was macht die Person gerade jetzt? Wenn es etwas Neues ist: dg person-now "<ein Satz, mit Quelle und Datum>" --node ${id}. Der bisherige Stand wandert dabei von selbst ins Archiv. Es muss der Stand von heute sein, nicht der Lebenslauf.
+3. Braucht oder sucht die Person gerade etwas? dg person-need "<ein Satz>" --node ${id}. Ist nichts bekannt: dg person-need "" --node ${id}.
+4. Findest du nur Altes: nichts ändern.
+
+Schreibe der Person nie, sende nichts, erfinde nichts. Antworte am Ende in einem Satz: was neu ist oder dass der Stand gilt.`, `Update (contact ${name}). No questions to the boss or ${OWNER()}, no short status, no sub-bots – only this:
+
+1. Look for what is new about ${name}: public pages and posts, plus emails and meetings as far as you may read them. Read only.
+2. What is the person doing right now? If it is new: dg person-now "<one sentence, with source and date>" --node ${id}. The previous status moves to the archive by itself. It must be today's status, not the CV.
+3. Does the person need or look for something right now? dg person-need "<one sentence>" --node ${id}. If nothing is known: dg person-need "" --node ${id}.
+4. If you only find old things: change nothing.
+
+Never write to the person, send nothing, invent nothing. End with one sentence: what is new, or that the status stands.`);
 /** @deprecated Evaluated at import (German text, default owner name) – use defaultUpdatePrompt(). */
 export const DEFAULT_UPDATE_PROMPT = updatePromptText((de) => de);
 
 export const DEFAULT_OK_POOL = 30;
 export const DEFAULT_PLANE_NAMES = ['Work', 'Life', 'Connections'];
-export const planeName = (s: { planeNames?: string[] }, k: number) => k === 2 ? 'Connections' : (k === 1 && s.planeNames?.[k] === 'Live' ? 'Life' : s.planeNames?.[k]) || DEFAULT_PLANE_NAMES[k] || tr(`Ebene ${k + 1}`, `Plane ${k + 1}`);
+export const planeName = (s: { planeNames?: string[] }, k: number) => k === 3 ? tr('Gesamt', 'Overview') : k === 2 ? 'Connections' : (k === 1 && s.planeNames?.[k] === 'Live' ? 'Life' : s.planeNames?.[k]) || DEFAULT_PLANE_NAMES[k] || tr(`Ebene ${k + 1}`, `Plane ${k + 1}`);
 export const okDay = () => new Date().toISOString().slice(0, 10);

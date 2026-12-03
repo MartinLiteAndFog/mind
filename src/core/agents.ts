@@ -54,7 +54,7 @@ export function createTask(
     }
   }
   const profile = { ...(node.agentProfile ?? defaultProfile()) };
-  const sourceIds = args.sourceIds ?? (profile.allowedSourceIds.length ? profile.allowedSourceIds : node.sourceIds);
+  const sourceIds = args.sourceIds ?? (profile.sourceMode === "selected" || profile.allowedSourceIds.length ? profile.allowedSourceIds : node.sourceIds);
   const t: AgentTask = {
     id: newTaskId(), nodeId: args.nodeId, requestedBy: args.requestedBy, parentTaskId: args.parentTaskId ?? null,
     profile, instruction: args.instruction, requestedConfig: args.requestedConfig, sourceIds: [...sourceIds],

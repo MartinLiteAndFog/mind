@@ -54,7 +54,7 @@ html, body { margin:0; height:100%; background:var(--paper); color:var(--ink); f
 #pop .sub { display:flex; gap:8px; align-items:center; margin-top:5px; font-size:11px; color:var(--mut); }
 #pop .dd-btn { cursor:pointer; border-radius:5px; padding:1px 4px; }
 #pop .dd-btn:hover, #pop .ic:hover { background:#f0f0ea; }
-#pop .menu.dd { max-height:260px; overflow:auto; }
+#pop .menu.dd { max-height:min(480px, 60vh); overflow:auto; }
 #pop .menu.dd .grp { font-size:10px; text-transform:uppercase; letter-spacing:.05em; color:var(--mut); padding:6px 6px 2px; cursor:default; }
 #pop .menu.dd .grp:hover { background:none; }
 #pop .menu.dd .opt { display:flex; justify-content:space-between; gap:8px; }
@@ -692,3 +692,85 @@ body.offline #map { opacity:.55; }
 #pop .owner-route-steps{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:12px;line-height:1.45}
 #pop .owner-route-steps button{border:0;background:transparent;color:#8d6c16;font:inherit;padding:0;text-decoration:underline;cursor:pointer}
 #pop .person-owner-route small{display:block;margin-top:5px;color:#827044;font-size:10px}
+
+#orbit-speed-controls{position:fixed;left:12px;top:48px;z-index:10;display:flex;align-items:center;gap:5px;background:#fff;border:1px solid #ddd;border-radius:7px;padding:4px}
+#orbit-speed-controls[hidden]{display:none}
+#orbit-speed-controls button{width:29px;height:28px;border:1px solid #ddd;border-radius:5px;background:#fff;font:600 17px system-ui;color:#404b55;cursor:pointer}
+#orbit-speed-controls button:disabled{opacity:.35;cursor:default}
+#orbit-speed-value{min-width:41px;text-align:center;font:12px system-ui;color:#404b55}
+#pop .person-notes p{font-size:12px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;margin:5px 0 8px}
+#pop .person-notes small{display:block;font-size:10px;color:#83878a}
+#contact-analysis{font-size:11px;overflow-wrap:anywhere;color:#626c77}
+
+#pop .note-entry{padding-bottom:8px;border-bottom:1px solid #eee;margin-bottom:8px}
+#pop .note-review{background:#f6f7f5;border-radius:6px;padding:8px;font-size:11px}
+#pop .note-relation{display:grid;gap:4px;margin-top:8px;border-top:1px solid #ddd;padding-top:6px}
+#pop .note-relation select{width:100%;min-width:0;font:inherit}
+#pop .note-review button{font-size:11px;white-space:normal}
+
+.network-map .network-hover-route {
+  fill: none;
+  stroke: #bd921c;
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+#orbit-speed-controls #belt-swarm{width:auto;padding:0 8px;font-size:12px}
+#belt-swarm[aria-pressed=true]{background:#f9efc7;border-color:#b49848}
+#orbit-speed-controls select{font:12px system-ui;max-width:90px}
+
+/* Overview (plane 4): Work and Life rings inside the contact rings. */
+.proximity-ring.overview-ring{stroke:#8f9aa3;opacity:.5;stroke-width:1;stroke-dasharray:2 5}
+.overview-ring-label{font-size:9.5px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;fill:#6d7780;paint-order:stroke;stroke:var(--paper);stroke-width:3}
+.overview-node{cursor:pointer}
+.overview-node .dot{fill:#fff;stroke:#2b2b2b;stroke-width:1.4}
+.overview-node.overview-1 .dot{fill:#eef4fb;stroke:#4b6f9a}
+.overview-node.bot .dot{stroke:#1db954;stroke-width:2.4}
+.overview-node.blocked .dot{fill:#ffe9e9;stroke:#e5484d}
+.overview-group{fill:none;stroke-width:3;stroke-linecap:round;opacity:.55}
+.overview-group.spoke{stroke-width:1.6;opacity:.45}
+/* All views: a bot or folder that needs the owner is drawn red. */
+.node.blocked .ring{stroke:#e5484d}
+.node.blocked:not(.overview-node):not(.connection-person) .dot{stroke:#e5484d;fill:#ffe9e9}
+.overview-node.on .dot,.overview-node.pointer-hover .dot{fill:#14223c;stroke:#14223c}
+.overview-node .overview-busy{fill:none;stroke:#1db954;stroke-width:2;stroke-dasharray:6 5;stroke-linecap:round;transform-box:fill-box;transform-origin:center;animation:mspin 1.4s linear infinite}
+.overview-node .connection-name{font-size:9px;font-weight:500;fill:#14223c;paint-order:stroke;stroke:#faf9f3;stroke-width:1.6;stroke-linejoin:round;pointer-events:none}
+.overview-node.top .connection-name{font-size:11px;font-weight:700}
+.overview-node.on .connection-name,.overview-node.pointer-hover .connection-name{font-weight:700}
+.menu .seg.botvoice{display:flex;gap:6px;align-items:center}
+.menu .seg.botvoice select{flex:1;min-width:0;font:inherit;font-size:12.5px;border:1px solid #dcdad3;border-radius:7px;padding:3px 6px;background:#fff}
+/* Sub-bots: the name is almost invisible until the pointer is over the bot (the hover label shows it) or the bot is selected. */
+.overview-node:not(.top) .connection-name{opacity:.12;transition:opacity .15s}
+.overview-node:not(.top).on .connection-name{opacity:1}
+.overview-node:not(.top).pointer-hover:not(.on) .connection-name{visibility:hidden}
+/* Contacts promoted to bots carry the green bot ring, red when they need the owner. */
+.connection-person.contact-bot .dot{stroke:#1db954!important;stroke-width:2.6!important}
+.connection-person.contact-bot.blocked .dot{stroke:#e5484d!important}
+#pop .person-switch{margin-top:6px;font-size:12px}
+/* Contact card: today's status on top, then need, acquaintances and one-click ways to reach the person. No tiles. */
+#pop .person-now{font-size:14px;line-height:1.4;font-weight:550;color:#14223c;margin:2px 0 6px;cursor:text}
+#pop .person-now small,#pop .person-need small{display:inline-block;margin-left:7px;font-size:10.5px;font-weight:400;color:#9aa0a3;white-space:nowrap}
+#pop .person-now .open,#pop .person-need .open,#pop .person-knows .open{color:#9aa0a3;font-weight:400}
+#pop .person-need{font-size:12.5px;line-height:1.4;color:#43505b;margin:0 0 7px;cursor:text}
+#pop .person-need b,#pop .person-knows b{font-size:10.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:#8a9096;margin-right:5px}
+#pop .person-need.has{color:#8a4b12}
+#pop .person-knows{font-size:12.5px;line-height:1.7;margin:0 0 9px}
+#pop .person-know{display:inline;height:auto;border:0;background:none;padding:0;margin:0 9px 0 0;font:inherit;font-weight:550;color:#14223c;cursor:pointer;border-bottom:1px solid #d6dadc}
+#pop .person-know:hover{border-bottom-color:#14223c}
+#pop .person-knows details{display:inline}
+#pop .person-knows summary{display:inline;cursor:pointer;color:#8a9096}
+#pop .person-reach{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px}
+#pop .person-reach-btn{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 11px 0 9px;border:1px solid #14223c;border-radius:15px;background:#14223c;color:#fff;font:inherit;font-size:12px;font-weight:550;cursor:pointer}
+#pop .person-reach-btn i{font-style:normal;font-size:13px;line-height:1}
+#pop .person-reach-btn:hover{background:#263a5e}
+#pop .person-reach-btn.empty{background:none;color:#8a9096;border-color:#cfd3d6;border-style:dashed}
+#pop .person-reach-btn.empty:hover{color:#14223c;border-color:#14223c;background:none}
+#pop .person-story>summary{cursor:pointer;font-weight:600;color:#43505b}
+#pop .person-past{margin:0 0 4px;font-size:12px;color:#5b656d}
+.reach-ring .reach-btn{cursor:pointer}
+.reach-ring .reach-btn circle{fill:#14223c;stroke:#faf9f3;stroke-width:1.5}
+.reach-ring .reach-btn text{fill:#fff;font-size:11px;pointer-events:none}
+.reach-ring .reach-btn:hover circle{fill:#d97757}
+.reach-ring .reach-btn.empty circle{fill:#faf9f3;stroke:#9aa0a3;stroke-dasharray:2 2}
+.reach-ring .reach-btn.empty text{fill:#8a9096}

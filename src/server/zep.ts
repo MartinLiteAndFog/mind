@@ -137,3 +137,49 @@ export async function graphSearch(graphId: string, query: string, limit = 8): Pr
 }
 
 export const graphDelete = (graphId: string) => call('DELETE', `/graph/${encodeURIComponent(graphId)}`);
+
+// ───────── Search a person node's memory (facts across all its threads) – used by the Mind voice on the owner node ─────────
+export async function personSearch(nodeId: string, query: string, limit = 10): Promise<string[]> {
+  const r = await call('POST', '/graph/search', { user_id: personUser(nodeId), query: query.slice(0, 400), scope: 'edges', limit });
+  return (r.edges ?? []).map((e: any) => `${String(e.fact ?? '')}${e.valid_at ? ` (seit ${String(e.valid_at).slice(0, 10)})` : ''}${e.invalid_at ? ` (bis ${String(e.invalid_at).slice(0, 10)})` : ''}`).filter(Boolean);
+}
+/** Latest messages of a person's thread (verbatim) – facts need minutes to be extracted, these are there at once. */
+export async function personRecent(nodeId: string, limit = 60): Promise<ZepMsg[]> {
+  const r = await call('GET', `/threads/${encodeURIComponent(personThread(nodeId))}/messages?limit=${limit}&lastn=${limit}`);
+  return (r.messages ?? []).map((m: any) => ({ role: m.role, name: m.name, content: String(m.content ?? ''), created_at: m.created_at }));
+}
+
+// ───────── Lean memory for the Mind voice: store selectively, read a short summary, search on demand ─────────
+export type TaggedMsg = ZepMsg & { metadata?: Record<string, string | number | boolean> };
+/** Only the owner's lines go into the graph (assistant lines stay as thread context only). */
+export const personAddTagged = (nodeId: string, messages: TaggedMsg[]) =>
+  call('POST', `/threads/${encodeURIComponent(personThread(nodeId))}/messages`, { messages, ignore_roles: ['assistant'] });
+/** Zep's own short description of the person (user node summary). */
+export async function personSummary(nodeId: string): Promise<string> {
+  const r = await call('GET', `/users/${encodeURIComponent(personUser(nodeId))}/node`);
+  return String(r?.node?.summary ?? '');
+}
+/** Best facts for a query, re-ranked (cross encoder), small limit. */
+export async function personSearchRanked(nodeId: string, query: string, limit = 8): Promise<string[]> {
+  const r = await call('POST', '/graph/search', { user_id: personUser(nodeId), query: query.slice(0, 400), scope: 'edges', limit, reranker: 'cross_encoder' });
+  return (r.edges ?? []).filter((e: any) => !e.invalid_at).map((e: any) => `${String(e.fact ?? '')}${e.valid_at ? ` (seit ${String(e.valid_at).slice(0, 10)})` : ''}`).filter(Boolean);
+}
+/** Tells Zep what matters for this person (extraction) and how to write the summary. Idempotent per instruction name. */
+export async function personInstruct(nodeId: string, extract: string, summary: string): Promise<string[]> {
+  const u = personUser(nodeId), out: string[] = [];
+  const one = async (path: string, name: string, text: string) => {
+    try {
+      const have = ((await call('GET', `${path}?user_id=${encodeURIComponent(u)}`)).instructions ?? []).map((i: any) => i.name);
+      if (!have.includes(name)) await call('POST', path, { user_ids: [u], instructions: [{ name, text }] });
+      out.push(`${path}: ok`);
+    } catch (e) { out.push(`${path}: ${String((e as Error).message).replace(/.*"message":"([^"]+)".*/, '$1').slice(0, 120)}`); }
+  };
+  await one('/custom-instructions', 'mind_voice_focus', extract);
+  await one('/user-summary-instructions', 'mind_voice_summary', summary);
+  return out;
+}
+export async function personEpisodes(nodeId: string, lastn = 500): Promise<{ uuid: string; content: string; created_at: string; role_type?: string }[]> {
+  const r = await call('GET', `/graph/episodes/user/${encodeURIComponent(personUser(nodeId))}?lastn=${lastn}`);
+  return r.episodes ?? [];
+}
+export const deleteEpisode = (uuid: string) => call('DELETE', `/graph/episodes/${encodeURIComponent(uuid)}`);

@@ -18,8 +18,8 @@ The easiest way: open **Claude Code** (included in Claude Pro/Max – in the Cla
 
 > Install Mind for me: https://github.com/MartinLiteAndFog/mind – follow INSTALL-AGENT.md
 
-The agent installs everything and then asks you a few setup questions (name, language, ground rules, areas, bots).
-You can answer by voice.
+The agent installs everything, then fills your empty Mind with you in a short interview (your areas, five or six people,
+first bots, connectors) and gives you a short tour. You can answer by voice.
 
 Manual install:
 

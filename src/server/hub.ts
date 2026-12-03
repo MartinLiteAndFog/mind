@@ -6,7 +6,8 @@ import { NETWORK_ROOT, NETWORK_RELATIONS, networkSnapshot, peerAnchor, ensureNet
 import { randomBytes, createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync, readdirSync, rmSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { readState } from './store.ts';
+import { readState, writeState, DATA_DIR } from './store.ts';
+import { syncPrivateState } from './private-sync.ts';
 import { normalize } from '../core/io.ts';
 import { starterState } from '../core/seed.ts';
 import { nodeById, descendants, children, touch } from '../core/graph.ts';
@@ -25,12 +26,21 @@ type Remote = NonNullable<GraphNode['remote']>;
 const G = globalThis as unknown as { __mindHub?: { gen: number; ok: boolean; err: string; lastPoll: string; shares: unknown[] } };
 G.__mindHub ??= { gen: 0, ok: false, err: '', lastPoll: '', shares: [] };
 const H = G.__mindHub;
+let privateSyncStatus='pending';
 const S = () => normalize(readState() ?? starterState());
 
 function cfg(): HubCfg | null {
   const c = readSecrets().hub;
   return c?.url && c?.mindId && c?.secret ? c as HubCfg : null;
 }
+function privateSyncEnabled(c: HubCfg | null) {
+  if (!c?.enabled) return false;
+  try {
+    const target = JSON.parse(readFileSync(join(DATA_DIR,'private-sync-target.json'),'utf8'));
+    return target.url === base(c) && target.mindId === c.mindId;
+  } catch { return false; }
+}
+
 function saveCfg(patch: Partial<HubCfg>) {
   const all = readSecrets();
   all.hub = { ...(all.hub ?? {}), ...patch };
@@ -54,11 +64,23 @@ const hello = (c: HubCfg, extra: Record<string, unknown> = {}) => { const s = S(
 
 export function hubStatus() {
   const c = cfg();
-  return { configured: !!c, enabled: !!c?.enabled, url: c?.url ?? '', connected: H.ok, error: H.err, lastPoll: H.lastPoll,
+  return { privateSync:privateSyncEnabled(c)?privateSyncStatus:'disabled', configured: !!c, enabled: !!c?.enabled, url: c?.url ?? '', connected: H.ok, error: H.err, lastPoll: H.lastPoll,
     mcpUrl: c?.enabled ? `${c ? base(c) : ''}/mcp/${connectorToken()}` : '', shares: H.shares };
 }
 
 /** Connect to a hub. hubKey is needed for the first registration on a private hub (not when joining via invite). */
+export async function ownerWebLink() {
+  const c=cfg();
+  if(!c?.enabled || !privateSyncEnabled(c)) throw Error('Private sync is disabled');
+  const url=new URL(base(c));
+  if(url.protocol!=='https:') throw Error('HTTPS required');
+  const response=await fetch(new URL('/v1/private/web-grant',url),{method:'POST',headers:{'x-mind-id':c.mindId,'x-mind-secret':c.secret},redirect:'error',signal:AbortSignal.timeout(10000)});
+  if(!response.ok) throw Error('Cloud login unavailable');
+  const {grant}=await response.json();
+  if(typeof grant!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(grant)) throw Error('Invalid login receipt');
+  return new URL('/odeon/#'+grant,url).href;
+}
+
 export async function setHub(url: string, hubKey = '', enabled = true) {
   const old = cfg();
   if (!/^https?:\/\/[^\s]+$/.test(url.trim())) throw new Error(tr('Hub-Adresse ungültig.', 'Invalid hub address.'));
@@ -96,6 +118,18 @@ export function startHub() {
       }
     }
   })();
+  // Owner-only graph sync is independent of shared branches and the backup service.
+  // Explicit opt-in during rollout: this sends the owner's full graph to the configured hub.
+  const privateTick = async () => {
+    if (H.gen !== gen || !privateSyncEnabled(cfg())) return;
+    const cc = cfg()!;
+    try {
+      privateSyncStatus = await syncPrivateState({ url: base(cc), mindId: cc.mindId, secret: cc.secret, dataDir: DATA_DIR, readState, writeState,
+        active: () => H.gen === gen && cfg()?.enabled === true && cfg()?.mindId === cc.mindId && cfg()?.url === cc.url });
+    } catch (e) { privateSyncStatus='failed'; console.warn('[hub] private sync not completed:', (e as Error).message); }
+    if (H.gen === gen) setTimeout(privateTick, 60_000);
+  };
+  setTimeout(privateTick, 3000);
   // share sync
   const tick = async () => { if (H.gen !== gen) return; try { await syncShares(); } catch (e) { H.err = String((e as Error).message ?? e); } setTimeout(tick, 60_000); };
   setTimeout(tick, 3000);

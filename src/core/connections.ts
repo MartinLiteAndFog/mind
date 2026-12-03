@@ -1,7 +1,7 @@
 // Independent local text-network prototype. Co-occurrence is not a factual relationship.
 import type {GraphState,GraphNode} from './model.ts';
 import {children,addChild,addCrossLink} from './graph.ts';
-export const sectors=['Handwerk & Technik','Architektur & Design','Kunst & Kultur','Recht & Beratung','Business & Investment','Wissenschaft & Biotech','Gesundheit','Bildung & Sprachen','Politik & Gesellschaft','Weitere / offen'];
+export const sectors=['Handwerk & Technik','Architektur & Design','Kunst & Kultur','Recht & Beratung','Business & Investment','Wissenschaft & Biotech','Gesundheit','Bildung & Sprachen','Politik & Gesellschaft','Sport & Leistungssport','Weitere / offen'];
 const stop=new Set('ich du er sie es wir ihr ein eine einen einem einer der die das den dem des und oder aber ist sind war waren hat haben habe als mit von zu zum zur in im am an auf aus für bei nach über so sehr auch noch dann gerade mal hey mir mich dich sich sein seine seiner seiner ihr ihre zwei jahre year years the a an and is are was were has have had he she they with of to from for in on at as who that this not nicht kein keine keinen'.split(' '));
 export function tokens(text:string){return (text.toLocaleLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}-]*/gu)??[]).filter(w=>w.length>2&&!stop.has(w)&&!/^\d+$/.test(w));}
 export function topicClusters(text:string):string[][]{
@@ -130,13 +130,13 @@ export function connectionExplanation(s:GraphState,from:string,to:string,routes:
 
 
 // Indirect network distance counts confirmed interpersonal edges, never organisational hierarchy.
-export function networkDistances(s:GraphState,owner:string){
+export function networkDistances(s:GraphState,owner:string,previous?:Map<string,string>){
  const adj=new Map<string,string[]>();
  for(const e of s.edges){
   if(e.primary||!['FRIEND','KENNT','VATER_VON','FAMILIE','EHE','ELTERNTEIL'].includes(e.type))continue;
   for(const [a,b] of [[e.from,e.to],[e.to,e.from]]){if(!adj.has(a))adj.set(a,[]);adj.get(a)!.push(b);}
  }
  const d=new Map([[owner,0]]),q=[owner];
- for(let i=0;i<q.length;i++)for(const b of adj.get(q[i])??[])if(!d.has(b)){d.set(b,d.get(q[i])!+1);q.push(b);}
+ for(let i=0;i<q.length;i++)for(const b of adj.get(q[i])??[])if(!d.has(b)){d.set(b,d.get(q[i])!+1);previous?.set(b,q[i]);q.push(b);}
  return d;
 }

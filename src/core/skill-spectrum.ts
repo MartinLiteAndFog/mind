@@ -1,7 +1,7 @@
 import type {GraphNode} from './model.ts';
 import {seedSpectrum} from './skill-spectrum-data.ts';
-export const spectrumSectors=['Handwerk & Technik','Architektur & Design','Kunst & Kultur','Bildung & Sprachen','Gesundheit','Wissenschaft & Biotech','Business & Investment','Recht & Beratung','Politik & Gesellschaft','Weitere / offen'];
-const ranges=[[12,42],[42,62],[62,88],[88,142],[142,176],[176,207],[207,249],[249,290],[290,344]];
+export const spectrumSectors=['Handwerk & Technik','Architektur & Design','Kunst & Kultur','Bildung & Sprachen','Gesundheit','Wissenschaft & Biotech','Business & Investment','Recht & Beratung','Politik & Gesellschaft','Sport & Leistungssport','Weitere / offen'];
+const ranges=[[12,42],[42,62],[62,88],[88,142],[142,176],[176,207],[207,249],[249,290],[290,344],[344,358]];
 export const spectrumKey=(sector:string,label:string)=>sector+'\u0000'+label.trim().toLowerCase();
 const positions=new Map(seedSpectrum.map(x=>[spectrumKey(x.sector,x.label),x.position]));
 export function skillPosition(sector:string,label:string){return positions.get(spectrumKey(sector,label))??.5}

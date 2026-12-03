@@ -1,12 +1,15 @@
+import {stepSwarm,sharkPaceFactor,type SwarmPoint} from './belt-swarm.ts';
+import { installVoiceChat } from './voice-chat.ts';
 import {ensureNetwork,addLocalContact,localPeople,peerAnchor,approvedPeople} from '../core/network-sharing.ts';
 import {spectrumSectors,primarySkill,skillColor,skillPosition,hasSkillPosition,setSkillPositions,recentActivity,spectrumKey} from '../core/skill-spectrum.ts';
-import {extractLocal} from '../core/connection-ai.ts';
+import {extractLocal,validateNoteExtraction,type NoteExtraction} from '../core/connection-ai.ts';
 import {topicClusters,people,searchPeople,contactPaths,saveObservation,closeness,requestMatches,shortestContactRoutes,contactRouteOptions,connectionExplanation,networkDistances,sectors} from '../core/connections.ts';
 import { OWNER_ID, OWNER_ALIASES, OWNER, tr, getLang, setLang, setOwner } from '../core/i18n.ts';
 import { Store } from '../ui/store.ts';
 import { defaultUpdatePrompt, planeName, type GraphState, type GraphNode, type BranchPrompt, type BotMessage, type BestEntry } from '../core/model.ts';
 import { nodeById, children, addChild, touch, ancestors, descendants, removeBranch, restoreBranch } from '../core/graph.ts';
 import { taskMarkdown } from '../core/agents.ts';
+import { SOURCE_CONNECTORS, sourceConnectors, type SourceConnector } from '../core/bot-routing.ts';
 import { responsibleBot, standingPrompts, addStanding, removePrompt } from '../core/branches.ts';
 
 const COL = 210;
@@ -23,7 +26,8 @@ const vp = $('vp') as unknown as SVGGElement;
 
 const view = { x: 60, y: 0, k: 1 };
 const collapsed = new Set<string>();
-let pos = new Map<string, { x: number; y: number; depth: number; ang?: number; a0?: number; r?: number }>();
+/** orbit: phase key when a node turns with another ring than its own radius (overview: main branches follow their bots). */
+let pos = new Map<string, { x: number; y: number; depth: number; ang?: number; a0?: number; r?: number; orbit?: number }>();
 const LAYOUT_KEY = 'mind-layout';
 let focusId: string | null = null;
 const LINES_KEY = 'mind-lines';
@@ -38,9 +42,12 @@ const CONNECTION_ROT_KEY='mind-connections-rot';
 let connectionRot=(()=>{try{return Number(localStorage.getItem(CONNECTION_ROT_KEY))||0;}catch{return 0;}})();
 const PLANE_KEY = 'mind-plane';
 let plane = (() => { try { return Number(localStorage.getItem(PLANE_KEY)) || 0; } catch { return 0; } })();
-const planeView = () => !focusId && (plane === 2 || mode === 'circle' || mode === 'arc');
-const connectionsView = () => plane === 2 && !focusId;
-const connectionFocus = () => plane === 2 && !!focusId;
+/** Plane 3 is the overview: Work ring, Life ring, then the contact rings of plane 2 moved outwards. */
+const netPlane = () => plane === 2 || plane === 3;
+const overview = () => plane === 3;
+const planeView = () => !focusId && (netPlane() || mode === 'circle' || mode === 'arc');
+const connectionsView = () => netPlane() && !focusId;
+const connectionFocus = () => netPlane() && !!focusId;
 let focusPath: string[] = [];
 let requestRoute:{from:string;to:string;text:string;path?:string[]}|null=null;
 let routeOptionCache:{s:GraphState;revision:number;from:string;to:string;paths:string[][]}|null=null;
@@ -60,7 +67,7 @@ function planeOf(s: GraphState, id: string): number {
   return nodeById(s, top)?.plane ?? 0;
 }
 const BRIDGE_IDS = ['planer'];
-function planeTotal(_s: GraphState) { return 3; }
+function planeTotal(_s: GraphState) { return 4; }
 function bridgeOnPlane(id: string, k: number) {
   return id === 'planer' && k < 2;
 }
@@ -73,8 +80,10 @@ let childInput = false;
 interface RunLite { id: string; nodeId: string; from: string; threadId: string; status: string; runtime: string; model: string; steps?: { at: string; text: string }[] }
 let liveRuns: RunLite[] = [];
 const voiceThreads = new Set<string>();
+let voiceBusy = false; // Claude voice is working → owner node spins green like a busy bot
+const voiceHl = new Set<string>(); let voiceDim = false; // Claude's highlights (voice-chat.ts)
 const spokenMsgs = new Set<string>();
-const RUNTIMES = ['standard', 'claude', 'codex', 'test', 'chat'];
+const RUNTIMES = ['standard', 'claude', 'codex', 'test', 'chat', 'local'];
 
 /** Display label for a task/run status (persisted values stay German). */
 /** Locale for dates/numbers. */
@@ -111,7 +120,7 @@ function layout(s: GraphState) {
 // Temporary focus layout; saved fold and layout settings remain untouched.
 function layoutFocus(s: GraphState, id: string) {
   pos=new Map(); arcRing=0; arcDepth=0;
-  if (plane === 2) {
+  if (netPlane()) {
     layoutConnections(s);
     const contacts=[...pos.keys()];
     const routes=requestRoute?requestOptions(s,requestRoute.from,requestRoute.to):[];
@@ -241,12 +250,30 @@ const skillSectors = spectrumSectors;
 let connectionHits = new Set<string>();
 let connectionHoverId:string|null=null;
 // Batched belt points retain their exact displayed coordinates without individual DOM nodes.
-const beltHitPoints=new Map<string,{r:number;a:number;orbit:number}>();
+const beltHitPoints=new Map<string,SwarmPoint>();
+let swarmEnabled=false,swarmStrength=1;
+const swarmBatches:{points:SwarmPoint[];paths:Element[]}[]=[];
+function beltPath(points:SwarmPoint[]){
+  return points.map(p=>{
+    const angle=p.a+p.along/p.r,radius=p.r+p.across;
+    return 'M'+(radius*Math.cos(angle)).toFixed(2)+','+(radius*Math.sin(angle)).toFixed(2)+'h.01';
+  }).join('');
+}
+function animateBelt(dt:number){
+  stepSwarm([...beltHitPoints.values()],orbitPhase,dt,swarmStrength);
+  paintBelt();
+}
+function paintBelt(){
+  for(const batch of swarmBatches){
+    const d=beltPath(batch.points);
+    for(const path of batch.paths)path.setAttribute('d',d);
+  }
+}
 let hoverPointer:{x:number;y:number}|null=null;
 let lastHoverScan=0;
 function displayedPoint(id:string){
   const b=beltHitPoints.get(id);
-  if(b){const a=b.a+(orbitPhase.get(b.orbit)??0);return {x:b.r*Math.cos(a),y:b.r*Math.sin(a)};}
+  if(b){const a=b.a+b.along/b.r+(orbitPhase.get(b.orbit)??0),r=b.r+b.across;return {x:r*Math.cos(a),y:r*Math.sin(a)};}
   return pos.get(id);
 }
 function networkHit(x:number,y:number,target?:Element|null):string|null{
@@ -258,12 +285,29 @@ function networkHit(x:number,y:number,target?:Element|null):string|null{
   for(const [id,p] of pos){
     const q0=displayedPoint(id);if(!q0)continue;
     const d=Math.hypot(q.x-q0.x,q.y-q0.y)*view.k;
-    const radius=beltHitPoints.has(id)?Math.max(7,6*view.k+3):Math.max(7,(id===root(S())?48:p.depth<=3?13:6)*view.k+3);
+    const radius=beltHitPoints.has(id)?Math.max(7,6*view.k+3):Math.max(7,(id===root(S())?48:p.depth<=3||p.depth>=20?13:6)*view.k+3);
     if(d<=radius&&d<distance){distance=d;best=id;}
   }
   return best;
 }
+const hoverPredecessors=new Map<string,string>();
+function paintHoverRoute(id:string|null){
+  const edges=$('edges');
+  let path=edges.querySelector<SVGPathElement>('.network-hover-route');
+  if(!id||!indirectDistances.has(id)||!hoverPredecessors.has(id)){
+    path?.remove();return;
+  }
+  const points=[];
+  for(let current:string|undefined=id;current;current=hoverPredecessors.get(current)){
+    const point=displayedPoint(current);
+    if(!point){path?.remove();return;}
+    points.push(point.x+','+point.y);
+  }
+  if(!path)path=el('path',{class:'network-hover-route'},edges) as SVGPathElement;
+  path.setAttribute('d','M'+points.join(' L'));
+}
 function paintNetworkHover(){
+  paintHoverRoute(connectionsView()?connectionHoverId:null);
   const ng=$('nodes');
   let g=ng.querySelector<SVGGElement>('.network-point-hover');
   if(!connectionsView()||!connectionHoverId||!pos.has(connectionHoverId)){g?.remove();return;}
@@ -293,17 +337,24 @@ function setConnectionHover(id:string|null){
 // Independent, reversible orbital motion; no persisted graph/layout changes.
 let orbitPlaying=false, orbitFrame=0, orbitLast=0, orbitFollow:string|null=null, orbitZoom=1;
 const orbitPhase=new Map<number,number>();
+const orbitSpeeds=[.125,.25,.5,1,2,4];
+let orbitSpeedIndex=(()=>{try{const x=Number(localStorage.getItem('mind-orbit-speed')??2);return Number.isInteger(x)&&x>=0&&x<orbitSpeeds.length?x:2;}catch{return 2;}})();
+function changeOrbitSpeed(delta:number){
+  orbitSpeedIndex=Math.max(0,Math.min(orbitSpeeds.length-1,orbitSpeedIndex+delta));
+  try{localStorage.setItem('mind-orbit-speed',String(orbitSpeedIndex));}catch{}
+  orbitButton();
+}
 let orbitCamera=0, orbitFollowLeft=false,orbitTargetCamera=0,manualRotationOffset=0;
 const orbitKey=(r:number)=>Math.round(r*1000)/1000;
-const orbitRadii=()=>[...new Set([...pos.values()].filter(p=>p.depth&&p.r!==undefined).map(p=>orbitKey(p.r!)))].sort((a,b)=>a-b);
+const orbitRadii=()=>[...new Set([...pos.values()].filter(p=>p.depth&&p.r!==undefined).map(p=>p.orbit??orbitKey(p.r!)))].sort((a,b)=>a-b);
 const orbitDelta=(a:number)=>Math.atan2(Math.sin(a),Math.cos(a));
 const cameraAngle=()=>connectionsView()?orbitCamera:0;
 function cameraPoint(x:number,y:number){const a=cameraAngle();return {x:x*Math.cos(a)-y*Math.sin(a),y:x*Math.sin(a)+y*Math.cos(a)};}
 const labelSides=new Map<string,boolean>();
 function labelLeft(id:string,a:number){if(id===orbitFollow)return orbitFollowLeft;const x=Math.cos(a+cameraAngle()),old=labelSides.get(id);const left=Math.abs(x)<.12&&old!==undefined?old:x<0;labelSides.set(id,left);return left;}
-function orbitPosition(p:{x:number;y:number;depth:number;ang?:number;a0?:number;r?:number}){
+function orbitPosition(p:{x:number;y:number;depth:number;ang?:number;a0?:number;r?:number;orbit?:number}){
   if(!p.depth||p.a0===undefined||p.r===undefined)return;
-  p.ang=p.a0+(orbitPhase.get(orbitKey(p.r))??0);
+  p.ang=p.a0+(orbitPhase.get(p.orbit??orbitKey(p.r))??0);
   p.x=p.r*Math.cos(p.ang);p.y=p.r*Math.sin(p.ang);
 }
 // Local satellite orbits are presentation-only, never alter contact closeness.
@@ -398,6 +449,9 @@ function orbitButton(){
     b.hidden=!connectionsView();b.disabled=disabled;
   }
   document.getElementById('orbit-play')?.setAttribute('aria-pressed',String(orbitPlaying));
+  const controls=document.getElementById('orbit-speed-controls');if(controls)controls.hidden=!connectionsView();
+  const speed=document.getElementById('orbit-speed-value');if(speed)speed.textContent=orbitSpeeds[orbitSpeedIndex].toLocaleString(getLang()==='de'?'de-DE':'en-US')+'×';
+  for(const [id,disabled] of [['orbit-slower',orbitSpeedIndex===0],['orbit-faster',orbitSpeedIndex===orbitSpeeds.length-1]] as const){const b=document.getElementById(id) as HTMLButtonElement|null;if(b)b.disabled=disabled;}
 }
 function irisLabel(t:Element,phase:number){
   const a=Number(t.getAttribute('data-angle')),r=Number(t.getAttribute('data-label-radius'));
@@ -414,7 +468,7 @@ function orbitUpdate(dt=0){
     const p=pos.get(g.getAttribute('data-node')!);if(!p||!p.depth)continue;
     g.setAttribute('transform','translate('+p.x+','+p.y+')');
     g.classList.toggle('local-satellite',members.has(g.getAttribute('data-node')!));
-    if(!g.classList.contains('friend')&&!g.classList.contains('on')&&!g.classList.contains('pointer-hover')&&!g.classList.contains('match')&&!g.classList.contains('known-to-selection'))continue;
+    if(!g.classList.contains('friend')&&!g.classList.contains('overview-node')&&!g.classList.contains('on')&&!g.classList.contains('pointer-hover')&&!g.classList.contains('match')&&!g.classList.contains('known-to-selection'))continue;
     if(g.classList.contains('known-to-selection'))continue;
     const t=g.querySelector('.connection-name'),dot=g.querySelector('.dot');
     if(t&&dot){const a=p.ang??0,left=labelLeft(g.getAttribute('data-node')!,a),r=Number(dot.getAttribute('r'))+5;
@@ -462,9 +516,18 @@ function orbitTick(now:number){
   const dt=orbitLast?Math.min(.05,(now-orbitLast)/1000):1/60;orbitLast=now;
   if(orbitPlaying){
     const radii=orbitRadii();
-    radii.forEach((r,i)=>{const speed=(.012+.061*(i+1)/(radii.length+1))*(i%2?1:-1);orbitPhase.set(r,((orbitPhase.get(r)??0)+dt*speed)%(2*Math.PI));});
-    satellitePlans.forEach((p,i)=>p.phase=(p.phase+dt*(i%2?-.22:.16))%(2*Math.PI));
+    const increments=new Map<number,number>();
+    radii.forEach((r,i)=>{
+      const speed=(.012+.061*(i+1)/(radii.length+1))*(i%2?1:-1);
+      const step=dt*speed*orbitSpeeds[orbitSpeedIndex];
+      orbitPhase.set(r,((orbitPhase.get(r)??0)+step)%(2*Math.PI));
+      increments.set(r,step);
+    });
+    // The belt has its own current even when its parent rings are rotating.
+    if(swarmEnabled)for(const p of beltHitPoints.values())p.along-=(increments.get(p.orbit)??0)*p.r;
+    satellitePlans.forEach((p,i)=>p.phase=(p.phase+dt*(i%2?-.22:.16)*orbitSpeeds[orbitSpeedIndex])%(2*Math.PI));
   }
+  if(swarmEnabled)animateBelt(dt);
   if(orbitPlaying||satelliteMoving)orbitUpdate(dt);
   const p=orbitFollow&&sel?.kind==='node'&&sel.id===orbitFollow?pos.get(orbitFollow):undefined;
   if(p&&!drag&&!rotDrag){
@@ -476,40 +539,74 @@ function orbitTick(now:number){
     view.x+=(innerWidth*.5-q.x*view.k-view.x)*ease;
     view.y+=(orbitFocusY()-q.y*view.k-view.y)*ease;
     applyView(true);
-  }else if(orbitPlaying||satelliteMoving){applyView(true);}
+  }else if(orbitPlaying||satelliteMoving||swarmEnabled){applyView(true);}
   const q=p?cameraPoint(p.x,p.y):null;
   const moving=!!p&&!!q&&(Math.abs(view.k-orbitZoom)>.001||Math.abs(orbitDelta(orbitTargetCamera-orbitCamera))>.001||Math.hypot(innerWidth*.5-q.x*view.k-view.x,orbitFocusY()-q.y*view.k-view.y)>.25);
-  if(orbitPlaying||moving||satelliteMoving)orbitFrame=requestAnimationFrame(orbitTick);else orbitLast=0;
+  if(swarmEnabled||orbitPlaying||moving||satelliteMoving)orbitFrame=requestAnimationFrame(orbitTick);else orbitLast=0;
 }
 function ensureOrbitFrame(){if(!orbitFrame){orbitLast=0;orbitFrame=requestAnimationFrame(orbitTick);}}
 function followOrbitNode(id:string){
   activeLabelOffsets.clear();
   if(!connectionsView()||!pos.get(id)?.depth)return;
-  orbitFollowLeft=Math.cos((pos.get(id)?.ang??0)+orbitCamera)<0;orbitFollow=id;orbitTargetCamera=-(pos.get(id)?.ang??0)+(orbitFollowLeft?Math.PI:0);orbitZoom=Math.min(1.3,Math.max(.58,view.k*1.28));
-  const target=pos.get(id)!;
-  const route=[root(S()),...satelliteTrail].map(k=>pos.get(k)).filter((p):p is NonNullable<typeof p>=>!!p);
-  if(route.length>2){
-    const extent=Math.max(...route.map(p=>Math.hypot(p.x-target.x,p.y-target.y)));
-    if(extent>0)orbitZoom=Math.min(orbitZoom,Math.max(.22,(Math.min(innerWidth*.5-80,orbitFocusY()-48)/extent)));
-  }
+  orbitFollowLeft=Math.cos((pos.get(id)?.ang??0)+orbitCamera)<0;
+  orbitFollow=id;
+  orbitTargetCamera=-(pos.get(id)?.ang??0)+(orbitFollowLeft?Math.PI:0);
+  orbitZoom=Math.min(3,Math.max(.58,view.k*1.28));
   placePop(true);ensureOrbitFrame();
 }
 function installOrbit(){
   const make=(id:string,label:string,title:string,action:()=>void)=>{
     const b=document.createElement('button');b.id=id;b.type='button';b.textContent=label;b.title=title;b.setAttribute('aria-label',title);b.addEventListener('click',action);return b;
   };
-  const play=make('orbit-play','▶','Play – Ringe animieren',()=>{orbitPlaying=true;orbitButton();ensureOrbitFrame();});
-  const pause=make('orbit-pause','Ⅱ','Pause – Position halten',()=>{orbitPlaying=false;orbitButton();updateHubRays();placePop(true);});
+  const play=make('orbit-play','▶','Play – Ringe animieren (Leertaste)',()=>{orbitPlaying=true;orbitButton();ensureOrbitFrame();});
+  const pause=make('orbit-pause','Ⅱ','Pause – Position halten (Leertaste)',()=>{orbitPlaying=false;orbitButton();updateHubRays();placePop(true);});
   const stop=make('orbit-stop','■','Stopp – Ausgangsposition',()=>{
     orbitPlaying=false;orbitFollow=null;cancelAnimationFrame(orbitFrame);orbitFrame=0;orbitLast=0;orbitPhase.clear();orbitCamera=0;
     if(satelliteTrail.length||satellitePoints.size){sel=null;satellitePlans=[];satelliteTrail=[];satellitePoints.clear();satelliteMoving=false;}
     draw();fit();orbitButton();
   });
-  $('hud').prepend(play,pause,stop);orbitButton();
+  $('hud').prepend(play,pause,stop);
+  const speed=document.createElement('div');speed.id='orbit-speed-controls';
+  const value=document.createElement('output');value.id='orbit-speed-value';value.setAttribute('aria-live','polite');value.title=tr('Rotationsgeschwindigkeit','Rotation speed');
+  speed.append(make('orbit-slower','−',tr('Langsamer','Slower'),()=>changeOrbitSpeed(-1)),value,make('orbit-faster','+',tr('Schneller','Faster'),()=>changeOrbitSpeed(1)));
+  const toggle=make('belt-swarm',tr('Schwarm','Swarm'),tr('Schwarmmodus','Swarm mode'),()=>{
+    swarmEnabled=!swarmEnabled;
+    toggle.setAttribute('aria-pressed',String(swarmEnabled));
+    level.hidden=!swarmEnabled;
+    if(swarmEnabled){
+      ensureOrbitFrame();
+    }else {
+      for(const point of beltHitPoints.values()){
+        point.along=point.across=point.velocity=point.radialVelocity=0;
+      }
+      paintBelt();applyView(false);
+    }
+  });
+  toggle.setAttribute('aria-pressed','false');
+  const level=document.createElement('select');
+  level.setAttribute('aria-label',tr('Schwarmstärke','Swarm intensity'));
+  for(const [label,value] of [[tr('Sanft','Gentle'),.5],[tr('Mittel','Medium'),1],[tr('Lebhaft','Lively'),1.8]] as const){
+    level.add(new Option(label,String(value),false,value===swarmStrength));
+  }
+  level.hidden=true;
+  level.onchange=()=>{swarmStrength=Number(level.value);};
+  speed.append(toggle,level);
+  document.body.appendChild(speed);
+  addEventListener('keydown',ev=>{if(!connectionsView()||ev.metaKey||ev.ctrlKey||ev.altKey||(ev.target as HTMLElement|null)?.closest('input,textarea,select,[contenteditable],dialog'))return;
+    if(ev.key==='-'||ev.key==='+'){ev.preventDefault();changeOrbitSpeed(ev.key==='+'?1:-1);}
+    if(ev.code==='Space'||ev.key===' '){
+      if(ev.defaultPrevented||!$('rules').hidden||!$('reader').hidden||!$('cockpit').hidden)return;
+      if((ev.target as HTMLElement|null)?.closest('button:not(#orbit-play):not(#orbit-pause):not(#orbit-stop):not(#orbit-slower):not(#orbit-faster),a,[role=button],summary'))return;
+      ev.preventDefault();if(ev.repeat)return;
+      if(orbitPlaying)pause.click();else play.click();
+    }
+  });
+  orbitButton();
 }
 const hubCounts=new Map<string,number>();
+const hubNeighbours=new Map<string,Set<string>>();
 function countHubs(s:GraphState){
-  hubCounts.clear();const owner=root(s),adj=new Map<string,Set<string>>();
+  hubCounts.clear();hubNeighbours.clear();const owner=root(s),adj=hubNeighbours;
   for(const e of s.edges){if(e.primary||e.from===owner||e.to===owner||!pos.has(e.from)||!pos.has(e.to)||!['FRIEND','KENNT','VATER_VON','FAMILIE','EHE','ELTERNTEIL','HISTORISCHE_VERMITTLUNG'].includes(e.type))continue;
     for(const [a,b] of [[e.from,e.to],[e.to,e.from]]){if(!adj.has(a))adj.set(a,new Set());adj.get(a)!.add(b);}
   }
@@ -529,7 +626,7 @@ function updateConnectionHover(){
     g.classList.toggle('hub-rays-selected',id===selected);
     for(const stop of document.querySelectorAll('#hub-ray-gradient-'+CSS.escape(id)+' stop')){const original=stop.getAttribute('data-original-color')??stop.getAttribute('stop-color')??'#d5ac32';stop.setAttribute('data-original-color',original);stop.setAttribute('stop-color',focused?'#d5ac32':original);}
   }
-  const routes=activeIds.map(id=>indirectDistances.has(id)?contactPaths(S(),root(S()),id,indirectDistances.get(id)!):null);
+  const selectedRoute=selected&&indirectDistances.has(selected)?contactPaths(S(),root(S()),selected,indirectDistances.get(selected)!):null;
   for(const edge of document.querySelectorAll('#edges [data-connection-from]')){
     const a=edge.getAttribute('data-connection-from'),b=edge.getAttribute('data-connection-to');
     const local=satellitePlans.some(p=>(p.anchor===a&&p.ids.includes(b??''))||(p.anchor===b&&p.ids.includes(a??'')));
@@ -537,7 +634,7 @@ function updateConnectionHover(){
     const onChain=chain.some((id,i)=>i>0&&((id===a&&chain[i-1]===b)||(id===b&&chain[i-1]===a)));
     edge.classList.toggle('local-orbit-edge',local);edge.classList.toggle('orbit-chain',onChain);
     const active=activeIds.some(id=>id===a||id===b)||local||onChain;
-    const onRoute=routes.some(route=>route?.some((id,i)=>i>0&&((id===a&&route[i-1]===b)||(id===b&&route[i-1]===a))));
+    const onRoute=!!selectedRoute?.some((id,i)=>i>0&&((id===a&&selectedRoute[i-1]===b)||(id===b&&selectedRoute[i-1]===a)));
     // Two-hop focus: all edges incident to the selected person or their neighbours.
     const owner=root(S()),relation=edge.classList.contains('connections-relation');
     const primary=!!selected&&(a===selected||b===selected);
@@ -566,11 +663,21 @@ function installConnectionHover(){
 }
 
 let contactIds = new Set<string>(), friendIds = new Set<string>();
+/** Contacts always open as a person card, bot or not; this set holds the contact bots currently shown as a bot window instead. */
+const contactBotView = new Set<string>();
+const showsProfile = (id: string) => netPlane() && id !== root(S()) && contactIds.has(id) && !(nodeById(S(), id)?.isBot && contactBotView.has(id));
 let sectorArcs: {title:string; a:number; b:number}[] = [];
+const proximityBase=[0,190,315,440];
 const proximityRadii=[0,190,315,440,1050,1290];
+// Overview only: contact rings move outwards by ringShift; Work and Life take the two inner rings.
+// Work has two lanes: main branches close to the owner, their bots on the ring outside.
+const OVERVIEW_SHIFT=290,OVERVIEW_RINGS=[215,340],OVERVIEW_TOP_R=108;
+const overviewSlot=[0,0];
+let ringShift=0;
+const overviewIds=new Map<string,{ring:number;top:boolean}>();
 let indirectDistances=new Map<string,number>();
 let indirectRings:number[]=[];
-function indirectRadius(depth:number){return 520+90*Math.log2(Math.max(1,depth-1));}
+function indirectRadius(depth:number){return 520+ringShift+90*Math.log2(Math.max(1,depth-1));}
 const proximityBands=[0,0,0,0,54,76];
 const proximityNames=['','Innerster Kreis','Freunde','Äußerer Freundeskreis','Bekannte','Business / weitere'];
 let spectrumPending=false;
@@ -588,6 +695,8 @@ function layoutConnections(s: GraphState) {
   updateMissingSpectrum(s);
   pos = new Map();
   const r = root(s);
+  ringShift=overview()?OVERVIEW_SHIFT:0;
+  for(const k of [1,2,3])proximityRadii[k]=proximityBase[k]+ringShift;
   friendIds = new Set(children(s,'freunde').filter(id=>id!=='geburtstage'));
   contactIds = new Set();
   const visit = (id:string) => {
@@ -598,7 +707,8 @@ function layoutConnections(s: GraphState) {
   };
   for(const c of children(s,'netzwerken')) visit(c);
   for(const n of s.nodes)if(n.remote?.network&&!(n.remote.origId==='netzwerken'&&peerAnchor(s,n.remote.peerId??'')))contactIds.add(n.id);
-  const distances=networkDistances(s,r);
+  hoverPredecessors.clear();
+  const distances=networkDistances(s,r,hoverPredecessors);
   indirectDistances=new Map();
   for(const id of contactIds){
     const n=nodeById(s,id),d=distances.get(id);
@@ -647,11 +757,35 @@ function layoutConnections(s: GraphState) {
     }
     start=end;
   });
+  overviewIds.clear();
+  if(overview())OVERVIEW_RINGS.forEach((rr,k)=>{
+    // Main branches of the plane in tree order, each with the bots working below it.
+    const groups=children(s,r).filter(c=>c!=='netzwerken'&&(nodeById(s,c)?.plane??0)===k).map(top=>({top,bots:descendants(s,top).filter(d=>nodeById(s,d)?.isBot)}));
+    const lanes=k===0,width=(g:{bots:string[]})=>lanes?Math.max(1,g.bots.length):1+g.bots.length;
+    const slots=Math.max(1,groups.reduce((a,g)=>a+width(g),0)),key=orbitKey(rr);
+    overviewSlot[k]=2*Math.PI/slots;
+    const put=(id:string,radius:number,slot:number,top:boolean)=>{
+      const ang=-Math.PI/2+connectionRot+2*Math.PI*slot/slots;
+      pos.set(id,{x:radius*Math.cos(ang),y:radius*Math.sin(ang),depth:20+k,ang,r:radius,a0:ang,orbit:key});
+      overviewIds.set(id,{ring:k,top});
+    };
+    // Inner lane: main branches evenly spaced, turned so that each sits as close as possible to its own bots.
+    const mids:number[]=[];let at=0;for(const g of groups){mids.push(at+width(g)/2);at+=width(g);}
+    const even=slots/Math.max(1,groups.length);
+    const turn=Math.atan2(mids.reduce((a,m,i)=>a+Math.sin(2*Math.PI*(m-i*even)/slots),0),mids.reduce((a,m,i)=>a+Math.cos(2*Math.PI*(m-i*even)/slots),0))*slots/(2*Math.PI);
+    let j=0,gi=0;
+    for(const g of groups){
+      if(lanes){put(g.top,OVERVIEW_TOP_R,gi++*even+turn,true);g.bots.forEach((b,i)=>put(b,rr,j+i+.5,false));}
+      else{put(g.top,rr,j+.5,true);g.bots.forEach((b,i)=>put(b,rr,j+i+1.5,false));}
+      j+=width(g);
+    }
+  });
   for(const p of pos.values())orbitPosition(p);
   syncSatellitePlan(s);applySatellitePositions(0);
   arcRing=0;arcDepth=0;
 }
 function renderConnections(s:GraphState,eg:Element,ng:Element) {
+  const n0=(id:string)=>nodeById(s,id)?.title??id;
   countHubs(s);
   const r=root(s);
   const radial=(rr:number,a:number)=>[rr*Math.cos(a),rr*Math.sin(a)];
@@ -664,7 +798,25 @@ function renderConnections(s:GraphState,eg:Element,ng:Element) {
   const allRadii=orbitRadii();
   // Static, restrained iris: no moving translucent image layers or fibres.
   const iris=el('g',{class:'iris-simple','pointer-events':'none'},eg);
-  const inner=124,outer=proximityRadii[3]+12;
+  const inner=124+ringShift,outer=proximityRadii[3]+12;
+  OVERVIEW_RINGS.forEach((rr,k)=>{
+    if(!overview())return;
+    el('circle',{cx:0,cy:0,r:rr,class:'proximity-ring overview-ring overview-ring-'+k},eg);
+    const phase=orbitPhase.get(orbitKey(rr))??0,lg=el('g',{'data-orbit-radius':orbitKey(rr),class:'overview-ring-legend',transform:'rotate('+(phase*180/Math.PI)+')','pointer-events':'none'},eg);
+    const t=el('text',{class:'overview-ring-label legend-inside','data-angle':-Math.PI/2+connectionRot,'data-label-radius':k===0?OVERVIEW_TOP_R-27:rr-32,y:3},lg);t.textContent=planeName(s,k);irisLabel(t,phase);
+    // One arc per main branch brackets the bots that work below it; a spoke ties it to the branch.
+    const ring=[...overviewIds].filter(([,v])=>v.ring===k),half=overviewSlot[k]*.42,ar=rr-17;
+    ring.forEach(([id,v],j)=>{
+      if(!v.top)return;
+      let last=j;while(last+1<ring.length&&!ring[last+1][1].top)last++;
+      if(last===j)return;
+      const a=(pos.get(ring[j+1][0])?.a0??0)-half,b=(pos.get(ring[last][0])?.a0??0)+half,color=branchColor(s,id);
+      const arc=el('path',{class:'overview-group',d:'M'+radial(ar,a).join(',')+' A'+ar+','+ar+' 0 '+(b-a>Math.PI?1:0)+' 1 '+radial(ar,b).join(','),stroke:color},lg);
+      el('title',{},arc).textContent=n0(id)+' · '+(last-j)+' Bots';
+      const top=pos.get(id);
+      if(k===0&&top?.a0!==undefined)el('path',{class:'overview-group spoke',d:'M'+radial(OVERVIEW_TOP_R+15,top.a0).join(',')+' L'+radial(ar,(a+b)/2).join(','),stroke:color},lg);
+    });
+  });
   sectorArcs.forEach(sect=>{
     const a=sect.a+.005,b=sect.b-.005;if(b<=a)return;
     const large=b-a>Math.PI?1:0;
@@ -683,7 +835,7 @@ function renderConnections(s:GraphState,eg:Element,ng:Element) {
   const innerActivity=el('g',{class:'activity-inner-layer','pointer-events':'none'},eg);
   // Recent documented activity, independent of radial closeness. Spikes track the contact angle.
   for(const [id,p] of pos){
-    if(!p.depth)continue;
+    if(!p.depth||overviewIds.has(id))continue;
     const n=nodeById(s,id)!;const activity=recentActivity(n);
     if(activity.score<.08)continue;
     const sk=primarySkill(n),color=skillColor(sk.sector,sk.position);
@@ -699,10 +851,10 @@ function renderConnections(s:GraphState,eg:Element,ng:Element) {
       el('path',{d:'M'+start+',0 L'+end+',0',stroke:'url(#'+gid+')','stroke-width':1.25,'stroke-linecap':'round',opacity:.35+.45*activity.score,class:'activity-external'},g);
     }else{
       // Rounded outer root, fine inward-pointing tip; length encodes activity, not closeness.
-      const base=(p.r??proximityRadii[3])+12+activity.score*12,tip=18;
+      const base=(p.r??proximityRadii[3])+12+activity.score*12,tip=18+ringShift;
       const width=1+activity.score*2.6;
       const grad=el('linearGradient',{id:gid,gradientUnits:'userSpaceOnUse',x1:tip,y1:0,x2:base,y2:0},defs);
-      for(const [offset,opacity] of [[0,0],[(106-tip)/(base-tip),0],[(125-tip)/(base-tip),.25],[(156-tip)/(base-tip),.72],[1,.76]])el('stop',{offset:Math.max(0,Math.min(1,offset)),'stop-color':color,'stop-opacity':opacity},grad);
+      for(const [offset,opacity] of [[0,0],[(106+ringShift-tip)/(base-tip),0],[(125+ringShift-tip)/(base-tip),.25],[(156+ringShift-tip)/(base-tip),.72],[1,.76]])el('stop',{offset:Math.max(0,Math.min(1,offset)),'stop-color':color,'stop-opacity':opacity},grad);
       el('path',{d:'M'+tip+',0 Q'+(base-45)+','+(-width*.65)+' '+(base-5)+','+(-width)+' Q'+base+','+(-width)+' '+base+',0 Q'+base+','+width+' '+(base-5)+','+width+' Q'+(base-45)+','+(width*.65)+' '+tip+',0 Z',fill:'url(#'+gid+')',opacity:.18+.66*activity.score,class:'activity-spike'},g);
     }
   }
@@ -723,25 +875,30 @@ function renderConnections(s:GraphState,eg:Element,ng:Element) {
   const visibleEdge=(a:string,b:string)=>!!selected&&(a===selected||b===selected||onChain(a,b));
   // The belt is batched by orbital radius and approximate hue. Unrevealed indirect
   // contacts require no individual DOM nodes, labels, hit areas or relationship paths.
-  beltHitPoints.clear();
-  const batches=new Map<string,{r:number;color:string;strong:boolean;d:string;count:number}>();
+  const previous=swarmEnabled?new Map(beltHitPoints):null;
+  beltHitPoints.clear();swarmBatches.length=0;
+  const batches=new Map<string,{r:number;color:string;strong:boolean;shark:boolean;points:SwarmPoint[]}>();
   for(const [id,p] of pos){
     if(!indirectDistances.has(id)||revealed.has(id)||p.r===undefined||p.a0===undefined)continue;
     const n=nodeById(s,id)!,sk=primarySkill(n),color=skillColor(sk.sector,Math.round(sk.position*3)/3);
-    const strong=hubStrength(id)>.25,radius=orbitKey(p.r),key=[radius,color,strong].join('|');
-    const batch=batches.get(key)??{r:radius,color,strong,d:'',count:0};
-    let hash=0;for(const c of id)hash=(Math.imul(hash,31)+c.charCodeAt(0))>>>0;
-    const rr=Math.max(proximityRadii[3]+38,p.r+((hash%1001)/1000-.5)*48);
-    beltHitPoints.set(id,{r:rr,a:p.a0,orbit:radius});
-    const x=rr*Math.cos(p.a0),y=rr*Math.sin(p.a0);
-    batch.d+='M'+x.toFixed(2)+','+y.toFixed(2)+'h.01';batch.count++;batches.set(key,batch);
+    const strong=hubStrength(id)>.25,shark=(hubCounts.get(id)??0)>=12,radius=orbitKey(p.r),key=[radius,color,strong,shark].join('|');
+    const batch=batches.get(key)??{r:radius,color,strong,shark,points:[]};
+    const rr=p.r;
+    const old=previous?.get(id);
+    const point={id,paceFactor:shark?sharkPaceFactor(id):1,contacts:hubNeighbours.get(id),leader:old?.leader,r:rr,a:p.a0,orbit:radius,hue:color.startsWith('hsl(')?parseFloat(color.slice(4))*Math.PI/180:null,
+      shark,along:old?.along??0,across:old?.across??0,velocity:old?.velocity??0,radialVelocity:old?.radialVelocity??0};
+    beltHitPoints.set(id,point);
+    batch.points.push(point);batches.set(key,batch);
   }
   const belt=el('g',{class:'asteroid-belt','pointer-events':'none'},eg);
   for(const batch of batches.values()){
-    const g=el('g',{'data-belt-radius':batch.r,transform:'rotate('+((orbitPhase.get(batch.r)??0)*180/Math.PI)+')','data-belt-count':batch.count},belt);
-    if(batch.strong)el('path',{d:batch.d,fill:'none',stroke:batch.color,'stroke-width':19,'stroke-opacity':.19,'stroke-linecap':'round'},g);
-    el('path',{d:batch.d,fill:'none',stroke:batch.color,'stroke-width':batch.strong?12:10,'stroke-opacity':batch.strong?.95:.72,'stroke-linecap':'round'},g);
+    const g=el('g',{'data-belt-radius':batch.r,transform:'rotate('+((orbitPhase.get(batch.r)??0)*180/Math.PI)+')','data-belt-count':batch.points.length},belt);
+    const d=beltPath(batch.points);
+    if(batch.strong)el('path',{d,fill:'none',stroke:batch.color,'stroke-width':batch.shark?24:19,'stroke-opacity':.19,'stroke-linecap':'round'},g);
+    el('path',{d,fill:'none',stroke:batch.color,'stroke-width':batch.shark?17:batch.strong?12:10,'stroke-opacity':batch.strong?.95:.72,'stroke-linecap':'round'},g);
+    swarmBatches.push({points:batch.points,paths:Array.from(g.children)});
   }
+  if(swarmEnabled)ensureOrbitFrame();
   // Blue dashed Mind links are distinct from personal relationship edges.
   for(const [id,p] of pos){const n=nodeById(s,id);if(!n?.connectionMind||id===r)continue;
     const l=Math.hypot(p.x,p.y)||1;
@@ -776,9 +933,21 @@ function renderConnections(s:GraphState,eg:Element,ng:Element) {
   const measure=document.createElement('canvas').getContext('2d')!;measure.font='600 9px system-ui';
   const ordered=[...pos].filter(([id])=>!indirectDistances.has(id)||revealed.has(id)).sort(([a],[b])=>Number(friendIds.has(a)||a===r||!!nodeById(s,a)?.connectionHighlight||!!nodeById(s,a)?.connectionVia)-Number(friendIds.has(b)||b===r||!!nodeById(s,b)?.connectionHighlight||!!nodeById(s,b)?.connectionVia));
   for(const [id,p] of ordered){
-    const n=nodeById(s,id)!; const own=id===r,degree=indirectDistances.get(id),friend=p.depth<=3&&!degree,marked=!!degree||!!n.connectionHighlight||!!n.connectionVia;
-    const g=el('g',{class:'node connection-person '+(own?'owner':marked?'indirect':friend?'friend':'other')+(!own&&!marked?' proximity-'+p.depth:'')+(connectionHits.has(id)?' match':'')+(sel?.kind==='node'&&sel.id===id?' on':''),'data-node':id,...(degree?{'data-indirect-degree':degree}:!own&&!marked?{'data-proximity':p.depth}:{}),transform:'translate('+p.x+','+p.y+')'},ng);
-    const rad=own?48:degree?6:marked?7:friend?(p.depth===1?13:p.depth===2?11:9):4;
+    const ov=overviewIds.get(id);
+    if(ov){
+      // Work and Life nodes keep their normal popup; only the placement follows the ring.
+      const n=nodeById(s,id)!,rad=ov.top?13:6.5,busy=!!n.isBot&&liveRuns.some(x=>x.nodeId===id&&x.status==='läuft');
+      const g=el('g',{class:'node overview-node overview-'+ov.ring+(ov.top?' top':'')+(n.isBot?' bot':'')+(busy?' busy':'')+(n.blocker?' blocked':'')+(sel?.kind==='node'&&sel.id===id?' on':'')+(connectionHoverId===id?' pointer-hover':''),'data-node':id,transform:'translate('+p.x+','+p.y+')'},ng);
+      if(busy)el('circle',{class:'overview-busy',r:rad+4.5},g);
+      el('circle',{class:'dot',r:rad},g);
+      el('title',{},g).textContent=n.title+' · '+planeName(s,ov.ring)+(n.isBot?' · Bot':'')+(busy?' · '+tr('läuft','running'):'')+(n.blocker?' · '+tr('wartet auf dich','needs you'):'');
+      const ang=p.ang??0,left=labelLeft(id,ang);
+      el('text',{class:'connection-name',x:left?-rad-5:rad+5,y:4,'text-anchor':left?'end':'start',transform:'rotate('+(ang*180/Math.PI+(left?180:0))+')'},g).textContent=n.title.length>28?n.title.slice(0,27).trimEnd()+'…':n.title;
+      continue;
+    }
+    const n=nodeById(s,id)!; const own=id===r,degree=indirectDistances.get(id),friend=!own&&p.depth<=3&&!degree,marked=!friend&&(!!degree||!!n.connectionHighlight||!!n.connectionVia);
+    const g=el('g',{class:'node connection-person '+(own?'owner':marked?'indirect':friend?'friend':'other')+(!own&&!marked?' proximity-'+p.depth:'')+(connectionHits.has(id)?' match':'')+(n.isBot&&!own?' contact-bot':'')+(sel?.kind==='node'&&sel.id===id?' on':''),'data-node':id,...(degree?{'data-indirect-degree':degree}:!own&&!marked?{'data-proximity':p.depth}:{}),transform:'translate('+p.x+','+p.y+')'},ng);
+    const rad=own?48:degree?6:marked?7:friend?(p.depth===1?10.4:p.depth===2?8.8:7.2):4;
     const skill=primarySkill(n),color=skillColor(skill.sector,skill.position);
     const outside=!own&&(!!degree||p.depth>3);
     if(friend&&!own){
@@ -801,6 +970,14 @@ function renderConnections(s:GraphState,eg:Element,ng:Element) {
     if(selected){if(id===selected||known.has(id)||satelliteTrail.includes(id))g.classList.add('known-to-selection');else g.classList.add('outside-selection');}
     if(satelliteMembers().has(id))g.classList.add('local-satellite');
     if(connectionHoverId===id)g.classList.add('pointer-hover');
+    if(!own&&sel?.kind==='node'&&sel.id===id&&!n.remote){
+      // One click from the person itself: mail, WhatsApp, SMS, call as a ring around the selected contact.
+      const ring=el('g',{class:'zs reach-ring',transform:'rotate('+(-cameraAngle()*180/Math.PI)+')'},g),c=n.connectionContact??{};
+      ([['mail','✉','E-Mail',c.email],['whatsapp','◔','WhatsApp',c.phone],['sms','▭','SMS',c.phone],['call','✆',tr('Anrufen','Call'),c.phone]] as [string,string,string,string|undefined][]).forEach(([kind,icon,label,value],i)=>{
+        const a=(-150+i*40)*Math.PI/180,b=el('g',{class:'reach-btn'+(value?'':' empty'),'data-reach':kind,'data-reach-id':id,transform:'translate('+34*Math.cos(a)+','+34*Math.sin(a)+')'},ring);
+        el('circle',{r:11},b);el('text',{y:4,'text-anchor':'middle'},b).textContent=icon;el('title',{},b).textContent=label+(value?' · '+value:' – '+tr('noch nichts hinterlegt','nothing stored yet'));
+      });
+    }
   }
   updateConnectionHover();paintNetworkHover();
 }
@@ -877,7 +1054,7 @@ function layoutArc(s: GraphState, full = false) {
   const A0 = full ? 0 : Math.PI, A1 = 2 * Math.PI;
   const rid = root(s);
   const bridgeIds = BRIDGE_IDS.filter(id => bridgeOnPlane(id, plane) && nodeById(s, id) && planeOf(s, id) !== plane);
-  const kidsOf = (id: string): string[] => (collapsed.has(id) || (id === 'netzwerken' && plane !== 2) ? [] : id === rid ? [...children(s, id).filter((c) => (nodeById(s, c)?.plane ?? 0) === plane), ...bridgeIds] : children(s, id));
+  const kidsOf = (id: string): string[] => (collapsed.has(id) || (id === 'netzwerken' && !netPlane()) ? [] : id === rid ? [...children(s, id).filter((c) => (nodeById(s, c)?.plane ?? 0) === plane), ...bridgeIds] : children(s, id));
   const leafCount = new Map<string, number>();
   let maxDepth = 1;
   const count = (id: string, d: number): number => {
@@ -995,7 +1172,7 @@ function render() {
       if (!s.edges.some(e => e.primary && e.from === r && e.to === id)) el('path', { class: 'xlink', d: 'M0,0 L' + b.x + ',' + b.y }, eg);
     }
     // other planes stand perpendicular to this one: seen from the side as a line through the owner
-    const other = [0, 1, 2].filter(k => k !== plane);
+    const other = [0, 1, 2, 3].filter(k => k !== plane);
     if (other.length) {
       const R = Math.max(arcRing * (arcDepth + 0.5), 260);
       el('path', { class: 'planeaxis', d: mode === 'circle' ? `M0,${-R} L0,${R}` : `M0,0 L0,${-R}` }, eg);
@@ -1007,11 +1184,11 @@ function render() {
   }
 
   for (const e of s.edges) {
-    if (planeView() && plane === 2 && (e.primary || e.type === 'FRIEND')) continue;
+    if (planeView() && netPlane() && (e.primary || e.type === 'FRIEND')) continue;
     const a = pos.get(e.from), b = pos.get(e.to);
     if (!a || !b) continue;
     if (!e.primary) {
-      if (planeView() && plane === 2) {
+      if (planeView() && netPlane()) {
         if (!['KENNT', 'VATER_VON'].includes(e.type)) continue;
         const d = `M${a.x},${a.y} Q0,0 ${b.x},${b.y}`;
         const path = el('path', { d, fill: 'none', stroke: e.type === 'VATER_VON' ? '#8e66b5' : '#468caa', 'stroke-width': 2.4, 'stroke-opacity': .85 }, eg);
@@ -1046,9 +1223,9 @@ function render() {
     // Owner in the centre (circle/semicircle view): button as large as the free inner circle where the rays begin
     const bigRoot = isRoot && arcNow() && !!arcRing;
     const rad = bigRoot ? rootRad() : pathSet&&id===focusId ? 18 : isRoot ? 14 : 9;
-    const g = el('g', { class: `node${bigRoot ? ' big' : ''}${sel?.kind === 'node' && sel.id === id ? ' on' : ''}${pathSet && !pathSet.has(id) ? ' dim' : ''}${pathSet && id === focusId ? ' focus' : ''}`, 'data-node': id, transform: `translate(${p.x},${p.y})` }, ng);
+    const g = el('g', { class: `node${voiceHl.has(id) ? ' vhl' : voiceDim && voiceHl.size && !isRoot ? ' dim' : ''}${bigRoot ? ' big' : ''}${sel?.kind === 'node' && sel.id === id ? ' on' : ''}${pathSet && !pathSet.has(id) ? ' dim' : ''}${pathSet && id === focusId ? ' focus' : ''}${node.blocker && !isRoot ? ' blocked' : ''}`, 'data-node': id, transform: `translate(${p.x},${p.y})` }, ng);
     if (node.isBot && !bigRoot) el('circle', { class: 'ring', r: rad + 6 }, g);
-    if (node.isBot && liveRuns.some((x) => x.nodeId === id && x.status === 'läuft')) { const sp = el('g', { class: 'zs' }, g); el('circle', { class: 'spin-ring', r: bigRoot ? rad - 14 : rad + 11 }, sp); el('title', {}, sp).textContent = tr('arbeitet gerade', 'working right now'); }
+    if ((node.isBot && liveRuns.some((x) => x.nodeId === id && x.status === 'läuft')) || (isRoot && voiceBusy)) { const sp = el('g', { class: 'zs' }, g); el('circle', { class: 'spin-ring', r: bigRoot ? rad - 14 : rad + 11 }, sp); el('title', {}, sp).textContent = tr('arbeitet gerade', 'working right now'); }
     el('circle', { class: 'dot', r: rad }, g);
     if (node.isBot && bigRoot) el('circle', { class: 'ring', r: rad - 7 }, g);
     const leafHere = !children(s, id).length || collapsed.has(id);
@@ -1313,7 +1490,7 @@ function promptChip(p: BranchPrompt) {
   return `<span class="chip ${p.kind === 'dauerhaft' ? 'standing' : ''}" title="${esc(p.createdAt.slice(0, 16).replace('T', ' '))}${p.via === 'stimme' ? tr(' · per Stimme', ' · by voice') : ''}">${esc(p.text.length > 48 ? p.text.slice(0, 46) + '…' : p.text)}${esc(status)}${p.kind === 'dauerhaft' ? ` <b data-run="${p.id}" title="${tr('jetzt ausführen', 'run now')}">▶</b>` : ''} <b data-del="${p.id}" title="${tr('entfernen', 'remove')}">×</b></span>`;
 }
 
-type RT = 'claude' | 'codex' | 'test' | 'chat';
+type RT = 'claude' | 'codex' | 'test' | 'chat' | 'local';
 interface Opt { group: string; runtime: RT; model: string; label: string; open?: { app?: string; url?: string } }
 // A: Who works? "Works on its own on your Mac" (immediately, no chat needed) or "In chat" (waits until you pick up the task in the chat).
 // B: Provider/place is in the name. C: Pace (fast/thorough) is chosen separately below.
@@ -1322,11 +1499,13 @@ const OPTIONS = (): Opt[] => {
   const G1 = tr('Arbeitet selbst · auf deinem Mac · sofort', 'Works on its own · on your Mac · immediately');
   const G2 = tr('Im Chat · wartet, bis du ihn im Chat abholst', 'In chat · waits until you pick it up in the chat');
   return [
+    { group: G1, runtime: 'claude', model: 'auto', label: tr('Auto · Mind wählt das Modell', 'Auto · Mind chooses the model') },
     { group: G1, runtime: 'claude', model: 'fable', label: tr('Claude Fable 5.2 (am stärksten, braucht am meisten Kontingent)', 'Claude Fable 5.2 (strongest, uses the most quota)') },
     { group: G1, runtime: 'claude', model: 'sonnet', label: 'Claude Sonnet' },
     { group: G1, runtime: 'claude', model: 'opus', label: tr('Claude Opus (stärker, langsamer)', 'Claude Opus (stronger, slower)') },
     { group: G1, runtime: 'claude', model: 'haiku', label: tr('Claude Haiku (am schnellsten)', 'Claude Haiku (fastest)') },
     { group: G1, runtime: 'codex', model: '', label: 'ChatGPT (Codex)' },
+    { group: tr('Lokal · kostenlos · auf deinem Mac', 'Local · free · on your Mac'), runtime: 'local', model: 'qwen', label: tr('Qwen (Ollama) – liest Web und Dateien, ändert nichts', 'Qwen (Ollama) – reads web and files, changes nothing') },
     { group: G2, runtime: 'chat', model: 'claude-desktop', label: tr('Claude-App', 'Claude app'), open: { app: 'Claude' } },
     { group: G2, runtime: 'chat', model: 'chatgpt-desktop', label: tr('ChatGPT-App', 'ChatGPT app'), open: { app: 'ChatGPT' } },
     { group: G2, runtime: 'chat', model: 'claude.ai', label: tr('claude.ai im Browser', 'claude.ai in the browser'), open: { url: 'https://claude.ai/new' } },
@@ -1342,7 +1521,7 @@ const optOf = (m: { runtime: string; model: string }) => OPTIONS().find((o) => o
 const mlabel = (m: { runtime: string; model: string }) => optOf(m)?.label ?? `${m.runtime}${m.model ? ' · ' + m.model : ''}`;
 const CHAT_SHORT: Record<string, string> = { 'chatgpt.com': 'ChatGPT', 'claude.ai': 'Claude', 'chatgpt-desktop': 'ChatGPT-App', 'claude-desktop': 'Claude-App' }; // brand names, same in both languages
 const short = (m: { runtime: string; model: string; chatModel?: string }) =>
-  m.runtime === 'claude' ? (m.model === 'fable' ? 'Claude Fable 5.2' : `Claude ${m.model[0]?.toUpperCase() ?? ''}${m.model.slice(1)}`) : m.runtime === 'codex' ? 'ChatGPT (Codex)' : m.runtime === 'chat' ? `${CHAT_SHORT[m.model] || 'Chat'}${m.chatModel ? ' ' + m.chatModel : ''}` : mlabel(m);
+  m.runtime === 'claude' && m.model === 'auto' ? 'Auto (Mind)' : m.runtime === 'claude' ? (m.model === 'fable' ? 'Claude Fable 5.2' : `Claude ${m.model[0]?.toUpperCase() ?? ''}${m.model.slice(1)}`) : m.runtime === 'codex' ? 'ChatGPT (Codex)' : m.runtime === 'chat' ? `${CHAT_SHORT[m.model] || 'Chat'}${m.chatModel ? ' ' + m.chatModel : ''}` : mlabel(m);
 
 function membersOf(id: string): { runtime: RT; model: string; chatModel?: string }[] {
   const p = nodeById(S(), id)?.agentProfile;
@@ -1355,7 +1534,7 @@ function membersOf(id: string): { runtime: RT; model: string; chatModel?: string
 
 function setMembers(id: string, members: { runtime: RT; model: string; chatModel?: string }[]) {
   const n = nodeById(S(), id)!;
-  n.agentProfile = { ...(n.agentProfile ?? { name: `Bot ${n.title}`, provider: '', model: '', workdir: '', allowedSourceIds: [], instructions: '' }), members };
+  n.agentProfile = { ...(n.agentProfile ?? { name: `Bot ${n.title}`, provider: '', model: '', workdir: '', allowedSourceIds: [], instructions: '' }), members, session: null };
 }
 
 const CHEV = '<svg class="chev" width="10" height="6" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -1380,6 +1559,21 @@ function modelHead(id: string) {
   return `<div class="mhead mh2"><div class="mrow1"><span class="mtitle" data-rename="${esc(id)}" title="${tr('Doppelklick: umbenennen', 'Double-click: rename')}">${esc(nodeById(S(), id)?.title)}</span><span class="sp"></span>${win}</div><div class="mrow2"><span class="dd-btn" data-a="mset" title="${esc(ms.map(mlabel).join(' + '))} – ${tr('Modell, Denkstufe, Zugriff', 'model, reasoning level, access')}">${ms.map(short).map(esc).join(' + ')}${ms.length ? `<i class="eff">· ${esc(EFFORTS().find((e) => e[0] === effortOf(id))?.[1] ?? '')}${nodeById(S(), id)?.private ? tr(' · privat', ' · private') : ''}</i>` : ''} ${CHEV}</span><span class="ic plus" data-a="mmore" title="${tr('weiteres Modell (Abstimmung)', 'another model (vote)')}">+</span>${hasChat ? `<span class="where chat" title="${tr('Dieser Bot arbeitet im Chat: Aufträge warten, bis du sie dort abholst', 'This bot works in the chat: tasks wait until you pick them up there')}">Chat</span><span class="ic" data-a="open-chat" title="${tr('Chat öffnen', 'Open chat')}">↗</span>` : ms.some((m) => m.runtime === 'claude' || m.runtime === 'codex') ? `<span class="where mac" title="${tr('Dieser Bot arbeitet selbst auf deinem Mac (dein Abo). Hier im Fenster mit ihm sprechen – Mikrofon in der Mind-App.', 'This bot works on its own on your Mac (your subscription). Talk to it here in the window – microphone in the Mind app.')}">Mac</span><span class="ic" data-a="open-chat" title="${nodeById(S(), id)?.agentProfile?.chatUrl ? tr('Gespeicherten Chat dieses Bots öffnen', "Open this bot's saved chat") : tr(`Mit diesem Bot im ${ms.every((m) => m.runtime === 'codex') ? 'ChatGPT' : 'Claude'}-Chat weiterarbeiten (Start-Auftrag wird mitgegeben)`, `Continue with this bot in ${ms.every((m) => m.runtime === 'codex') ? 'ChatGPT' : 'Claude'} chat (start task included)`)}">↗</span>` : ''}<span class="sp"></span>${id === root(S()) ? `<span class="ic act" data-a="cleanup" title="${tr('Aufräumen: Zusammenfassungen und Kurzlagen verdichten, Erledigtes schließen, Doppeltes zusammenführen – mit Vorschau', 'Tidy up: condense summaries and short status, close finished items, merge duplicates – with preview')}">🧹</span>` : ''}<span class="ic act" data-a="update" title="${tr('Aktualisieren: Lage prüfen, Daten und Arbeitsanweisung pflegen, Unter-Bots anstoßen', 'Update: check the situation, maintain data and work instruction, nudge sub-bots')}">↻</span><span class="ic ${nodeMenu === 'instr' ? 'on' : ''}" data-a="instr" title="${tr('Arbeitsanweisung dieses Bereichs', 'Work instruction of this area')}">≡</span></div></div>`;
 }
 
+function botSourceMenu(id: string) {
+  const n = nodeById(S(), id)!;
+  const p = n.agentProfile;
+  if (n.remote) return '';
+  const chosen = sourceConnectors(p);
+  const labels = { web: 'Web', gmail: 'Gmail', drive: 'Drive / Docs / Sheets', calendar: tr('Kalender', 'Calendar') };
+  const ids = [...new Set([...(n.sourceIds ?? []), ...(p?.allowedSourceIds ?? [])])].filter(sid => S().sources.some(x => x.id === sid));
+  const all = p?.sourceMode !== 'selected' && !p?.allowedSourceIds.length;
+  return `<div class="grp">${tr('Quellen / Connectors', 'Sources / connectors')}</div>
+    <div class="seg">${SOURCE_CONNECTORS.map(k => `<span class="${chosen.includes(k) ? 'on' : ''}" data-source-connector="${k}">${chosen.includes(k) ? '✓ ' : ''}${labels[k]}</span>`).join('')}</div>
+    <div class="grp"><i>${tr('Connector-Regeln greifen bei lokalen Claude-Bots; bei Codex und externem Chat nur als Arbeitsanweisung.', 'Connector rules apply to local Claude bots; for Codex and external chat they are instructions only.')}</i></div>
+    ${ids.length ? `<div class="grp">${tr('Quellen am Knoten', 'Node sources')}</div><div class="seg"><span class="${all ? 'on' : ''}" data-source-all="1">${tr('Alle', 'All')}</span><span class="${!all && !p?.allowedSourceIds.length ? 'on' : ''}" data-source-all="0">${tr('Keine', 'None')}</span></div>${ids.map(sid => { const on = all || p?.allowedSourceIds.includes(sid); return `<div class="opt ${on ? 'cur' : ''}" data-source-id="${esc(sid)}">${on ? '☑' : '☐'} ${esc(S().sources.find(x => x.id === sid)?.title)}</div>`; }).join('')}` : ''}
+  `;
+}
+
 function modelMenuHtml(id: string) {
   if (!modelMenu) return '';
   const ms = membersOf(id);
@@ -1394,13 +1588,18 @@ function modelMenuHtml(id: string) {
   const effortSeg = `<div class="grp">${tr('Tempo / Denkstufe', 'Pace / reasoning level')}${!cli && chatM >= 0 ? ` <i>${tr('– wird dem Chat als Arbeitsweise mitgegeben', '– passed to the chat as a way of working')}</i>` : ''}</div><div class="seg">${EFFORTS().map(([k, l]) => `<span class="${effortOf(id) === k ? 'on' : ''}" data-effort="${k}">${l}</span>`).join('')}</div>`;
   const mailMode = nodeById(S(), id)?.agentProfile?.mailSend ?? 'ok';
   const mailSeg = cli ? `<div class="grp">${tr('E-Mail senden', 'Send email')} <i>${tr('– Web, Drive, Gmail lesen und Entwürfe gehen immer', '– web, Drive, Gmail reading and drafts always work')}</i></div><div class="seg"><span class="${mailMode === 'ok' ? 'on' : ''}" data-mail="ok" title="${tr('Senden, Antworten, Einladungen, Drive-Teilen nur, wenn du oder der Chef OK gibt', 'Sending, replying, invitations, Drive sharing only when you or the boss give OK')}">${tr('nur nach OK', 'only after OK')}</span><span class="${mailMode === 'immer' ? 'on' : ''}" data-mail="immer" title="${tr('Bot darf selbst senden', 'Bot may send on its own')}">${tr('dauerhaft erlaubt', 'always allowed')}</span></div>` : '';
-  const seg = !adding ? chatField + effortSeg + (cli ? `<div class="grp">${tr('Zugriff', 'Access')}</div><div class="seg"><span data-a="reich" title="${tr('Reich: eigener Knoten, Unterknoten und Arbeitsordner – dort darf der Bot alles', 'Realm: own node, sub-nodes and work folders – the bot may do anything there')}">${tr('Reich · Arbeitsordner · privat …', 'Realm · work folders · private …')}</span></div>` : '') + mailSeg : '';
+  const botVoice = tts?.botVoices?.[id] ?? '';
+  const voiceSeg = !tts ? '' : tts.provider !== 'elevenlabs'
+    ? `<div class="grp">${tr('Stimme', 'Voice')} <i>${tr('– eigene Stimmen je Bot gibt es mit ElevenLabs (Regeln → Vorlesen)', '– per-bot voices need ElevenLabs (Rules → Read aloud)')}</i></div>`
+    : `<div class="grp">${tr('Stimme', 'Voice')} <i>${tr('– ElevenLabs, nur für diesen Bot', '– ElevenLabs, this bot only')}</i></div><div class="seg botvoice"><select data-botvoice="${esc(id)}"><option value="">${tr('Standardstimme', 'Default voice')}</option>${tts.elevenVoices.map(([vid, n]) => `<option value="${esc(vid)}" ${botVoice === vid ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><span data-voicetest="${esc(id)}" title="${tr('Stimme anhören', 'Listen to the voice')}">▶ ${tr('Probe', 'Test')}</span></div>`;
+  const seg = !adding ? chatField + effortSeg + voiceSeg + (cli ? `<div class="grp">${tr('Zugriff', 'Access')}</div><div class="seg"><span data-a="reich" title="${tr('Reich: eigener Knoten, Unterknoten und Arbeitsordner – dort darf der Bot alles', 'Realm: own node, sub-nodes and work folders – the bot may do anything there')}">${tr('Reich · Arbeitsordner · privat …', 'Realm · work folders · private …')}</span></div>` : '') + mailSeg : '';
   // Order: 1. settings (pace, access, email – short, always visible), 2. models
   return `<div class="menu dd">
+    ${!adding ? `<div class="opt ${ms.length === 1 && ms[0].model === 'auto' ? 'cur' : ''}" data-mopt="0">${tr('Auto · Mind wählt je Aufgabe', 'Auto · Mind chooses per task')}</div>` + botSourceMenu(id) : ''}
     ${seg}
     ${!adding && ms.length > 1 ? `<div class="grp">${tr('Abstimmung · ★ = Vorsitz', 'Vote · ★ = chair')}</div>${ms.map((m, i) => `<div class="opt" data-chair="${i}">${i === 0 ? '★' : '☆'} ${esc(mlabel(m))}<b data-mdel="${i}">×</b></div>`).join('')}` : ''}
     ${adding ? `<div class="grp">${tr('Weiteres Modell – Frage geht an alle, dann Abstimmung', 'Another model – the question goes to all, then a vote')}</div>` : ''}
-    ${groups.map((g) => `<div class="grp">${esc(g)}</div>${OPTIONS().map((o, i) => (o.group === g ? `<div class="opt ${!adding && ms.length === 1 && optOf(ms[0]) === o ? 'cur' : ''}" ${adding ? `data-madd="${i}"` : `data-mopt="${i}"`}>${!adding && ms.length === 1 && optOf(ms[0]) === o ? '● ' : ''}${esc(o.label)}</div>` : '')).join('')}`).join('')}
+    ${groups.map((g) => `<div class="grp">${esc(g)}</div>${OPTIONS().map((o, i) => (o.group === g && (adding || o.model !== 'auto') ? `<div class="opt ${!adding && ms.length === 1 && optOf(ms[0]) === o ? 'cur' : ''}" ${adding ? `data-madd="${i}"` : `data-mopt="${i}"`}>${!adding && ms.length === 1 && optOf(ms[0]) === o ? '● ' : ''}${esc(o.label)}</div>` : '')).join('')}`).join('')}
   </div>`;
 }
 
@@ -1734,6 +1933,51 @@ function ownerRouteHtml(n:GraphNode){
  return '<section class="person-section person-owner-route"><h4>'+tr('Weg zu dir','Path to you')+'</h4>'+
  (active?'<div class="owner-route-steps">'+active.map((id,i)=>i===0?'<b>'+esc(nodeById(s,id)?.title??id)+'</b>':(i===active.length-1?'<b>'+esc(n.title)+'</b>':'<button data-a="person-neighbour" data-person="'+esc(id)+'">'+esc(nodeById(s,id)?.title??id)+'</button>')).join('<span aria-hidden="true">→</span>')+'</div><small>'+ (active.length-1)+' '+tr('Verbindungen','connections')+'</small>':'<div class="hint">'+tr('Kein dokumentierter Verbindungspfad.','No documented connection path.')+'</div>')+'</section>';
 }
+type NoteReview={status:'working'|'ready'|'error'|'done';result?:NoteExtraction;error?:string;choices?:Record<string,string>;applied?:number[];topicsApplied?:boolean};
+const noteReviews=new Map<string,NoteReview>();
+const noteKey=(id:string,at:string)=>id+'|'+at;
+function reviewFor(key:string):NoteReview|undefined{
+ if(noteReviews.has(key))return noteReviews.get(key);
+ try{const raw=localStorage.getItem('mind-note-review:'+key);if(raw){const v=JSON.parse(raw) as NoteReview;if(v.status==='working')v.status='error';if(v.result)v.result=validateNoteExtraction(v.result);noteReviews.set(key,v);return v;}}catch{}
+ return undefined;
+}
+function setReview(key:string,r:NoteReview){
+ noteReviews.set(key,r);
+ try{localStorage.setItem('mind-note-review:'+key,JSON.stringify(r));}catch{}
+}
+function repaintNoteReview(id:string){if(sel?.kind==='node'&&sel.id===id)renderPop();}
+async function analyzeContactNote(id:string,at:string){
+ const n=nodeById(S(),id),o=n?.connectionObservations?.find(x=>x.at===at);if(!n||n.remote||!o)return;
+ const key=noteKey(id,at);if(reviewFor(key)?.status==='working')return;
+ setReview(key,{status:'working'});repaintNoteReview(id);
+ try{
+  const r=await fetch('/api/contact-note/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({subject:n.title,note:o.text}),signal:AbortSignal.timeout(125000)});
+  const j=await r.json();if(!r.ok)throw Error(j.error??'Local AI unavailable');
+  setReview(key,{status:'ready',result:validateNoteExtraction(j),choices:{},applied:[]});
+ }catch(e){setReview(key,{status:'error',error:String(e)});}
+ repaintNoteReview(id);
+}
+const foldContact=(x:string)=>x.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().trim();
+function reviewHtml(n:GraphNode,o:{at:string;text:string}){
+ const key=noteKey(n.id,o.at),r=reviewFor(key),attr=' data-note-at="'+esc(o.at)+'"';
+ if(r?.status==='working')return '<small class="note-review-status">'+tr('Lokale KI analysiert …','Local AI analyzing …')+'</small>';
+ const retry='<button data-a="note-analyze"'+attr+'>'+tr(r?.status==='error'?'Erneut auswerten':'Mit KI auswerten',r?.status==='error'?'Retry analysis':'Analyze with AI')+'</button>';
+ if(!r||r.status==='error')return (r?.status==='error'?'<small class="note-review-status">'+tr('KI nicht verfügbar. Original gespeichert.','AI unavailable. Original saved.')+'</small>':'')+retry;
+ if(!r.result)return retry;
+ const contacts=localPeople(S()).filter(p=>p.id!==n.id).sort((a,b)=>a.title.localeCompare(b.title));
+ const topics=r.result.topics;
+ const rows=r.result.relations.map((rel,i)=>{
+  if(r.applied?.includes(i))return '<small>'+esc(rel.name)+' · '+tr('Übernommen','Applied')+'</small>';
+  const exact=contacts.filter(p=>foldContact(p.title)===foldContact(rel.name));
+  const candidate=exact.length===1?exact[0].id:'';
+  const chosen=r.choices?.[String(i)]??candidate;
+  return '<div class="note-relation"><b>'+esc(rel.name)+' · '+esc(rel.relation==='KENNT'?tr('kennt','knows'):tr('Vater von','father of'))+'</b><small>„'+esc(rel.evidence)+'“</small><select data-note-choice="'+i+'"'+attr+'><option value="">'+tr('Kontakt eindeutig zuordnen','Identify contact')+'</option>'+contacts.map(p=>'<option value="'+esc(p.id)+'"'+(p.id===chosen?' selected':'')+'>'+esc(p.title)+'</option>').join('')+'</select><button data-a="note-approve-relation" data-note-index="'+i+'"'+attr+'>'+tr('Verbindung bestätigen','Confirm connection')+'</button></div>';
+ }).join('');
+ return '<div class="note-review"><strong>'+tr('KI-Vorschläge – bitte prüfen','AI suggestions – review')+'</strong>'+
+ (topics.length?'<p>'+esc(topics.join(' · '))+'</p>'+(r.topicsApplied?'<small>'+tr('Themen übernommen','Topics applied')+'</small>':'<button data-a="note-approve-topics"'+attr+'>'+tr('Themen bestätigen','Confirm topics')+'</button>'):'')+
+ (rows||'<small>'+tr('Keine eindeutigen Beziehungen erkannt.','No explicit relationships found.')+'</small>')+
+ '</div>';
+}
 function personProfileHtml(n:GraphNode){
  if(n.remote?.network)return '<div class="mhead"><span class="ttl">'+esc(n.title)+'</span><span class="sp"></span><span class="ic path-icon" data-a="focus-path">⇥</span><span class="ic" data-a="close">×</span></div><div class="body person-body"><p>'+esc(n.connectionSkills?.[0]?.label??'')+'</p><p class="hint">'+esc('Shared by '+n.remote.origin+' · read only')+'</p>'+ownerRouteHtml(n)+'</div>';
  const s=S(),requests=n.connectionRequests??[],skills=[...new Set((n.connectionSkills??[]).map(k=>k.label))];
@@ -1750,21 +1994,46 @@ function personProfileHtml(n:GraphNode){
  const result=requestResults?.personId===n.id?requestResults:null;
  const resultHtml=result?'<div class="person-matches">'+(result.matches.length?result.matches.map(m=>'<button class="person-match" data-a="request-route" data-target="'+esc(m.id)+'"><b>'+esc(m.title)+'</b><small>'+(m.paths.length?m.paths[0].length-1+' Verbindungen':'Kein bestätigter Weg')+'</small></button>').join(''):'Keine passenden Personen gefunden.')+'</div>':'';
  const focus='<span class="ic path-icon" data-a="focus-path" role="button" title="Pfad fokussieren" aria-label="Pfad fokussieren">⇥</span>';
- return '<div class="mhead"><span class="ttl" data-rename="'+esc(n.id)+'">'+esc(n.title)+'</span><span class="sp"></span>'+focus+'<span class="ic" data-a="big" title="Vergrößern">⤢</span><span class="ic" data-a="close" title="Schließen">×</span></div>'+
- '<div class="person-meta person-headline">'+esc(headline)+'</div>'+
- '<div class="body person-body">'+(profile?.bio?'<div class="person-bio">'+esc(profile.bio)+'</div>':'')+
+ const day=(at?:string)=>at?new Date(at).toLocaleDateString(LOC(),{day:'numeric',month:'short',year:'numeric'}):'';
+ const now=n.connectionNow,need=n.connectionNeed,past=n.connectionNowHistory??[],contact=n.connectionContact??{};
+ const know=(r:typeof related[number])=>'<button class="person-know" data-a="person-neighbour" data-person="'+esc(r.id)+'" title="'+esc(r.edge.connectionContext?.at(-1)?.text||(r.id===n.connectionVia?tr('Über diesen Kontakt','Via this contact'):''))+'">'+esc(nodeById(s,r.id)?.title??r.id)+'</button>';
+ const reach=([kind,label,icon,value]:string[])=>'<button class="person-reach-btn'+(value?'':' empty')+'" data-a="reach" data-kind="'+kind+'" title="'+esc(value?label+' · '+value:label+' – '+tr('noch nichts hinterlegt, Klick zum Eintragen','nothing stored yet, click to enter'))+'"><i>'+icon+'</i>'+esc(label)+'</button>';
+ return '<div class="mhead"><span class="ttl" data-rename="'+esc(n.id)+'">'+esc(n.title)+'</span><span class="sp"></span>'+focus+(n.isBot?'<span class="ic act" data-a="update" title="'+tr('Neues suchen und Stand erneuern','Look for news and renew the status')+'">↻</span><span class="ic act" data-a="personbot" title="'+tr('Zum Bot dieses Kontakts','To this contact\'s bot')+'">🤖</span>':'<span class="ic act" data-a="mkbot" title="'+tr('Kontakt zum Bot aufwerten – er hält dich über diese Person auf dem Laufenden','Promote this contact to a bot – it keeps you up to date about this person')+'">+</span>')+'<span class="ic" data-a="big" title="Vergrößern">⤢</span><span class="ic" data-a="close" title="Schließen">×</span></div>'+
+ '<div class="person-now" data-a="now-edit" title="'+tr('Klick: Stand ändern','Click: change the status')+'">'+(now?esc(now.text)+'<small>'+esc(day(now.at))+'</small>':'<span class="open">'+esc(headline)+'</span><small>'+tr('Stand von heute noch offen','today\'s status still open')+'</small>')+'</div>'+
+ '<div class="person-need'+(need?' has':'')+'" data-a="need-edit" title="'+tr('Klick: Bedarf ändern','Click: change the need')+'"><b>'+tr('Braucht','Needs')+'</b> '+(need?esc(need.text)+'<small>'+esc(day(need.at))+'</small>':requests.length?esc(requests.at(-1)!.text):'<span class="open">'+tr('nichts bekannt','nothing known')+'</span>')+'</div>'+
+ '<div class="person-knows"><b>'+tr('Kennt','Knows')+'</b> '+(related.length?related.slice(0,8).map(know).join('')+(related.length>8?'<details><summary>+'+(related.length-8)+'</summary>'+related.slice(8).map(know).join('')+'</details>':''):'<span class="open">'+tr('noch keine bestätigte Verbindung','no confirmed connection yet')+'</span>')+'</div>'+
+ '<div class="person-reach">'+[['mail','E-Mail','✉',contact.email??''],['whatsapp','WhatsApp','◔',contact.phone??''],['sms','SMS','▭',contact.phone??''],['call',tr('Anrufen','Call'),'✆',contact.phone??'']].map(reach).join('')+'<span class="ic" data-a="reach-edit" title="'+tr('E-Mail und Nummer ändern','Change email and number')+'">✎</span></div>'+
+ '<div class="body person-body">'+
+ '<details class="person-section person-story"><summary>'+tr('Geschichte & Profil','History & profile')+'</summary>'+
+ (past.length?'<section class="person-section"><h4>'+tr('Frühere Stände','Earlier statuses')+'</h4>'+past.slice().reverse().map(h=>'<p class="person-past"><small>'+esc(day(h.at))+'</small> '+esc(h.text)+'</p>').join('')+'</section>':'')+
+ (profile?.bio?'<div class="person-bio">'+esc(profile.bio)+'</div>':'')+
  ownerRouteHtml(n)+
- '<section class="person-section"><h4>Wer kennt diese Person?</h4>'+(related.length?'<div class="person-neighbours">'+related.slice(0,4).map(personLink).join('')+'</div>'+(related.length>4?'<details><summary>Weitere '+(related.length-4)+' Verbindungen</summary>'+related.slice(4).map(personLink).join('')+'</details>':''):'<div class="hint">Noch keine bestätigte Verbindung</div>')+'</section>'+
  (skills.length?'<section class="person-section person-plus"><h4><i>+</i> Kompetenzen</h4><div class="person-skill-tags">'+skills.slice(0,12).map(x=>'<span>'+esc(x)+'</span>').join('')+'</div></section>':'')+
- (requests.length?'<section class="person-section person-minus"><h4><i>−</i> Gesuche</h4>'+requests.map(q=>'<div class="person-request"><div>'+esc(q.text)+'</div>'+(q.simulation?'<small>Simulation – keine echte Anfrage</small>':'')+'<button data-a="request-activate" data-request="'+esc(q.id)+'">Weg finden</button></div>').join('')+resultHtml+'</section>':'')+
- '<details class="person-section person-settings"><summary>Gesuch hinzufügen</summary><div class="row"><input id="person-request-input" placeholder="Neue Anfrage …"><button data-a="request-add">Speichern</button></div></details>'+
- '<details class="person-section person-settings"><summary>Profil & Quellen</summary>'+
+ ((n.connectionObservations??[]).length?'<section class="person-section person-notes"><h4>'+tr('Notizen','Notes')+'</h4>'+n.connectionObservations!.slice(-3).reverse().map(o=>'<div class="note-entry"><p><small>'+esc(o.at.slice(0,10))+'</small> '+esc(o.text)+'</p>'+reviewHtml(n,o)+'</div>').join('')+'</section>':'')+
  '<div class="person-history">'+esc(n.summary||'Noch keine Angaben')+'</div>'+
  (profile?.source?'<p class="person-history">'+esc(profile.source)+'</p>':'')+
  '<div class="hint">Kontaktursprung: '+esc(n.connectionOrigin?.text??'Nicht dokumentiert')+'</div>'+
  ((n.connectionObservations??[]).length?'<details><summary>Beobachtungen & Quellen</summary>'+n.connectionObservations!.map(o=>'<p><small>'+esc(o.at.slice(0,10))+'</small> '+esc(o.text)+'</p>').join('')+'</details>':'')+'</details>'+
+ (requests.length?'<section class="person-section person-minus"><h4><i>−</i> Gesuche</h4>'+requests.map(q=>'<div class="person-request"><div>'+esc(q.text)+'</div>'+(q.simulation?'<small>Simulation – keine echte Anfrage</small>':'')+'<button data-a="request-activate" data-request="'+esc(q.id)+'">Weg finden</button></div>').join('')+resultHtml+'</section>':'')+
+ '<details class="person-section person-settings"><summary>Gesuch hinzufügen</summary><div class="row"><input id="person-request-input" placeholder="Neue Anfrage …"><button data-a="request-add">Speichern</button></div></details>'+
  '<details class="person-section person-settings"><summary>Skill-Farbe & Aktivität bearbeiten</summary><div class="row"><span class="skill-swatch" style="background:'+skillColor(primarySkill(n).sector,primarySkill(n).position)+'"></span><select id="person-sector">'+skillSectors.map(x=>'<option'+(x===primarySkill(n).sector?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select></div><div class="row"><input id="person-primary-skill" value="'+esc(n.connectionPrimarySkill??primarySkill(n).label)+'" placeholder="Hauptskill"><button data-a="skill-save">Speichern</button></div><div class="row"><select id="person-activity-kind"><option value="email">E-Mail</option><option value="call">Telefonat</option><option value="meeting">Treffen</option><option value="message">Nachricht</option><option value="reported">Kürzlicher Kontakt</option><option value="mention">Erwähnung</option><option value="research">Recherche</option></select><button data-a="activity-add">Heute erfassen</button></div></details>'+
  '</div><div class="foot person-note-foot"><div class="livebar" id="livebar" hidden></div><div class="row ask"><textarea id="prompt" rows="2" placeholder="Notiz zu '+esc(n.title)+' …" aria-label="Notiz zum Kontakt"></textarea><button type="button" id="mic" data-a="mic" title="Spracheingabe" aria-label="Spracheingabe">🎤</button><button type="button" data-a="send" title="Notiz speichern" aria-label="Notiz speichern">↑</button></div></div>';
+}
+/** One click to the person: opens the owner's own mail, WhatsApp, messages or phone app. Missing details are asked for once and stored on the contact. */
+async function reachPerson(id:string,kind:string,edit=false){
+  const n=nodeById(S(),id);if(!n)return;
+  const c=n.connectionContact??{},mail=kind==='mail';
+  let value=mail?c.email:c.phone;
+  if(edit||!value){
+    const v=prompt(mail?tr(`E-Mail-Adresse von ${n.title}:`,`Email address of ${n.title}:`):tr(`Mobilnummer von ${n.title} (mit Ländervorwahl, z. B. +49 …):`,`Mobile number of ${n.title} (with country code, e.g. +49 …):`),value??'')?.trim();
+    if(v===undefined)return;
+    if(v&&(mail?!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v):v.replace(/\D/g,'').length<6)){note(mail?tr('Das ist keine E-Mail-Adresse.','That is not an email address.'):tr('Das ist keine Telefonnummer.','That is not a phone number.'));return;}
+    n.connectionContact={...c,[mail?'email':'phone']:v||undefined};await store.saveNow();renderPop();draw();
+    value=v;if(edit||!v)return;
+  }
+  const digits=value.replace(/[^\d+]/g,'');
+  const url=mail?'mailto:'+value:kind==='whatsapp'?'https://wa.me/'+digits.replace(/^\+/,'').replace(/^00/,''):kind==='sms'?'sms:'+digits:'tel:'+digits;
+  if(kind==='whatsapp')window.open(url,'_blank','noopener');else location.href=url;
 }
 function renderPop() {
   if ((document.activeElement as HTMLElement | null)?.classList.contains('rename')) return; // renaming in progress
@@ -1783,7 +2052,7 @@ function renderPop() {
   if (sel.kind === 'node') {
     const n = nodeById(s, sel.id);
     if (!n) { sel = null; pop.hidden = true; return; }
-    if(plane===2&&n.id!==root(s)&&contactIds.has(n.id))html=personProfileHtml(n);else html = `${n.isBot ? modelHead(n.id) : `<div class="mhead"><span class="ttl" data-rename="${esc(n.id)}" title="${tr('Doppelklick: umbenennen', 'Double-click: rename')}">${esc(n.title)}</span>${chefOf(n.id) && !n.remote ? `<i class="eff">· ${tr('Chef', 'Boss')}: ${esc(nodeById(s, chefOf(n.id)!)?.title)}</i>` : ''}<span class="sp"></span><span class="ic act" data-a="mkbot" title="${tr('Agent für diesen Knoten anlegen', 'Create an agent for this node')}">+</span><span class="ic" data-a="big" title="${big ? tr('Verkleinern', 'Make smaller') : tr('Groß ansehen', 'View large')}">${big ? '⤡' : '⤢'}</span><span class="ic" data-a="nmenu" title="${tr('Mehr', 'More')}">⋯</span><span class="ic" data-a="min" title="${minimized ? tr('Wieder öffnen', 'Reopen') : tr('Minimieren', 'Minimize')}">${minimized ? '▢' : '–'}</span><span class="ic" data-a="close" title="${tr('Schließen (Esc)', 'Close (Esc)')}">×</span></div>`}
+    if(showsProfile(n.id))html=personProfileHtml(n);else html = `${n.isBot ? modelHead(n.id) : `<div class="mhead"><span class="ttl" data-rename="${esc(n.id)}" title="${tr('Doppelklick: umbenennen', 'Double-click: rename')}">${esc(n.title)}</span>${chefOf(n.id) && !n.remote ? `<i class="eff">· ${tr('Chef', 'Boss')}: ${esc(nodeById(s, chefOf(n.id)!)?.title)}</i>` : ''}<span class="sp"></span><span class="ic act" data-a="mkbot" title="${tr('Agent für diesen Knoten anlegen', 'Create an agent for this node')}">+</span><span class="ic" data-a="big" title="${big ? tr('Verkleinern', 'Make smaller') : tr('Groß ansehen', 'View large')}">${big ? '⤡' : '⤢'}</span><span class="ic" data-a="nmenu" title="${tr('Mehr', 'More')}">⋯</span><span class="ic" data-a="min" title="${minimized ? tr('Wieder öffnen', 'Reopen') : tr('Minimieren', 'Minimize')}">${minimized ? '▢' : '–'}</span><span class="ic" data-a="close" title="${tr('Schließen (Esc)', 'Close (Esc)')}">×</span></div>`}
       <button class="focus-action" data-a="focus-path">${tr(focusId===n.id?'Fokus aufheben':'Pfad fokussieren',focusId===n.id?'Exit focus':'Focus path')}</button>
       ${bestHtml(n.id)}
       ${n.isBot ? okLineHtml(n.id) : ''}
@@ -1819,13 +2088,14 @@ function renderPop() {
   if(html.includes('class="focus-action"')&&html.includes('data-a="close"')){
     html=html.replace(/<button class="focus-action"[^>]*>[^<]*<\/button>/,'').replace(/<span class="ic" data-a="close"/,'<span class="ic path-icon" data-a="focus-path" role="button" title="Pfad fokussieren" aria-label="Pfad fokussieren">⇥</span><span class="ic" data-a="close"');
   }
-  pop.classList.toggle('person-popup',sel.kind==='node'&&plane===2&&contactIds.has(sel.id)&&sel.id!==root(s));
+  pop.classList.toggle('person-popup',sel.kind==='node'&&showsProfile(sel.id));
+  if(sel.kind==='node'){const n=nodeById(s,sel.id);if(n?.isBot&&netPlane()&&n.id!==root(s)&&contactIds.has(n.id)&&!showsProfile(n.id))html+=`<div class="mut person-switch"><b class="lnk" data-a="personview">👤 ${tr('Kontaktprofil ansehen','View contact profile')}</b></div>`;}
   setPop(pop, html, same);
   if (sel.kind !== 'node') pop.classList.remove('min', 'big');
   pop.hidden = false;
   placePop();
   for (const [id, v] of vals) { const el = document.getElementById(id) as HTMLInputElement | null; if (el && !el.value) el.value = v; }
-  const inp = (document.getElementById(inputFocusId ?? '') ?? (same ? null : document.getElementById('prompt') ?? document.getElementById('child-title'))) as HTMLInputElement | null;
+  const inp = (document.getElementById(inputFocusId ?? '') ?? (same || pop.classList.contains('person-popup') ? null : document.getElementById('prompt') ?? document.getElementById('child-title'))) as HTMLInputElement | null;
   inp?.focus();
   // Chat behaviour: scroll down on new messages or running work, at the top when opening (short status first)
   const body = pop.querySelector('.body') as HTMLElement | null;
@@ -2011,7 +2281,7 @@ $('cockpit').addEventListener('click', async (ev) => {
     case 'mchat': $('cockpit').hidden = true; ownerChat = true; sel = { kind: 'node', id: root(S()) }; draw(); break;
     case 'big': { const b = !t.closest('.cwrap')!.classList.contains('big'); try { localStorage.setItem('mind-ck-big', b ? '1' : '0'); } catch { /* */ } cockpitSig = ''; renderCockpit(); break; }
     case 'resetsize': try { localStorage.removeItem('mind-ck-size'); } catch { /* */ } cockpitSig = ''; renderCockpit(); break;
-    case 'go': $('cockpit').hidden = true; sel = { kind: 'node', id }; if (mode !== 'ltr' && planeOf(S(), id) !== plane && id !== root(S()) && !sharedOnPlane(S(), id)) { plane = Math.max(0, planeOf(S(), id)); } draw(); break;
+    case 'go': $('cockpit').hidden = true; sel = { kind: 'node', id }; if (mode !== 'ltr' && planeOf(S(), id) !== plane && id !== root(S()) && !sharedOnPlane(S(), id) && !(overview() && pos.has(id))) { plane = Math.max(0, planeOf(S(), id)); } draw(); break;
     case 'ok': if (!t.classList.contains('off')) { const r = await postJ('/api/ok', { nodeId: id, scope: 'self' }); note(r.started.length ? tr(`${nodeById(S(), id)?.title}: OK gegeben – arbeitet.`, `${nodeById(S(), id)?.title}: OK given – working.`) : tr(`${nodeById(S(), id)?.title} arbeitet schon oder wartet.`, `${nodeById(S(), id)?.title} is already working or waiting.`)); await refresh(true); cockpitSig = ''; renderCockpit(); } break;
     case 'ask': if (askOpen.has(id)) askOpen.delete(id); else askOpen.add(id); cockpitSig = ''; renderCockpit(); (document.getElementById(`ck-${id}`) as HTMLInputElement | null)?.focus(); break;
     case 'ans': if (ansOpen.has(id)) ansOpen.delete(id); else ansOpen.add(id); cockpitSig = ''; renderCockpit(); break;
@@ -2031,7 +2301,7 @@ $('cockpit').addEventListener('click', async (ev) => {
     case 'fold': askOpen.delete(id); ansOpen.delete(id); cockpitSig = ''; renderCockpit(); break;
     case 'foldall': askOpen.clear(); ansOpen.clear(); cockpitSig = ''; renderCockpit(); break;
     case 'sweep': doAct('sweep', root(S())); break;
-    case 'addtop': { const tl = prompt(tr('Name des neuen Hauptasts (direkt unter dir):', 'Name of the new main branch (directly under you):'))?.trim(); if (!tl) break; const n = addChild(S(), root(S()), tl); if (plane) n.plane = plane; await store.saveNow(); draw(); cockpitSig = ''; renderCockpit(); note(tr(`„${tl}“ angelegt.`, `"${tl}" created.`)); break; }
+    case 'addtop': { const tl = prompt(tr('Name des neuen Hauptasts (direkt unter dir):', 'Name of the new main branch (directly under you):'))?.trim(); if (!tl) break; const n = addChild(S(), root(S()), tl); if (plane && plane < 3) n.plane = plane; await store.saveNow(); draw(); cockpitSig = ''; renderCockpit(); note(tr(`„${tl}“ angelegt.`, `"${tl}" created.`)); break; }
     case 'mkbot': { const n = nodeById(S(), id); if (!n || n.isBot) break; n.isBot = true; touch(S(), id, 'bot', tr('Agent angelegt (Cockpit).', 'Agent created (cockpit).')); await store.saveNow(); note(tr(`${n.title} ist jetzt ein Bot – „Auffüllen“ lässt ihn sein „Bei OK“ festlegen.`, `${n.title} is now a bot – "Fill up" lets it set its "On OK".`)); draw(); cockpitSig = ''; renderCockpit(); break; }
     case 'toggle-rest': if ((ev.target as HTMLElement).closest('[data-c=okgroup]')) break; try { localStorage.setItem('mind-ck-rest', localStorage.getItem('mind-ck-rest') === '1' ? '0' : '1'); } catch { /* */ } cockpitSig = ''; renderCockpit(); break;
     case 'okgroup': {
@@ -2110,7 +2380,7 @@ async function refresh(force = false) {
     if (!$('conn').hidden) { setOffline(false); if (store.dirty) await store.saveNow(); force = true; note(tr('Wieder verbunden.', 'Reconnected.')); }
     const prevBusy = liveRuns.filter((x) => x.status === 'läuft').map((x) => x.nodeId).sort().join();
     liveRuns = await (await fetch('/api/bot/runs')).json();
-    if (liveRuns.filter((x) => x.status === 'läuft').map((x) => x.nodeId).sort().join() !== prevBusy) {if(connectionsView())renderPop();else render();}
+    if (liveRuns.filter((x) => x.status === 'läuft').map((x) => x.nodeId).sort().join() !== prevBusy) {if(connectionsView()&&!overview())renderPop();else render();}
     chatPend = await (await fetch('/api/chat/pending')).json();
     const prevAuto = JSON.stringify(autoSt);
     autoSt = await (await fetch('/api/auto')).json().catch(() => null);
@@ -2126,7 +2396,7 @@ async function refresh(force = false) {
       for (const m of S().botMessages) {
         if (m.kind !== 'frage' && m.to === OWNER_ID && !spokenMsgs.has(m.id) && (tts?.readAloud === 'immer' || (tts?.readAloud === 'stimme' && voiceThreads.has(m.threadId)))) {
           spokenMsgs.add(m.id);
-          speak(m.text);
+          speak(m.text, m.from);
         }
       }
     } else if (!$('pop').hidden && runSig() !== lastSig) renderPop();
@@ -2164,9 +2434,10 @@ function speakSystem(text: string) {
 }
 
 /** Read aloud: AI voice via the local server (OpenAI/ElevenLabs), else system voice. */
-async function speak(text: string) {
+/** nodeId: the bot that speaks (its own voice, if set); voice: preview of a voice that is not saved yet. */
+async function speak(text: string, nodeId?: string, voice?: string) {
   try {
-    const r = await fetch('/api/tts', { method: 'POST', body: JSON.stringify({ text }) });
+    const r = await fetch('/api/tts', { method: 'POST', body: JSON.stringify({ text, nodeId, voice }) });
     if (r.status === 200) {
       ttsAudio?.pause();
       ttsAudio = new Audio(URL.createObjectURL(await r.blob()));
@@ -2216,7 +2487,7 @@ function connHtml() {
 // ───────── Aufräumen (cleanup with preview) ─────────
 type CleanFields = { summary: string; openPoints: string[]; todos: { pos: string[]; neg: string[] } | null };
 type CleanPreview = { at: string; status: string; done: number; total: number; items: { id: string; title: string; old: CleanFields; new: CleanFields; why: string }[]; errors: string[]; applied?: string; appliedIds?: string[] };
-let clean: { preview: CleanPreview | null; running: boolean; nightly: boolean } | null = null;
+let clean: { preview: CleanPreview | null; running: boolean; nightly: boolean; undo?: { available: boolean; checkpointId?: string; reason?: string } } | null = null;
 const cleanOff = new Set<string>();
 let cleanTimer: ReturnType<typeof setTimeout> | null = null;
 function archiveHtml(n: GraphNode) {
@@ -2235,7 +2506,8 @@ function cleanItemHtml(it: CleanPreview['items'][number]) {
 }
 function cleanupHtml() {
   const c = clean; const p = c?.preview;
-  const head = `<div class="rtop"><h2>${tr('Aufräumen', 'Tidy up')}</h2><span class="sp"></span><span class="ic" data-r="close" title="${tr('Schließen (Esc)', 'Close (Esc)')}">×</span></div>
+  const undoButton = c?.undo?.available && c.undo.checkpointId && !c.running ? `<button data-r="cu-undo">${tr('Aufräumen rückgängig', 'Undo tidy up')}</button>` : '';
+  const head = `<div class="rtop"><h2>${tr('Aufräumen', 'Tidy up')}</h2><span class="sp"></span>${undoButton}<span class="ic" data-r="close" title="${tr('Schließen (Esc)', 'Close (Esc)')}">×</span></div>
     <div class="mut">${tr('Verdichtet Zusammenfassungen und Kurzlagen zu Stichpunkten, schließt Erledigtes und führt Doppeltes zusammen. Nichts wird gelöscht: Altes kommt ins Archiv des Knotens. Geändert wird erst, wenn du bestätigst.', 'Condenses summaries and short status into bullet points, closes finished items and merges duplicates. Nothing is deleted: old content goes into the node archive. Nothing changes until you confirm.')}</div>
     <label class="row" style="gap:6px;cursor:pointer;margin:8px 0"><input type="checkbox" data-r="cu-nightly" ${c?.nightly ? 'checked' : ''}> ${tr('Jede Nacht (3 Uhr) eine neue Vorschau vorbereiten – übernommen wird weiterhin nur nach deiner Bestätigung', 'Prepare a new preview every night (3 am) – still applied only after your confirmation')}</label>`;
   if (!c) return `${head}<div class="mut">${tr('Lädt …', 'Loading …')}</div>`;
@@ -2266,7 +2538,7 @@ function openCleanup() {
 let shareInfo: { contacts: { id: string; name: string; online: boolean }[]; shares: { id: string; rootId: string; own: boolean; memberIds?: string[]; writers?: string[] }[] } | null = null;
 let shareErr = '';
 let linkOut = '';
-let hub: { configured: boolean; enabled: boolean; url: string; connected: boolean; error: string; mcpUrl: string; shares: { id: string; title: string; own: boolean; owner: string; members: string[]; ownerOnline: boolean }[] } | null = null;
+let hub: { privateSync?: string; configured: boolean; enabled: boolean; url: string; connected: boolean; error: string; mcpUrl: string; shares: { id: string; title: string; own: boolean; owner: string; members: string[]; ownerOnline: boolean }[] } | null = null;
 function hubHtml() {
   const h = hub;
   const head = `<div class="rlabel">${tr('Hub', 'Hub')} <span>${tr('– verbindet Mind mit dem Internet (Connector ohne Tunnel) und mit anderen Minds (geteilte Äste)', '– connects Mind to the internet (connector without tunnel) and to other Minds (shared branches)')}</span></div>`;
@@ -2276,6 +2548,7 @@ function hubHtml() {
     <div class="mut">${tr('Oder mit einer Einladung beitreten – dann braucht es keinen Hub-Schlüssel:', 'Or join with an invitation – then no hub key is needed:')}</div>${join}`;
   const shares = h.shares.length ? h.shares.map((x) => `<div class="rrow"><b>${esc(x.title)}</b><span class="mut">${x.own ? tr(`geteilt mit ${esc(x.members.join(', ') || 'noch niemandem')}`, `shared with ${esc(x.members.join(', ') || 'nobody yet')}`) : tr(`von ${esc(x.owner)}${x.ownerOnline ? '' : ' · offline'}`, `from ${esc(x.owner)}${x.ownerOnline ? '' : ' · offline'}`)}</span></div>`).join('') : `<div class="mut">${tr('Noch keine geteilten Äste. Teilen: ⋯ im Knotenfenster → „Ast mit anderem Mind teilen“.', 'No shared branches yet. To share: ⋯ in the node window → "Share branch with another Mind".')}</div>`;
   return `${head}<div class="mut">${esc(h.url)} · ${h.connected ? tr('verbunden ✓', 'connected ✓') : tr('nicht verbunden', 'not connected')}${h.error ? ` · ${esc(h.error)}` : ''}</div>
+    ${h.privateSync && h.privateSync !== 'disabled' ? `<div class="rrow"><button data-r="owner-web">Odeon Cloud öffnen</button><span>State-Sync · ${esc(h.privateSync)}</span></div>` : ''}
     <div class="rrow"><input id="r-hub-mcp" readonly value="${esc(h.mcpUrl)}"><b class="lnk" data-r="hub-copy">${tr('Connector-Adresse kopieren', 'Copy connector address')}</b></div>
     <div class="mut">${tr('Diese Adresse in Claude bzw. ChatGPT als Connector eintragen (statt der Tunnel-Adresse). Sie bleibt gleich, solange der Hub läuft.', 'Enter this address as the connector in Claude or ChatGPT (instead of the tunnel address). It stays the same as long as the hub runs.')}</div>
     <div class="rlabel" style="margin-top:10px">${tr('Verbindungen', 'Connections')}</div>
@@ -2312,7 +2585,7 @@ async function loadConn() {
   if (conn?.enabled && !conn.mcpUrl && !conn.error && !$('rules').hidden) setTimeout(loadConn, 1500);
 }
 
-let tts: { readAloud: string; provider: string; voice: string; openaiKey: string; elevenKey: string; openaiVoices: string[]; elevenVoices: [string, string][] } | null = null;
+let tts: { readAloud: string; provider: string; voice: string; openaiKey: string; elevenKey: string; openaiVoices: string[]; elevenVoices: [string, string][]; botVoices?: Record<string, string> } | null = null;
 
 function ttsHtml() {
   if (!tts) return `<div class="mut">${tr('Stimmen werden geladen …', 'Loading voices …')}</div>`;
@@ -2330,7 +2603,7 @@ function ttsHtml() {
   } else {
     body = `<div class="rrow"><select id="r-tvoice">${tts.elevenVoices.map(([id, n]) => `<option ${tts!.voice === id ? 'selected' : ''} value="${id}">${n}</option>`).join('')}</select>
       <input id="r-tkey" type="password" autocomplete="off" placeholder="${tts.elevenKey ? `${tr('Schlüssel gespeichert', 'Key saved')} ${esc(tts.elevenKey)}` : tr('ElevenLabs-API-Schlüssel', 'ElevenLabs API key')}"></div>
-      <div class="mut">${tr('Sehr natürliche Stimmen (eleven_multilingual_v2, spricht Deutsch). Kostenloses Monatskontingent, danach ElevenLabs-Abo. Schlüssel unter elevenlabs.io → Profil → API Keys.', 'Very natural voices (eleven_multilingual_v2, multilingual). Free monthly quota, then an ElevenLabs subscription. Key under elevenlabs.io → Profile → API Keys.')}</div>`;
+      <div class="mut">${tr('Deine Stimmen aus ElevenLabs („My Voices“, deutsche zuerst), Modell Eleven v4 – das natürlichste. Neue Stimme: elevenlabs.io → Voices → Explore → Add to my voices, dann hier auswählen.', 'Very natural voices (eleven_multilingual_v2, multilingual). Free monthly quota, then an ElevenLabs subscription. Key under elevenlabs.io → Profile → API Keys.')}</div>`;
   }
   const ra = [['aus', tr('Aus', 'Off')], ['stimme', tr('Nur bei Spracheingabe', 'Only for voice input')], ['immer', tr('Immer', 'Always')]]
     .map(([k, l]) => `<span class="${tts!.readAloud === k ? 'on' : ''}" data-r="tts-read" data-id="${k}">${l}</span>`).join('');
@@ -2409,6 +2682,31 @@ $('rules').addEventListener('click', async (ev) => {
   switch (t.dataset.r) {
     case 'close': $('rules').hidden = true; delete $('rules').dataset.mode; break;
     case 'cu-start': { cleanOff.clear(); clean = { ...(clean ?? { nightly: false, preview: null }), running: true }; const w = $('rules').querySelector('.rwrap'); if (w) w.innerHTML = cleanupHtml(); await fetch('/api/cleanup/start', { method: 'POST' }); loadCleanup(); break; }
+    case 'owner-web': {
+      try {
+        await store.saveNow();
+        if(store.dirty || store.conflict) throw Error('Speicherkonflikt');
+        const res=await fetch('/api/hub/owner-web',{method:'POST'});
+        if(!res.ok) throw Error('Cloud-Anmeldung nicht verfügbar');
+        location.assign((await res.json()).url);
+      } catch(e) { note(String(e)); }
+      break;
+    }
+    case 'cu-undo': {
+      const checkpointId = clean?.undo?.checkpointId;
+      if (!checkpointId || !clean?.undo?.available) break;
+      if (!confirm(tr('Auf den Stand vor dem Aufräumen zurücksetzen?', 'Restore the state before tidying up?'))) break;
+      try {
+        await store.saveNow();
+        if (store.dirty || store.conflict) throw Error('Pending local edits');
+        const response = await fetch('/api/cleanup/undo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ checkpointId }) });
+        const result = await response.json();
+        if (!response.ok || !result.ok) { note(tr('Rücksprung nicht möglich. Änderungen bleiben erhalten.', 'Cannot undo. Existing changes are preserved.')); await loadCleanup(); break; }
+        await refresh(true); await loadCleanup();
+        note(tr('Stand vor dem Aufräumen wiederhergestellt.', 'State before tidying restored.'));
+      } catch { note(tr('Rücksprung konnte nicht bestätigt werden. Bitte Status prüfen.', 'Undo could not be confirmed. Check status.')); await loadCleanup(); }
+      break;
+    }
     case 'cu-tog': if ((t as HTMLInputElement).checked) cleanOff.delete(id); else cleanOff.add(id); { const w = $('rules').querySelector('.rwrap'); if (w) w.innerHTML = cleanupHtml(); } break;
     case 'cu-all': cleanOff.clear(); { const w = $('rules').querySelector('.rwrap'); if (w) w.innerHTML = cleanupHtml(); } break;
     case 'cu-none': clean?.preview?.items.forEach((x) => cleanOff.add(x.id)); { const w = $('rules').querySelector('.rwrap'); if (w) w.innerHTML = cleanupHtml(); } break;
@@ -2606,7 +2904,7 @@ async function submitGlobalQuery(input:HTMLInputElement){
   const preview=document.createElement('div');
   for(const m of matches.slice(0,4)){
     const btn=document.createElement('button');btn.className='global-route';btn.textContent=m.title+' · '+(m.paths[0]?m.paths[0].map(id=>nodeById(s,id)?.title??id).join(' → '):'Kein bestätigter Weg')+' · '+m.matchedLabels.join(', ');
-    btn.addEventListener('click',()=>{if(!m.paths.length){note('Kein bestätigter Weg');return;}if(plane!==2){plane=2;}setFocus(m.id,{from,to:m.id,text:query});});
+    btn.addEventListener('click',()=>{if(!m.paths.length){note('Kein bestätigter Weg');return;}if(!netPlane()){plane=2;}setFocus(m.id,{from,to:m.id,text:query});});
     preview.appendChild(btn);
   }
   globalPreview=matches.length?'Lokale Treffer (Schlüsselwörter, keine KI-Bewertung):':'Keine eindeutigen lokalen Treffer.';
@@ -2635,14 +2933,16 @@ async function sendInput() {
   if (!inp || !inp.value.trim()) return;
   const v = inp.value;
   if(rec){rec.onresult=()=>{};rec.stop();}
-  if(sel?.kind==='node'&&plane===2&&contactIds.has(sel.id)){
+  if(sel?.kind==='node'&&showsProfile(sel.id)){
     const id=sel.id;
     try{
       saveObservation(S(),id,'',v.trim(),[],'','');
-      await store.saveNow();
-      if(store.conflict){note('Speicherkonflikt – Notiz nicht bestätigt.');return;}
+      store.dirty=true;await store.saveNow();
+      if(store.conflict||store.offline||store.dirty){note('Notiz nicht bestätigt – Eingabe bleibt erhalten.');return;}
       if($('pop').dataset.key==='node:'+id){const field=getInp();if(field&&field.value===v)field.value='';renderPop();}
-      note('Notiz zum Kontakt gespeichert.');
+      note('Notiz gespeichert. Lokale KI wertet sie aus.');
+      const obs=nodeById(S(),id)?.connectionObservations?.find(o=>o.text===v.trim());
+      if(obs&&!reviewFor(noteKey(id,obs.at)))void analyzeContactNote(id,obs.at);
     }catch(e){note(String(e));}
     spoken=false;return;
   }
@@ -2791,10 +3091,53 @@ $('pop').addEventListener('dblclick', (ev) => {
   inp.addEventListener('blur', () => finish(true));
 });
 
+$('pop').addEventListener('change',async ev=>{
+ const t=ev.target as HTMLSelectElement;
+ if(t.matches('select[data-botvoice]')){
+   const id=t.dataset.botvoice!;
+   try{const r=await fetch('/api/tts/settings',{method:'PUT',body:JSON.stringify({botVoices:{[id]:t.value}})});if(!r.ok)throw Error();tts=await r.json();
+     if((tts?.botVoices?.[id]??'')!==t.value)throw Error();
+     note(t.value?tr(`Stimme für „${nodeById(S(),id)?.title}“ gespeichert.`,`Voice saved for "${nodeById(S(),id)?.title}".`):tr('Wieder Standardstimme.','Back to the default voice.'));
+   }catch{note(tr('Stimme konnte nicht gespeichert werden – Mind-Server neu starten?','Voice could not be saved – restart the Mind server?'));}
+   return;
+ }
+ if(!t.matches('select[data-note-choice]')||sel?.kind!=='node')return;
+ const key=noteKey(sel.id,t.dataset.noteAt??''),r=reviewFor(key);if(!r)return;
+ (r.choices??={})[t.dataset.noteChoice!]=t.value;setReview(key,r);
+});
 $('pop').addEventListener('click', async (ev) => {
   const t = ev.target as HTMLElement;
+  if (t.closest('.botvoice')) {
+    const vt = t.closest('[data-voicetest]');
+    if (vt) { const id = vt.getAttribute('data-voicetest')!; speak(tr(`Hallo ${OWNER()}, ich bin ${nodeById(S(), id)?.title}. So klinge ich.`, `Hello ${OWNER()}, I am ${nodeById(S(), id)?.title}. This is how I sound.`), id, (vt.parentElement!.querySelector('select') as HTMLSelectElement).value || undefined); }
+    return;
+  }
   const s = S();
   const a = t.closest('[data-a]')?.getAttribute('data-a');
+  if(['note-analyze','note-approve-topics','note-approve-relation'].includes(a??'')&&sel?.kind==='node'){
+    const id=sel.id,n=nodeById(s,id),button=t.closest<HTMLElement>('[data-note-at]'),at=button?.dataset.noteAt??'',obs=n?.connectionObservations?.find(o=>o.at===at);
+    if(!n||n.remote||!obs)return;
+    if(a==='note-analyze'){void analyzeContactNote(id,at);return;}
+    const key=noteKey(id,at),r=reviewFor(key);if(!r?.result||r.status!=='ready')return;
+    const i=Number(button?.dataset.noteIndex),rel=r.result.relations[i];
+    let other='',relation='',labels:string[]=[];
+    if(a==='note-approve-topics'){if(r.topicsApplied)return;labels=r.result.topics;}
+    else{
+      if(!rel||r.applied?.includes(i))return;
+      const select=button?.parentElement?.querySelector<HTMLSelectElement>('select');
+      other=select?.value??'';relation=rel.relation;
+      const target=localPeople(s).find(p=>p.id===other&&p.id!==id);
+      if(!target){note(tr('Bitte einen Kontakt auswählen.','Select a contact first.'));return;}
+      if(!confirm(tr('Verbindung bestätigen: ','Confirm connection: ')+n.title+' · '+relation+' · '+target.title))return;
+    }
+    try{
+      saveObservation(s,id,'',obs.text,labels,other,relation);store.dirty=true;await store.saveNow();
+      if(store.conflict||store.offline||store.dirty)throw Error('Save not confirmed');
+      if(a==='note-approve-topics')r.topicsApplied=true;else(r.applied??=[]).push(i);
+      setReview(key,r);draw();note(tr('Bestätigte Angaben gespeichert.','Confirmed details saved.'));
+    }catch(e){note(String(e));}
+    return;
+  }
   if(sel?.kind==='node'&&['skill-save','activity-add'].includes(a??'')){
     const n=nodeById(s,sel.id);if(!n||!contactIds.has(n.id))return;
     if(a==='skill-save'){
@@ -2843,6 +3186,24 @@ $('pop').addEventListener('click', async (ev) => {
     touch(s, n.id, 'bot', eff ? tr(`Denkstufe: ${eff}.`, `Reasoning level: ${eff}.`) : tr(`Zugriff: ${acc}.`, `Access: ${acc}.`));
     return commit(false);
   }
+  const sourceConnector = t.closest('[data-source-connector]')?.getAttribute('data-source-connector') as SourceConnector | null;
+  const sourceId = t.closest('[data-source-id]')?.getAttribute('data-source-id');
+  const sourceAll = t.closest('[data-source-all]')?.getAttribute('data-source-all');
+  if (sel?.kind === 'node' && (sourceConnector || sourceId || sourceAll != null)) {
+    const n = nodeById(s, sel.id)!;
+    const p = n.agentProfile ?? { name: `Bot ${n.title}`, provider: '', model: '', workdir: '', allowedSourceIds: [], instructions: '' };
+    if (sourceConnector && SOURCE_CONNECTORS.includes(sourceConnector)) {
+      const current = sourceConnectors(p);
+      n.agentProfile = { ...p, sourceConnectors: current.includes(sourceConnector) ? current.filter(k => k !== sourceConnector) : [...current, sourceConnector], session: null };
+    } else {
+      const all = p.sourceMode !== 'selected' && !p.allowedSourceIds.length;
+      const current = all ? [...n.sourceIds] : [...p.allowedSourceIds];
+      const selected = sourceId ? (current.includes(sourceId) ? current.filter(k => k !== sourceId) : [...current, sourceId]) : [];
+      n.agentProfile = { ...p, sourceMode: sourceAll === '1' ? 'all' : 'selected', allowedSourceIds: selected, session: null };
+    }
+    touch(s, n.id, 'bot', tr('Quellenauswahl geändert.', 'Source selection changed.'));
+    return commit(false);
+  }
   const mail = t.getAttribute('data-mail');
   if (mail && sel?.kind === 'node') {
     const n = nodeById(s, sel.id)!;
@@ -2877,7 +3238,7 @@ $('pop').addEventListener('click', async (ev) => {
     else if (madd != null) { ms.push(pick(madd)); modelMenu = false; }
     else if (mopt != null) { ms = [pick(mopt)]; modelMenu = false; }
     else if (chair != null && Number(chair) > 0) ms.unshift(...ms.splice(Number(chair), 1));
-    if (!ms.length) ms = [pick('0')];
+    if (!ms.length) ms = [pick('1')];
     setMembers(sel.id, ms);
     touch(s, sel.id, 'bot', tr(`Modelle: ${ms.map(mlabel).join(', ')}${ms.length > 1 ? ` (Vorsitz ${mlabel(ms[0])})` : ''}.`, `Models: ${ms.map(mlabel).join(', ')}${ms.length > 1 ? ` (chair ${mlabel(ms[0])})` : ''}.`));
     return commit(false);
@@ -2917,11 +3278,31 @@ $('pop').addEventListener('click', async (ev) => {
     if (!r?.ok) { note(tr('Aktualisieren konnte nicht gestartet werden.', 'Update could not be started.')); return; }
     note(tr(`${nodeById(s, id)?.title} aktualisiert sich – Lage, Daten, Arbeitsanweisung, Unter-Bots.`, `${nodeById(s, id)?.title} is updating itself – situation, data, work instruction, sub-bots.`));
     refresh(true);
+  } else if (a === 'reach' && sel.kind === 'node') {
+    await reachPerson(sel.id, t.closest('[data-kind]')!.getAttribute('data-kind')!);
+  } else if (a === 'reach-edit' && sel.kind === 'node') {
+    await reachPerson(sel.id, 'mail', true); await reachPerson(sel.id, 'call', true);
+  } else if ((a === 'now-edit' || a === 'need-edit') && sel.kind === 'node') {
+    const n = nodeById(s, sel.id)!; const isNow = a === 'now-edit';
+    const v = prompt(isNow ? tr(`Was macht ${n.title} gerade?`, `What is ${n.title} doing right now?`) : tr(`Was braucht ${n.title} gerade? (leer = nichts)`, `What does ${n.title} need right now? (empty = nothing)`), (isNow ? n.connectionNow?.text : n.connectionNeed?.text) ?? '')?.trim();
+    if (v === undefined || v === ((isNow ? n.connectionNow?.text : n.connectionNeed?.text) ?? '')) return;
+    const at = new Date().toISOString();
+    if (isNow) { if (!v) return; if (n.connectionNow) (n.connectionNowHistory ??= []).push(n.connectionNow); n.connectionNow = { text: v, at, by: OWNER_ID }; }
+    else if (v) n.connectionNeed = { text: v, at, by: OWNER_ID }; else delete n.connectionNeed;
+    touch(s, n.id, 'bot', isNow ? tr(`Stand erneuert – ${v}`, `Status renewed – ${v}`) : tr(`Bedarf – ${v || 'keiner'}`, `Need – ${v || 'none'}`));
+    commit();
+  } else if ((a === 'personbot' || a === 'personview') && sel.kind === 'node') {
+    if (a === 'personbot') contactBotView.add(sel.id); else contactBotView.delete(sel.id);
+    renderPop(); placePop(true);
   } else if (a === 'mkbot' && sel.kind === 'node') {
     const n = nodeById(s, sel.id)!;
+    const person = netPlane() && contactIds.has(n.id);
     n.isBot = true;
-    touch(s, n.id, 'bot', tr('Agent angelegt.', 'Agent created.'));
+    // A contact's bot starts with a standing brief the owner can rewrite at will (≡ work instruction).
+    if (person && !n.instruction) n.instruction = { text: tr(`Du bist der Bot für den Kontakt ${n.title}. Halte ${OWNER()} über diese Person auf dem Laufenden: neue Mails, Termine, Aktivitäten und öffentliche Neuigkeiten, jeweils mit Quelle. Halte Kurzlage und offene Punkte aktuell. Schreibe der Person nie selbst und sende nichts ohne ausdrückliches OK.`, `You are the bot for the contact ${n.title}. Keep ${OWNER()} up to date about this person: new emails, meetings, activity and public news, each with its source. Keep the short status and open points current. Never write to the person yourself and send nothing without an explicit OK.`), at: new Date().toISOString(), by: OWNER_ID };
+    touch(s, n.id, 'bot', person ? tr('Kontakt zum Bot aufgewertet.', 'Contact promoted to a bot.') : tr('Agent angelegt.', 'Agent created.'));
     commit();
+    if (person) note(tr(`${n.title} ist jetzt ein Bot. ↻ sucht Neues; Auftrag und Modell stehen im Bot-Fenster (🤖).`, `${n.title} is now a bot. ↻ looks for news; brief and model are in the bot window (🤖).`));
   } else if (a === 'instr' && sel.kind === 'node') {
     if (!nodeById(s, sel.id)?.isBot && chefOf(sel.id)) { sel = { kind: 'node', id: chefOf(sel.id)! }; nodeMenu = 'instr'; draw(); return; }
     nodeMenu = nodeMenu === 'instr' ? null : 'instr'; renderPop();
@@ -3088,7 +3469,7 @@ $('pop').addEventListener('keydown', async (ev) => {
   if (t.id === 'prompt'&&!ev.shiftKey) {ev.preventDefault();void sendInput();}
   if (t.id === 'child-title' && sel?.kind === 'node' && t.value.trim()) {
     const n = addChild(S(), sel.id, t.value.trim());
-    if (sel.id === root(S()) && planeView() && plane) n.plane = plane;
+    if (sel.id === root(S()) && planeView() && plane && plane < 3) n.plane = plane;
     collapsed.delete(sel.id);
     childInput = false;
     sel = { kind: 'node', id: n.id };
@@ -3114,8 +3495,14 @@ let drag: { x: number; y: number; vx: number; vy: number } | null = null;
 let dragged = false;
 let rotDrag: { a: number; rot: number } | null = null;
 const angleAt = (x: number, y: number) => Math.atan2(y - view.y, x - view.x); // centre = owner (origin)
+// The reach ring acts on its own: a click there must neither select nor drag the map.
+for (const type of ['pointerdown', 'mousedown', 'click'] as const) svg.addEventListener(type, (ev) => {
+  const b = (ev.target as Element).closest?.('[data-reach]'); if (!b) return;
+  ev.stopPropagation(); ev.preventDefault();
+  if (type === 'click') reachPerson(b.getAttribute('data-reach-id')!, b.getAttribute('data-reach')!);
+}, true);
 svg.addEventListener('pointerdown', (ev) => {
-  if ((ev.target as Element).closest('[data-node],[data-edge]')||(connectionsView()&&networkHit(ev.clientX,ev.clientY,ev.target as Element))) return;
+  if ((ev.target as Element).closest('[data-node],[data-edge],[data-voice]')||(connectionsView()&&networkHit(ev.clientX,ev.clientY,ev.target as Element))) return;
   if (ev.altKey && (connectionsView()||mode === 'circle') && !focusId) { rotDrag = { a: angleAt(ev.clientX, ev.clientY), rot:connectionsView()?connectionRot:rot }; dragged = false; return; }
   orbitFollow=null;
   drag = { x: ev.clientX, y: ev.clientY, vx: view.x, vy: view.y };
@@ -3240,7 +3627,7 @@ function updatePlaneBtn() {
       if(alternatives.childElementCount)explanation.appendChild(alternatives);
     }
   }
-  const empty = plane !== 2 && !BRIDGE_IDS.some(id => bridgeOnPlane(id, plane) && nodeById(S(), id)) && !children(S(), root(S())).some((c) => (nodeById(S(), c)?.plane ?? 0) === plane);
+  const empty = !netPlane() && !BRIDGE_IDS.some(id => bridgeOnPlane(id, plane) && nodeById(S(), id)) && !children(S(), root(S())).some((c) => (nodeById(S(), c)?.plane ?? 0) === plane);
   if(focusId)return;
   b.textContent = `⟳ ${planeName(S(), plane)}${empty ? tr(' (leer)', ' (empty)') : ''} · ${plane + 1}/${tot}`;
   b.title = tr(`Um die Senkrechte drehen: nächste Kreis-Ebene (Work / Life / Connections). Neue Hauptäste an ${OWNER()} landen auf der Ebene, die du gerade siehst.`, `Rotate about the vertical: next circle plane (Work / Life / Connections). New main branches on ${OWNER()} land on the plane you are currently viewing.`);
@@ -3261,9 +3648,11 @@ function flipPlane(to?: number) {
       if (plane !== next) {
         plane = next;
         try { localStorage.setItem(PLANE_KEY, String(plane)); } catch { /* */ }
-        if (sel?.kind === 'node' && sel.id !== root(S()) && !sharedOnPlane(S(), sel.id) && planeOf(S(), sel.id) !== plane) sel = null;
+        if (!overview() && sel?.kind === 'node' && sel.id !== root(S()) && !sharedOnPlane(S(), sel.id) && planeOf(S(), sel.id) !== plane) sel = null;
         if (sel?.kind === 'edge') sel = null;
-        draw(); fit(); updatePlaneBtn();
+        draw();
+        if (overview() && sel?.kind === 'node' && !pos.has(sel.id)) { sel = null; draw(); }
+        fit(); updatePlaneBtn();
       }
       fg.setAttribute('transform', `scale(${Math.sin((u - 0.5) * Math.PI)},1)`);
     }
@@ -3299,6 +3688,7 @@ function saveFold() { try { localStorage.setItem(FOLD_KEY, JSON.stringify([...co
   installConnectionTools();
   installNetworkManager();
   installGlobalDock();
+  installVoiceChat({ refresh: () => refresh(true), select: (id: string) => { if (nodeById(S(), id)) { sel = { kind: 'node', id }; draw(); } }, setBusy: (b: boolean) => { if (voiceBusy !== b) { voiceBusy = b; draw(); } } });
   installConnectionHover();
 installOrbit();
   const lb = document.createElement('a');
@@ -3316,6 +3706,108 @@ installOrbit();
   setLs();
   ls.addEventListener('click', (ev) => { ev.preventDefault(); lineStyle = lineStyle === 'curve' ? 'straight' : lineStyle === 'straight' ? 'step' : 'curve'; try { localStorage.setItem(LINES_KEY, lineStyle); } catch { /* */ } setLs(); render(); });
   $('hud').prepend(ls);
+  // Voice control of the view (voice-chat.ts → ui_anzeigen → view). Returns what is on screen now, for Claude.
+  const vw = window as unknown as { __voiceView?: (a: Record<string, unknown>) => string; __voiceState?: () => string };
+  /** Really go to a node: right plane (people → Connections), unfold its path, select it, centre and zoom. */
+  const voiceGoTo = (id: string): string => {
+    const s = S(), n = nodeById(s, id);
+    if (!n) return `Knoten „${id}“ gibt es nicht – nichts geändert.`;
+    $('cockpit').hidden = true; $('rules').hidden = true;
+    if (people(s).some((p) => p.id === id)) {
+      if (plane !== 2) { plane = 2; try { localStorage.setItem(PLANE_KEY, '2'); } catch { /* */ } }
+      if (focusId) setFocus(null);
+      // same as clicking the person: the camera flies there, turns with the orbit and zooms in
+      sel = { kind: 'node', id }; draw(); followOrbitNode(id); orbitButton(); ensureOrbitFrame();
+      return `Connections: Kamera fährt zu „${n.title}“ und folgt der Person, Profil offen.`;
+    }
+    if (focusId) setFocus(null);
+    const p = planeOf(s, id);
+    let moved = '';
+    if (mode !== 'ltr' && p >= 0 && p !== plane && !sharedOnPlane(s, id) && !(overview() && pos.has(id))) { plane = p; try { localStorage.setItem(PLANE_KEY, String(p)); } catch { /* */ } moved = ` auf Ebene ${p + 1}`; }
+    for (let e = s.edges.find((x) => x.primary && x.to === id); e; e = s.edges.find((x) => x.primary && x.to === e!.from)) collapsed.delete(e.from);
+    sel = { kind: 'node', id }; draw();
+    const q = pos.get(id);
+    if (!q) return `„${n.title}“ ausgewählt${moved}, ist aber in der aktuellen Ansicht nicht sichtbar.`;
+    Object.assign(view, viewFor([q], 700, 560)); applyView(); placePop(true);
+    return `Zu „${n.title}“ gesprungen${moved}, zentriert und hereingezoomt, Knotenfenster offen.`;
+  };
+  /** Smooth camera move (ease in-out) to a target view. */
+  const tweenView = (to: { k: number; x: number; y: number }, ms = 900) => {
+    const from = { ...view }, t0 = performance.now();
+    const step = (now: number) => {
+      const u = Math.min(1, (now - t0) / ms), e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+      view.k = from.k + (to.k - from.k) * e; view.x = from.x + (to.x - from.x) * e; view.y = from.y + (to.y - from.y) * e;
+      applyView(); if (u < 1) requestAnimationFrame(step); else placePop(true);
+    };
+    requestAnimationFrame(step);
+  };
+  const voiceCamera = (c: Record<string, unknown>): string => {
+    const out: string[] = [];
+    const id = c.fly_to ?? c.follow;
+    if (id) {
+      const s = S(), n = nodeById(s, String(id));
+      if (!n) out.push(`Knoten „${id}“ gibt es nicht`);
+      else if (connectionsView() || people(s).some((p) => p.id === n.id)) out.push(voiceGoTo(n.id));
+      else {
+        const before = { ...view };
+        out.push(voiceGoTo(n.id));
+        const q = pos.get(n.id);
+        if (q) { const k = typeof c.zoom === 'number' ? Math.min(3, Math.max(0.25, c.zoom)) : 1.6; Object.assign(view, before); applyView(); tweenView({ k, x: innerWidth / 2 - q.x * k, y: innerHeight / 2 - q.y * k }, Number(c.ms) || 1100); out.push('Kamera fährt hin'); }
+      }
+    }
+    if (typeof c.zoom === 'number' && !id) { const k = Math.min(3, Math.max(0.25, c.zoom)), cx = innerWidth / 2, cy = innerHeight / 2; tweenView({ k, x: cx - (cx - view.x) * (k / view.k), y: cy - (cy - view.y) * (k / view.k) }, Number(c.ms) || 800); out.push(`Zoom auf ${k.toFixed(2)}`); }
+    if (typeof c.rotate === 'number') { const cur = connectionsView() ? connectionRot : rot; setRotation(cur + (c.rotate * Math.PI) / 180); out.push(`um ${c.rotate}° gedreht`); }
+    if (c.orbit === 'play' || c.orbit === 'pause' || c.orbit === 'stop') {
+      if (!connectionsView()) out.push('Orbit gibt es nur in Connections (Ebene 3)');
+      else { (document.getElementById(`orbit-${c.orbit}`) as HTMLButtonElement | null)?.click(); out.push(`Orbit ${c.orbit === 'play' ? 'läuft' : c.orbit === 'pause' ? 'pausiert' : 'gestoppt'}`); }
+    }
+    if (typeof c.speed === 'number') { const want = c.speed; let best = 0; orbitSpeeds.forEach((v, i) => { if (Math.abs(v - want) < Math.abs(orbitSpeeds[best] - want)) best = i; }); changeOrbitSpeed(best - orbitSpeedIndex); out.push(`Orbit-Tempo ${orbitSpeeds[best]}×`); }
+    if (c.path) { const n = nodeById(S(), String(c.path)); if (n) { if (!netPlane()) plane = 2; setFocus(n.id); out.push(`Verbindungsweg zu „${n.title}“`); } }
+    if (c.reset) { if (focusId) setFocus(null); fit(); out.push('Kamera zurück auf Gesamtbild'); }
+    return out.join(' · ');
+  };
+  vw.__voiceView = (a) => {
+    const done: string[] = [];
+    if (a.camera && typeof a.camera === 'object') done.push(voiceCamera(a.camera as Record<string, unknown>));
+    if (a.node) done.push(voiceGoTo(String(a.node)));
+    const L = String(a.layout ?? '');
+    if (L === 'circle' || L === 'arc' || L === 'ltr') { mode = L; try { localStorage.setItem(LAYOUT_KEY, mode); } catch { /* */ } setLb(); draw(); fit(); done.push(`Ansicht ${MODES()[mode][1]}`); }
+    const LS2 = String(a.lines ?? '');
+    if (LS2 === 'curve' || LS2 === 'straight' || LS2 === 'step') { lineStyle = LS2; try { localStorage.setItem(LINES_KEY, lineStyle); } catch { /* */ } setLs(); render(); done.push(LS()[lineStyle][1]); }
+    if (typeof a.plane === 'number') { const to = Math.max(0, Math.min(planeTotal(S()) - 1, Math.round(a.plane) - 1)); if (focusId) setFocus(null); flipPlane(to); done.push(`Ebene ${to + 1}`); }
+    const ids = (v: unknown) => (Array.isArray(v) ? v : v ? [v] : []).map(String);
+    const bad: string[] = [];
+    for (const id of ids(a.collapse)) nodeById(S(), id) ? collapsed.add(id) : bad.push(id);
+    for (const id of ids(a.expand)) nodeById(S(), id) ? collapsed.delete(id) : bad.push(id);
+    if (a.collapse || a.expand) { draw(); done.push('ein-/ausgeklappt'); }
+    if (bad.length) done.push(`unbekannte Knoten: ${bad.join(', ')}`);
+    if (a.highlight !== undefined || a.clear_highlight) {
+      voiceHl.clear(); for (const id of ids(a.highlight)) nodeById(S(), id) ? voiceHl.add(id) : bad.push(id);
+      voiceDim = !!a.dim_others && voiceHl.size > 0;
+      // highlighted nodes must be visible: unfold their paths
+      for (const id of voiceHl) for (let e = S().edges.find((x) => x.primary && x.to === id); e; e = S().edges.find((x) => x.primary && x.to === e!.from)) collapsed.delete(e.from);
+      draw(); done.push(voiceHl.size ? `${voiceHl.size} Knoten hervorgehoben${voiceDim ? ', Rest ausgegraut' : ''}` : 'Hervorhebung aufgehoben');
+    }
+    if (typeof a.zoom === 'number') { const k = Math.min(3, Math.max(0.25, a.zoom)), cx = innerWidth / 2, cy = innerHeight / 2; view.x = cx - (cx - view.x) * (k / view.k); view.y = cy - (cy - view.y) * (k / view.k); view.k = k; applyView(); done.push(`Zoom ${k.toFixed(2)}`); }
+    else if (a.zoom === 'highlight' && voiceHl.size) { const pts = [...voiceHl].map((id) => pos.get(id)).filter(Boolean) as { x: number; y: number }[]; if (pts.length) { Object.assign(view, viewFor(pts, 520, 420)); applyView(); done.push('auf Hervorgehobenes gezoomt'); } }
+    const Z = String(a.zoom ?? '');
+    if (Z === 'fit') { fit(); done.push('alles im Bild'); }
+    else if (Z === 'in' || Z === 'out') {
+      const f = Z === 'in' ? 1.4 : 1 / 1.4, k = Math.min(3, Math.max(0.25, view.k * f));
+      const q = sel?.kind === 'node' ? pos.get(sel.id) : undefined; // zoom around the selected node, else the centre
+      const cx = q ? q.x * view.k + view.x : innerWidth / 2, cy = q ? q.y * view.k + view.y : innerHeight / 2;
+      view.x = cx - (cx - view.x) * (k / view.k); view.y = cy - (cy - view.y) * (k / view.k); view.k = k; applyView();
+      done.push(Z === 'in' ? 'hereingezoomt' : 'herausgezoomt');
+    }
+    const O = String(a.open ?? '');
+    if (O === 'cockpit') { openCockpit(); done.push('Cockpit offen'); } else if (O === 'rules') { openRules(); done.push('Regeln offen'); } else if (O === '3d') { location.href = '/3d.html'; done.push('3D-Ansicht'); }
+    else if (O === 'none') { $('cockpit').hidden = true; $('rules').hidden = true; if (focusId) setFocus(null); sel = null; $('pop').hidden = true; draw(); done.push('alles geschlossen'); }
+    return done.join(' · ');
+  };
+  vw.__voiceState = () => {
+    const open = [!$('cockpit').hidden && 'Cockpit', !$('rules').hidden && 'Regeln', !$('pop').hidden && sel?.kind === 'node' && `Knotenfenster „${nodeById(S(), sel.id)?.title}“ [${sel.id}]`].filter(Boolean).join(', ');
+    return `Ansicht ${MODES()[mode][1]} (${mode}), Linien ${LS()[lineStyle][1]}, Ebene „${$('plane-btn').textContent}“, Zoom ${view.k.toFixed(2)}${collapsed.size ? `, eingeklappt: ${[...collapsed].slice(0, 12).join(', ')}` : ''}${focusId ? `, Fokus auf ${focusId}` : ''}. Offen: ${open || 'nichts'}.`;
+  };
   { const cb = document.createElement('a'); cb.href = '#'; cb.textContent = 'Cockpit'; cb.title = tr('Wo du gebraucht wirst, Bei-OK-Liste, Autorun', 'Where you are needed, On-OK list, autorun'); cb.addEventListener('click', (ev) => { ev.preventDefault(); openCockpit(); }); $('rules-btn').before(cb); }
   fetch('/api/health').then((r) => r.json()).then((h) => {
     if (location.port && location.port !== '5180') {

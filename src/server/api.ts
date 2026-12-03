@@ -1,3 +1,4 @@
+import {extractContactNote} from '../core/connection-ai.ts';
 // Mind server: local API and connector. Used by the Vite dev server (vite.config.ts) and the standalone server (standalone.ts).
 import { OWNER_ID, OWNER_ALIASES, tr } from '../core/i18n.ts';
 import { migrateOwner, normalize } from '../core/io.ts';
@@ -5,13 +6,16 @@ import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFileSync, existsSync, statSync, renameSync } from 'node:fs';
 import { readState, writeState, storeSourceFile, safeDataPath, writeTask, listReports, DATA_DIR, APP_DIR } from './store.ts';
+import { cleanupUndoStatus, restoreCleanup } from './cleanup-recovery.ts';
 import { readPreview, startPreview, applyPreview, startNightly, cleanupRunning } from './cleanup.ts';
 import { normalize as normalizeState } from '../core/io.ts';
 import { starterState as starterOf } from '../core/seed.ts';
-import { configureNetworkShare, startHub, hubStatus, setHub, contacts, syncShares, writeRemote, writeRemoteFile, fetchRemoteFile } from './hub.ts';
+import { ownerWebLink, configureNetworkShare, startHub, hubStatus, setHub, contacts, syncShares, writeRemote, writeRemoteFile, fetchRemoteFile } from './hub.ts';
 import { NODES_DIR, startRun, dgCommand, runs, setApiBase, ensureBin, ensureTestBot, restoreInbox, chatPending, cancelRun, newSection, updateBot, discardPending, listNodeFiles, readNodeFile, nodeFilePath, okCascade, blockerSweep, fillOk, queued, autoStatus, setAuto, autoActive } from './bots.ts';
 import { spawn, execFileSync } from 'node:child_process';
-import { synth, publicTts, saveTts } from './tts.ts';
+import { synth, publicTts, saveTts, readTts } from './tts.ts';
+import { publicClaude, saveClaude, streamChat, transcribe, uiResult, startWhisper } from './claude-chat.ts';
+startWhisper(); // load the local speech model once, so the first sentence is fast
 import { isResearchNode, askWhy, researchStatus } from './research.ts';
 import { handleMcp, connectorToken, rotateToken, tunnelStatus, setConnector, startTunnel, restartTunnel, setFixedTunnel } from './mcp.ts';
 
@@ -59,6 +63,12 @@ export const handler = async (req: IncomingMessage, res: ServerResponse, next: (
   }
   if (!url.pathname.startsWith('/api/')) return next();
   try {
+    if(url.pathname==='/api/contact-note/analyze'&&req.method==='POST'){
+      const input=JSON.parse((await body(req)).toString('utf8'));
+      if(typeof input?.subject!=='string'||typeof input?.note!=='string'||input.subject.length>160||input.note.length>6000||!input.note.trim())return send(res,400,{error:'Invalid note'});
+      try{return send(res,200,await extractContactNote(input.subject,input.note));}
+      catch{return send(res,503,{error:'Local AI unavailable or invalid response; original note remains saved.'});}
+    }
     if (url.pathname === '/api/skill-spectrum' && req.method === 'POST') {
       const raw=JSON.parse((await body(req)).toString('utf8'));
       if(!Array.isArray(raw)||raw.length>300||raw.some(x=>!x||typeof x.sector!=='string'||typeof x.label!=='string'||x.sector.length>100||x.label.length>160))return send(res,400,{error:'Invalid skills'});
@@ -70,6 +80,11 @@ export const handler = async (req: IncomingMessage, res: ServerResponse, next: (
         child.stdin.end(JSON.stringify(raw));
       });
       return send(res,200,JSON.parse(output));
+    }
+    if (url.pathname === '/api/hub/owner-web' && req.method==='POST') {
+      if (req.headers.origin !== 'http://'+req.headers.host) return send(res,403,{ok:false});
+      res.setHeader('Cache-Control','no-store');
+      return send(res,200,{url:await ownerWebLink()});
     }
     if (url.pathname === '/api/health') return send(res, 200, { ok: true, dataDir: DATA_DIR });
     if (url.pathname === '/api/state' && req.method === 'GET') {
@@ -104,7 +119,12 @@ export const handler = async (req: IncomingMessage, res: ServerResponse, next: (
       const r = await startRun({ nodeId: b.nodeId, text: b.text, from: OWNER_ID, threadId: b.threadId ?? null, edgeId: b.edgeId ?? null, depth: 0, via: b.via ?? 'text', about: b.about ?? null, brief: !!b.brief }, !!b.wait);
       return send(res, 200, r);
     }
-    if (url.pathname === '/api/cleanup' && req.method === 'GET') return send(res, 200, { preview: readPreview(), running: cleanupRunning(), nightly: !!normalizeState(readState() ?? starterOf()).cleanupNightly });
+    if (url.pathname === '/api/cleanup' && req.method === 'GET') return send(res, 200, { undo: cleanupUndoStatus(), preview: readPreview(), running: cleanupRunning(), nightly: !!normalizeState(readState() ?? starterOf()).cleanupNightly });
+    if (url.pathname === '/api/cleanup/undo' && req.method === 'POST') {
+      if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return send(res,403,{ok:false});
+      const result = restoreCleanup(JSON.parse((await body(req)).toString('utf8')).checkpointId);
+      return send(res, result.ok ? 200 : 409, result);
+    }
     if (url.pathname === '/api/cleanup/start' && req.method === 'POST') return send(res, 200, { preview: startPreview() });
     if (url.pathname === '/api/cleanup/apply' && req.method === 'POST') { const b = JSON.parse((await body(req)).toString('utf8')); return send(res, 200, applyPreview(Array.isArray(b.ids) ? b.ids : [])); }
     if(url.pathname==='/api/network-share'&&req.method==='POST'){
@@ -138,12 +158,21 @@ export const handler = async (req: IncomingMessage, res: ServerResponse, next: (
     }
     if (url.pathname === '/api/connector' && req.method === 'GET') return send(res, 200, tunnelStatus());
     if (url.pathname === '/api/connector' && req.method === 'PUT') { const b = JSON.parse((await body(req)).toString('utf8')); if (b.rotate) rotateToken(); if (b.restart) return send(res, 200, restartTunnel()); if (b.cfToken !== undefined) return send(res, 200, setFixedTunnel(String(b.cfToken ?? ''), String(b.cfHost ?? ''))); return send(res, 200, b.enabled === undefined ? tunnelStatus() : setConnector(!!b.enabled, serverPort)); }
-    if (url.pathname === '/api/tts/settings' && req.method === 'GET') return send(res, 200, publicTts());
-    if (url.pathname === '/api/tts/settings' && req.method === 'PUT') return send(res, 200, saveTts(JSON.parse((await body(req)).toString('utf8'))));
+    if (url.pathname === '/api/claude/settings' && req.method === 'GET') return send(res, 200, publicClaude());
+    if (url.pathname === '/api/claude/settings' && req.method === 'PUT') return send(res, 200, saveClaude(JSON.parse((await body(req)).toString('utf8'))));
+    if (url.pathname === '/api/claude/ui-result' && req.method === 'POST') { const b = JSON.parse((await body(req)).toString('utf8')); return send(res, 200, uiResult(String(b.id ?? ''), String(b.result ?? ''), b.image ? String(b.image) : undefined)); }
+    if (url.pathname === '/api/claude/chat' && req.method === 'POST') return streamChat(res, JSON.parse((await body(req)).toString('utf8')));
+    if (url.pathname === '/api/stt' && req.method === 'POST') {
+      try { const r = await transcribe(await body(req), String(req.headers['content-type'] ?? 'audio/webm')); return send(res, 'error' in r ? 502 : 200, r); }
+      catch (e) { return send(res, 502, { error: (e as Error).message }); }
+    }
+    if (url.pathname === '/api/tts/settings' && req.method === 'GET') return send(res, 200, await publicTts());
+    if (url.pathname === '/api/tts/settings' && req.method === 'PUT') return send(res, 200, await saveTts(JSON.parse((await body(req)).toString('utf8'))));
     if (url.pathname === '/api/tts' && req.method === 'POST') {
-      const { text } = JSON.parse((await body(req)).toString('utf8'));
+      const { text, fast, nodeId, voice } = JSON.parse((await body(req)).toString('utf8'));
       t('', ''); // sets the language for the voice instruction
-      const r = await synth(String(text ?? ''));
+      // `voice` previews a voice before it is saved; otherwise the speaking bot's own voice, if it has one.
+      const r = await synth(String(text ?? ''), !!fast, typeof voice === 'string' && voice ? voice : readTts().botVoices?.[String(nodeId ?? '')]);
       if (!r) return send(res, 204, '', 'text/plain');
       if ('error' in r) return send(res, 502, r);
       res.statusCode = 200; res.setHeader('Content-Type', 'audio/mpeg'); return res.end(r.mp3);

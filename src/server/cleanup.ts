@@ -3,6 +3,7 @@
 // Applying never deletes: the previous summary, removed open points and the old short status go into node.archive.
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { captureCleanupState, armUndo } from './cleanup-recovery.ts';
 import { DATA_DIR, readState } from './store.ts';
 import { normalize } from '../core/io.ts';
 import { starterState } from '../core/seed.ts';
@@ -82,6 +83,7 @@ function parse(text: string): { id: string; summary?: string; openPoints?: strin
 /** Start a preview run (async). Returns immediately; the UI polls readPreview(). */
 export function startPreview(by: string = OWNER_ID): Preview {
   if (C.running) return readPreview()!;
+  captureCleanupState();
   const s = normalize(readState() ?? starterState());
   const parts = chunks(s);
   const p: Preview = { at: new Date().toISOString(), status: 'läuft', done: 0, total: parts.length, items: [], errors: [], by };
@@ -126,6 +128,7 @@ export function applyPreview(ids: string[], by: string = OWNER_ID): { applied: n
   const want = new Set(ids.filter((x) => !done.has(x)));
   const skipped: string[] = [];
   let applied = 0;
+  const checkpoint = captureCleanupState();
   mutate((s) => {
     for (const it of p.items) {
       if (!want.has(it.id)) continue;
@@ -139,6 +142,7 @@ export function applyPreview(ids: string[], by: string = OWNER_ID): { applied: n
       applied++; done.add(it.id);
     }
   });
+  if (applied > 0) armUndo(checkpoint.checkpointId, checkpoint.revision + 1);
   const all = p.items.every((x) => done.has(x.id));
   writePreview({ ...p, appliedIds: [...done], ...(all ? { applied: new Date().toISOString() } : {}) });
   return { applied, skipped };

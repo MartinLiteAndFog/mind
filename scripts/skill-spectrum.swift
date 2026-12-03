@@ -12,6 +12,7 @@ let anchors: [String:[String]] = [
 "Business & Investment":["Marketing Vertrieb Kommunikation Werbung","Geschäftsentwicklung Kooperation Netzwerk Strategie Unternehmensführung","Startup Gründung Innovation Venture Building","Investment Venture Capital Finanzierung Banken Versicherung"],
 "Recht & Beratung":["Unternehmensberatung Strategie","Vertragsrecht Gesellschaftsrecht Immobilienrecht","Arbeitsrecht Anwalt Gericht Justiz","Diplomatie Sicherheit internationale Beziehungen"],
 "Politik & Gesellschaft":["Ökonomie Ökonometrie Wirtschaftspolitik","Soziologie Gesellschaft Sozialforschung","Politikwissenschaft Regierung Politik internationale Beziehungen"],
+"Sport & Leistungssport":["Profisport Fußball Spieler Mannschaft Wettkampf","Athletik Fitness Torwarttraining Technik","Trainerstab Fußballtraining Taktik Spielanalyse"],
 "Weitere / offen":["Allgemeine Kontakte unbekannt"]
 ]
 func cosine(_ x:[Double],_ y:[Double])->Double { var d=0.0,a=0.0,b=0.0;for (u,v) in zip(x,y){d+=u*v;a+=u*u;b+=v*v};return d / max(1e-12,sqrt(a*b)) }
