@@ -1,0 +1,1284 @@
+{
+"organ": [
+{
+"midi": 36,
+"file": "organ-36.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 39,
+"file": "organ-39.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 42,
+"file": "organ-42.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 45,
+"file": "organ-45.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 48,
+"file": "organ-48.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 51,
+"file": "organ-51.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 54,
+"file": "organ-54.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 57,
+"file": "organ-57.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 60,
+"file": "organ-60.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 63,
+"file": "organ-63.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 66,
+"file": "organ-66.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 69,
+"file": "organ-69.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 72,
+"file": "organ-72.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 75,
+"file": "organ-75.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 78,
+"file": "organ-78.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 81,
+"file": "organ-81.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 84,
+"file": "organ-84.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 87,
+"file": "organ-87.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 90,
+"file": "organ-90.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 93,
+"file": "organ-93.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 96,
+"file": "organ-96.m4a",
+"loop": [
+1.6,
+8.7
+]
+}
+],
+"pedal": [
+{
+"midi": 36,
+"file": "pedal-36.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 39,
+"file": "pedal-39.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 42,
+"file": "pedal-42.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 45,
+"file": "pedal-45.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 48,
+"file": "pedal-48.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 51,
+"file": "pedal-51.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 54,
+"file": "pedal-54.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 57,
+"file": "pedal-57.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 60,
+"file": "pedal-60.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 63,
+"file": "pedal-63.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 66,
+"file": "pedal-66.m4a",
+"loop": [
+1.6,
+8.7
+]
+}
+],
+"oboe": [
+{
+"midi": 58,
+"file": "oboe-58.m4a",
+"loop": [
+1.6,
+7.7
+]
+},
+{
+"midi": 62,
+"file": "oboe-62.m4a",
+"loop": [
+1.6,
+7.7
+]
+},
+{
+"midi": 65,
+"file": "oboe-65.m4a",
+"loop": [
+1.6,
+6.1697
+]
+},
+{
+"midi": 70,
+"file": "oboe-70.m4a",
+"loop": [
+1.6,
+6.45
+]
+},
+{
+"midi": 74,
+"file": "oboe-74.m4a",
+"loop": [
+1.6,
+6.5877
+]
+},
+{
+"midi": 77,
+"file": "oboe-77.m4a",
+"loop": [
+1.6,
+7.7
+]
+},
+{
+"midi": 82,
+"file": "oboe-82.m4a",
+"loop": [
+1.6,
+6.7207
+]
+},
+{
+"midi": 86,
+"file": "oboe-86.m4a",
+"loop": [
+1.6,
+6.4072
+]
+},
+{
+"midi": 89,
+"file": "oboe-89.m4a",
+"loop": [
+1.6,
+6.9474
+]
+}
+],
+"clarinet": [
+{
+"midi": 50,
+"file": "clarinet-50.m4a",
+"loop": [
+1.6,
+7.7
+]
+},
+{
+"midi": 53,
+"file": "clarinet-53.m4a",
+"loop": [
+1.6,
+7.7
+]
+},
+{
+"midi": 58,
+"file": "clarinet-58.m4a",
+"loop": [
+1.6,
+7.7
+]
+},
+{
+"midi": 62,
+"file": "clarinet-62.m4a",
+"loop": [
+1.6,
+7.7
+]
+},
+{
+"midi": 65,
+"file": "clarinet-65.m4a",
+"loop": [
+1.6,
+7.7
+]
+},
+{
+"midi": 70,
+"file": "clarinet-70.m4a",
+"loop": [
+1.6,
+7.7
+]
+},
+{
+"midi": 74,
+"file": "clarinet-74.m4a",
+"loop": [
+1.6,
+7.7
+]
+},
+{
+"midi": 77,
+"file": "clarinet-77.m4a",
+"loop": [
+1.6,
+7.7
+]
+},
+{
+"midi": 82,
+"file": "clarinet-82.m4a",
+"loop": [
+1.6,
+7.7
+]
+},
+{
+"midi": 86,
+"file": "clarinet-86.m4a",
+"loop": [
+1.6,
+7.7
+]
+},
+{
+"midi": 90,
+"file": "clarinet-90.m4a",
+"loop": [
+1.6,
+6.774
+]
+}
+],
+"flute": [
+{
+"midi": 60,
+"file": "flute-60.m4a",
+"loop": [
+1.6,
+7.5284
+]
+},
+{
+"midi": 64,
+"file": "flute-64.m4a",
+"loop": [
+1.6,
+7.7
+]
+},
+{
+"midi": 69,
+"file": "flute-69.m4a",
+"loop": [
+1.6,
+7.6988
+]
+},
+{
+"midi": 72,
+"file": "flute-72.m4a",
+"loop": [
+1.6,
+7.2933
+]
+},
+{
+"midi": 76,
+"file": "flute-76.m4a",
+"loop": [
+1.6,
+7.7
+]
+},
+{
+"midi": 81,
+"file": "flute-81.m4a",
+"loop": [
+1.6,
+7.0372
+]
+},
+{
+"midi": 84,
+"file": "flute-84.m4a",
+"loop": [
+1.6,
+6.9685
+]
+},
+{
+"midi": 88,
+"file": "flute-88.m4a",
+"loop": [
+1.6,
+5.6864
+]
+},
+{
+"midi": 93,
+"file": "flute-93.m4a",
+"loop": [
+1.6,
+5.1932
+]
+},
+{
+"midi": 96,
+"file": "flute-96.m4a",
+"loop": [
+1.6,
+4.4133
+]
+}
+],
+"horn": [
+{
+"midi": 36,
+"file": "horn-36.m4a",
+"loop": [
+1.6,
+4.2789
+]
+},
+{
+"midi": 39,
+"file": "horn-39.m4a",
+"loop": [
+1.6,
+5.2013
+]
+},
+{
+"midi": 43,
+"file": "horn-43.m4a",
+"loop": [
+1.6,
+7.0725
+]
+},
+{
+"midi": 46,
+"file": "horn-46.m4a",
+"loop": [
+1.6,
+7.7
+]
+},
+{
+"midi": 50,
+"file": "horn-50.m4a",
+"loop": [
+1.6,
+7.7
+]
+},
+{
+"midi": 53,
+"file": "horn-53.m4a",
+"loop": [
+1.6,
+7.7
+]
+},
+{
+"midi": 57,
+"file": "horn-57.m4a",
+"loop": [
+1.6,
+7.7
+]
+},
+{
+"midi": 60,
+"file": "horn-60.m4a",
+"loop": [
+1.6,
+7.7
+]
+}
+],
+"cello": [
+{
+"midi": 36,
+"file": "cello-36.m4a",
+"loop": [
+1.6,
+8.4895
+]
+},
+{
+"midi": 40,
+"file": "cello-40.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 43,
+"file": "cello-43.m4a",
+"loop": [
+1.6,
+7.7635
+]
+},
+{
+"midi": 47,
+"file": "cello-47.m4a",
+"loop": [
+1.6,
+8.596
+]
+},
+{
+"midi": 50,
+"file": "cello-50.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 53,
+"file": "cello-53.m4a",
+"loop": [
+1.6,
+7.9172
+]
+},
+{
+"midi": 57,
+"file": "cello-57.m4a",
+"loop": [
+1.6,
+8.51
+]
+},
+{
+"midi": 60,
+"file": "cello-60.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 64,
+"file": "cello-64.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 67,
+"file": "cello-67.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 71,
+"file": "cello-71.m4a",
+"loop": [
+1.6,
+6.0871
+]
+},
+{
+"midi": 74,
+"file": "cello-74.m4a",
+"loop": [
+1.6,
+7.69
+]
+},
+{
+"midi": 77,
+"file": "cello-77.m4a",
+"loop": [
+1.6,
+6.9395
+]
+}
+],
+"bass": [
+{
+"midi": 28,
+"file": "bass-28.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 30,
+"file": "bass-30.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 31,
+"file": "bass-31.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 34,
+"file": "bass-34.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 36,
+"file": "bass-36.m4a",
+"loop": [
+1.6,
+7.9661
+]
+},
+{
+"midi": 38,
+"file": "bass-38.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 40,
+"file": "bass-40.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 42,
+"file": "bass-42.m4a",
+"loop": [
+1.6,
+7.194
+]
+},
+{
+"midi": 44,
+"file": "bass-44.m4a",
+"loop": [
+1.6,
+7.2996
+]
+},
+{
+"midi": 45,
+"file": "bass-45.m4a",
+"loop": [
+1.6,
+6.7826
+]
+},
+{
+"midi": 49,
+"file": "bass-49.m4a",
+"loop": [
+1.6,
+6.2908
+]
+},
+{
+"midi": 52,
+"file": "bass-52.m4a",
+"loop": [
+1.6,
+7.3897
+]
+},
+{
+"midi": 56,
+"file": "bass-56.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 59,
+"file": "bass-59.m4a",
+"loop": [
+1.6,
+8.7
+]
+}
+],
+"viola": [
+{
+"midi": 48,
+"file": "viola-48.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 50,
+"file": "viola-50.m4a",
+"loop": [
+1.6,
+8.6012
+]
+},
+{
+"midi": 52,
+"file": "viola-52.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 55,
+"file": "viola-55.m4a",
+"loop": [
+1.6,
+7.1878
+]
+},
+{
+"midi": 59,
+"file": "viola-59.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 62,
+"file": "viola-62.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 65,
+"file": "viola-65.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 69,
+"file": "viola-69.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 72,
+"file": "viola-72.m4a",
+"loop": [
+1.6,
+8.345
+]
+},
+{
+"midi": 76,
+"file": "viola-76.m4a",
+"loop": [
+1.6,
+7.3845
+]
+},
+{
+"midi": 79,
+"file": "viola-79.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 83,
+"file": "viola-83.m4a",
+"loop": [
+1.6,
+7.9629
+]
+},
+{
+"midi": 86,
+"file": "viola-86.m4a",
+"loop": [
+1.6,
+7.548
+]
+}
+],
+"violin": [
+{
+"midi": 55,
+"file": "violin-55.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 57,
+"file": "violin-57.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 59,
+"file": "violin-59.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 62,
+"file": "violin-62.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 66,
+"file": "violin-66.m4a",
+"loop": [
+1.6,
+8.6312
+]
+},
+{
+"midi": 69,
+"file": "violin-69.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 72,
+"file": "violin-72.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 76,
+"file": "violin-76.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 79,
+"file": "violin-79.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 83,
+"file": "violin-83.m4a",
+"loop": [
+1.6,
+8.7
+]
+},
+{
+"midi": 86,
+"file": "violin-86.m4a",
+"loop": [
+1.6,
+8.7
+]
+}
+],
+"violinS": [
+{
+"midi": 55,
+"file": "violinS-55.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 57,
+"file": "violinS-57.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 59,
+"file": "violinS-59.m4a",
+"loop": [
+0,
+0.9012
+]
+},
+{
+"midi": 62,
+"file": "violinS-62.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 66,
+"file": "violinS-66.m4a",
+"loop": [
+0,
+0.9372
+]
+},
+{
+"midi": 69,
+"file": "violinS-69.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 72,
+"file": "violinS-72.m4a",
+"loop": [
+0,
+0.9411
+]
+},
+{
+"midi": 76,
+"file": "violinS-76.m4a",
+"loop": [
+0,
+0.6007
+]
+},
+{
+"midi": 79,
+"file": "violinS-79.m4a",
+"loop": [
+0,
+0.9207
+]
+},
+{
+"midi": 83,
+"file": "violinS-83.m4a",
+"loop": [
+0,
+1.1202
+]
+},
+{
+"midi": 86,
+"file": "violinS-86.m4a",
+"loop": [
+0,
+0.7658
+]
+}
+],
+"violaS": [
+{
+"midi": 48,
+"file": "violaS-48.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 52,
+"file": "violaS-52.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 55,
+"file": "violaS-55.m4a",
+"loop": [
+0,
+1.1957
+]
+},
+{
+"midi": 59,
+"file": "violaS-59.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 62,
+"file": "violaS-62.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 65,
+"file": "violaS-65.m4a",
+"loop": [
+0,
+0.8903
+]
+},
+{
+"midi": 69,
+"file": "violaS-69.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 72,
+"file": "violaS-72.m4a",
+"loop": [
+0,
+1.1801
+]
+},
+{
+"midi": 76,
+"file": "violaS-76.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 79,
+"file": "violaS-79.m4a",
+"loop": [
+0,
+0.7734
+]
+},
+{
+"midi": 83,
+"file": "violaS-83.m4a",
+"loop": [
+0,
+1.0963
+]
+},
+{
+"midi": 86,
+"file": "violaS-86.m4a",
+"loop": [
+0,
+0.6332
+]
+}
+],
+"celloS": [
+{
+"midi": 36,
+"file": "celloS-36.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 40,
+"file": "celloS-40.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 43,
+"file": "celloS-43.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 47,
+"file": "celloS-47.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 50,
+"file": "celloS-50.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 53,
+"file": "celloS-53.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 57,
+"file": "celloS-57.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 60,
+"file": "celloS-60.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 64,
+"file": "celloS-64.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 67,
+"file": "celloS-67.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 71,
+"file": "celloS-71.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 74,
+"file": "celloS-74.m4a",
+"loop": [
+0,
+1.2
+]
+},
+{
+"midi": 77,
+"file": "celloS-77.m4a",
+"loop": [
+0,
+0.7727
+]
+}
+]
+}

@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import type { Universe } from './model.ts';
 import { installCensusBriefing } from './census-briefing.ts';
 import { EventHorizon } from './event-horizon.ts';
+import { Ergosphere } from './ergosphere.ts';
 import { installLegatioResults } from './legatio-results.ts';
 
 type Phase = 'hin' | 'lage' | 'zurück' | 'fertig' | 'abgebrochen';
@@ -126,13 +127,14 @@ class Sound {
     }
   }
   // ---------- the quiet music of the place, and the beads of the bots at work ----------
-  private horizon: EventHorizon | null = null; private horizonNear = 0;
+  private horizon: EventHorizon | Ergosphere | null = null; private horizonNear = 0;
   /** the black hole's own music (event-horizon.ts): near = 0 far away … 1 at the horizon */
   blackHole(near: number) {
     this.horizonNear = near;
     const c = this.ready();
     if (!c) { this.horizon?.update(0, false); return; }
-    if (!this.horizon && near > 0.005) this.horizon = new EventHorizon(c, this.out!);
+    // two pieces: Ergosphere (default) and Event Horizon – localStorage 'mind-horizon-song' = '1' plays Event Horizon
+    if (!this.horizon && near > 0.005) this.horizon = localStorage.getItem('mind-horizon-song') === '1' ? new EventHorizon(c, this.out!) : new Ergosphere(c, this.out!);
     this.horizon?.update(near, true);
   }
   private mus: GainNode | null = null; private nextNote = 0; private nextChord = 0; private step = 0; private walk = 4; private lastBead = 0;

@@ -15,3 +15,9 @@ unter Creative Commons Attribution 4.0 (CC BY 4.0); die Quellenangabe muss sicht
 | `orion-*.webp` | Orionnebel (M42) | https://esahubble.org/images/heic0601a/ | NASA, ESA, M. Robberto (Space Telescope Science Institute/ESA) and the Hubble Space Telescope Orion Treasury Project Team | CC BY 4.0 |
 | `sombrero-*.webp` | Sombrero-Galaxie (M104) | https://esahubble.org/images/opo0328a/ | NASA/ESA and The Hubble Heritage Team (STScI/AURA) | CC BY 4.0 |
 | `whirlpool-*.webp` | Whirlpool-Galaxie (M51) | https://esahubble.org/images/heic0506a/ (geprüft 4.12.2026) | NASA, ESA, S. Beckwith (STScI), and The Hubble Heritage Team (STScI/AURA) | CC BY 4.0 |
+
+## Klänge (`horizon/`)
+
+| Dateien | Inhalt | Quelle | Urheber | Lizenz |
+|---|---|---|---|---|
+| `horizon/*.m4a`, `horizon/manifest.json` | gehaltene Einzeltöne von Orgel, Oboe, Klarinette, Flöte, Horn, Cello, Kontrabass, Bratsche, Violine für „Ergosphere“ (gekürzt, mono, mit Schleife, AAC) | https://github.com/sgossner/VSCO-2-CE | Versilian Studios Chamber Orchestra 2 Community Edition; Orgel: Simon Dalzell (Ivy Audio) | CC0 1.0 (Orgel: Weitergabe durch Versilian Studios gestattet) |
