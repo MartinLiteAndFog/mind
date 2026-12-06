@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mind · Universum</title>
+  <link rel="icon" href="/favicon.png" />
+  <meta name="theme-color" content="#03040b" />
+  <script type="module" crossorigin src="/assets/universe-CLdIvYmU.js"></script>
+  <link rel="modulepreload" crossorigin href="/assets/i18n-CgP7vUeU.js">
+  <link rel="stylesheet" crossorigin href="/assets/universe-DsNtRIpR.css">
+</head>
+<body>
+  <canvas id="sky"></canvas>
+  <div id="labels"></div>
+  <nav id="top"><a href="/" id="to-map" title="Zurück zur 2D-Karte – der gewählte Körper bleibt ausgewählt">← Karte</a><div id="worlds" title="Welt wechseln"></div><span id="offline">keine Verbindung</span></nav>
+  <aside id="card" hidden></aside>
+  <div id="credit"></div>
+  <div id="dock">
+    <section id="talk" hidden aria-label="Gespräch"></section>
+    <div id="talkbtns"></div>
+    <form id="cmd" autocomplete="off" hidden>
+      <div id="say"></div>
+      <div class="row">
+        <input id="q" type="text" spellcheck="false" placeholder="Bring mich zu … · Zeig mir meine … · Enterprise · Bring mich zurück · Welt Unterwasser" aria-label="Befehl" />
+        <button type="button" id="mic" title="Befehl sprechen" aria-label="Befehl sprechen">●</button>
+      </div>
+      <div class="hint">Ziehen dreht · Rad zoomt · W A S D bewegt · Klick fliegt an · / schreibt · ⌫ zurück</div>
+    </form>
+  </div>
+</body>
+</html>

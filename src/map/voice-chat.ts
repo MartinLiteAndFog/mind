@@ -2,6 +2,8 @@
 // subtitles below it (last sentence clear, the one before greyed, the third barely visible), and an invisible
 // text zone with a blinking caret for the rare typed question. While Claude works the owner node spins green.
 // Server: /api/claude/* (Claude + Mind tools), /api/stt (Whisper/ElevenLabs), /api/tts (ElevenLabs Flash).
+import { tr } from '../core/i18n.ts';
+
 type Msg = { role: 'user' | 'assistant'; content: string; at?: number };
 type Settings = { hasKey: boolean; key: string; model: string; models: { id: string; label: string }[]; stt: string };
 type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
@@ -128,11 +130,11 @@ function renderSubs() {
 }
 function renderFull() {
   const f = $('vc-full'); f.hidden = !fullOpen;
-  const more = document.getElementById('vc-more'); if (more) more.textContent = fullOpen ? 'Gespräch zuklappen ⌃' : 'ganzes Gespräch ⌄';
+  const more = document.getElementById('vc-more'); if (more) more.textContent = fullOpen ? tr('Gespräch zuklappen ⌃', 'Collapse conversation ⌃') : tr('ganzes Gespräch ⌄', 'whole conversation ⌄');
   if (!fullOpen) return;
   // Sits above the typing zone and the voice button, so both stay reachable while the panel is open.
   const z = document.getElementById('vc-zone'); f.style.bottom = `${Math.max(64, innerHeight - (z?.getBoundingClientRect().top ?? innerHeight - 64) + 4)}px`;
-  f.innerHTML = `<div class="fh"><span>Gespräch</span><span class="sp"></span><b id="vc-new">Neu beginnen</b><b id="vc-fclose">Zuklappen ✕</b></div>${msgs.map((m) => `<div class="m ${m.role}">${esc(m.content)}</div>`).join('') || '<div class="m user">Noch nichts gesagt.</div>'}`;
+  f.innerHTML = `<div class="fh"><span>${tr('Gespräch', 'Conversation')}</span><span class="sp"></span><b id="vc-new">${tr('Neu beginnen', 'Start over')}</b><b id="vc-fclose">${tr('Zuklappen ✕', 'Collapse ✕')}</b></div>${msgs.map((m) => `<div class="m ${m.role}">${esc(m.content)}</div>`).join('') || `<div class="m user">${tr('Noch nichts gesagt.', 'Nothing said yet.')}</div>`}`;
   f.scrollTop = f.scrollHeight;
   $('vc-fclose').onclick = () => { fullOpen = false; renderFull(); };
   $('vc-new').onclick = () => { if (busy) return; msgs = []; subs = []; save(); renderSubs(); renderFull(); };
@@ -143,11 +145,11 @@ const err = (t: string) => pushSub(t, 'err');
 function uiAction(a: { node?: string; title?: string; text?: string; image_url?: string; link?: string; clear?: boolean } & Record<string, unknown>): string {
   const W = window as unknown as { __voiceView?: (x: Record<string, unknown>) => string; __voiceState?: () => string };
   let done = '';
-  try { done = W.__voiceView?.(a) ?? 'Bildschirmsteuerung nicht verfügbar'; } catch (e) { done = `Fehler: ${(e as Error).message}`; }
+  try { done = W.__voiceView?.(a) ?? tr('Bildschirmsteuerung nicht verfügbar', 'Screen control not available'); } catch (e) { done = `${tr('Fehler', 'Error')}: ${(e as Error).message}`; }
   const c = $('vc-card');
-  if (a.clear) { c.hidden = true; done += ' · Karte ausgeblendet'; }
-  else if (a.title || a.text || a.image_url || a.link) { showCard(a); done += ' · Karte angezeigt'; }
-  return `${done || 'nichts geändert'}. Bildschirm jetzt: ${W.__voiceState?.() ?? '?'}`;
+  if (a.clear) { c.hidden = true; done += tr(' · Karte ausgeblendet', ' · card hidden'); }
+  else if (a.title || a.text || a.image_url || a.link) { showCard(a); done += tr(' · Karte angezeigt', ' · card shown'); }
+  return `${done || tr('nichts geändert', 'nothing changed')}. ${tr('Bildschirm jetzt', 'Screen now')}: ${W.__voiceState?.() ?? '?'}`;
 }
 function showCard(a: { title?: string; text?: string; image_url?: string; link?: string }) {
   const c = $('vc-card');
@@ -193,7 +195,8 @@ function drawAction(a: { add?: DrawItem[]; remove?: string[]; clear?: boolean })
   for (const it of a.add ?? []) if (it?.id && it.type) drawn.set(it.id, { ...it, html: it.html ? sanitize(it.html) : undefined });
   renderLayer();
   const missing = [...drawn.values()].filter((it) => it.type !== 'panel').flatMap((it) => [it.node, it.from_node, it.to_node]).filter((id): id is string => !!id && !nodeRect(id));
-  return `Zeichenebene: ${drawn.size ? [...drawn.values()].map((it) => `${it.type} „${it.id}“`).join(', ') : 'leer'}${missing.length ? `. Nicht sichtbar (nicht auf dem Bildschirm): ${[...new Set(missing)].join(', ')} – erst mit ui_anzeigen dorthin` : ''}`;
+  return tr(`Zeichenebene: ${drawn.size ? [...drawn.values()].map((it) => `${it.type} „${it.id}“`).join(', ') : 'leer'}${missing.length ? `. Nicht sichtbar (nicht auf dem Bildschirm): ${[...new Set(missing)].join(', ')} – erst mit ui_anzeigen dorthin` : ''}`,
+    `Drawing layer: ${drawn.size ? [...drawn.values()].map((it) => `${it.type} "${it.id}"`).join(', ') : 'empty'}${missing.length ? `. Not visible (not on screen): ${[...new Set(missing)].join(', ')} – go there with ui_anzeigen first` : ''}`);
 }
 function renderLayer() {
   const L = $('vc-layer');
@@ -202,7 +205,7 @@ function renderLayer() {
   for (const p of panels) {
     let el = L.querySelector(`.vp[data-id="${window.CSS.escape(p.id)}"]`) as HTMLElement | null;
     if (!el) { el = document.createElement('div'); el.className = 'vp'; el.dataset.id = p.id; L.appendChild(el); }
-    el.innerHTML = `<span class="x" title="schließen">✕</span>${p.html ?? ''}`;
+    el.innerHTML = `<span class="x" title="${tr('schließen', 'close')}">✕</span>${p.html ?? ''}`;
     (el.querySelector('.x') as HTMLElement).onclick = () => { drawn.delete(p.id); renderLayer(); };
     const w = Math.min(innerWidth - 40, p.width ?? 380);
     Object.assign(el.style, { width: `${w}px`, left: '', right: '', top: '', bottom: '', transform: '' });
@@ -255,7 +258,7 @@ function visible(el: Element) {
 }
 function labelOf(el: Element) {
   const h = el as HTMLInputElement;
-  const t = el.getAttribute('aria-label') || el.getAttribute('title') || (h.placeholder ? `Feld: ${h.placeholder}` : '') || (el.textContent ?? '').replace(/\s+/g, ' ').trim() || h.value || el.getAttribute('data-a') || el.getAttribute('data-c') || el.getAttribute('data-r') || '';
+  const t = el.getAttribute('aria-label') || el.getAttribute('title') || (h.placeholder ? `${tr('Feld', 'Field')}: ${h.placeholder}` : '') || (el.textContent ?? '').replace(/\s+/g, ' ').trim() || h.value || el.getAttribute('data-a') || el.getAttribute('data-c') || el.getAttribute('data-r') || '';
   return t.slice(0, 70);
 }
 function where(el: Element) {
@@ -270,35 +273,35 @@ function appAction(a: { action?: string; ref?: string; text?: string; value?: st
     for (const el of document.querySelectorAll(CTRL)) {
       if (el.closest('#vc-zone, #vc-layer, #vc-full, #vc-card, #vc-model, #vc-mini, #nodes') || !visible(el)) continue;
       const lab = labelOf(el); if (!lab) continue;
-      const tag = el.tagName.toLowerCase(), kind = tag === 'input' || tag === 'textarea' ? 'Feld' : tag === 'select' ? 'Auswahl' : 'Knopf';
-      const line = `${where(el)} ${kind} „${lab}“${tag === 'select' ? ` [${[...(el as HTMLSelectElement).options].slice(0, 12).map((o) => o.text).join(' | ')}]` : ''}${(el as HTMLElement).classList.contains('on') || el.getAttribute('aria-pressed') === 'true' ? ' (aktiv)' : ''}`;
+      const tag = el.tagName.toLowerCase(), kind = tag === 'input' || tag === 'textarea' ? tr('Feld', 'Field') : tag === 'select' ? tr('Auswahl', 'Select') : tr('Knopf', 'Button');
+      const line = `${where(el)} ${kind} ${tr(`„${lab}“`, `"${lab}"`)}${tag === 'select' ? ` [${[...(el as HTMLSelectElement).options].slice(0, 12).map((o) => o.text).join(' | ')}]` : ''}${(el as HTMLElement).classList.contains('on') || el.getAttribute('aria-pressed') === 'true' ? tr(' (aktiv)', ' (active)') : ''}`;
       if (f && !line.toLowerCase().includes(f)) continue;
       const ref = `r${++n}`; el.setAttribute('data-vref', ref); lines.push(`${ref}: ${line.trim()}`);
       if (n >= 140) break;
     }
-    return lines.length ? `Sichtbare Bedienelemente (ref: Ort Art „Beschriftung“):\n${lines.join('\n')}` : 'Keine passenden sichtbaren Bedienelemente.';
+    return lines.length ? `${tr('Sichtbare Bedienelemente (ref: Ort Art „Beschriftung“)', 'Visible controls (ref: place type "label")')}:\n${lines.join('\n')}` : tr('Keine passenden sichtbaren Bedienelemente.', 'No matching visible controls.');
   }
-  if (act === 'key') { const k = a.key ?? 'Escape'; document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })); return `Taste ${k} gedrückt.`; }
+  if (act === 'key') { const k = a.key ?? 'Escape'; document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })); return tr(`Taste ${k} gedrückt.`, `Pressed key ${k}.`); }
   const el = a.ref ? document.querySelector(`[data-vref="${window.CSS.escape(a.ref)}"]`) as HTMLElement | null : null;
-  if (!el) return `Element ${a.ref} nicht gefunden – erst action=list aufrufen (die refs gelten nur bis zur nächsten Liste).`;
+  if (!el) return tr(`Element ${a.ref} nicht gefunden – erst action=list aufrufen (die refs gelten nur bis zur nächsten Liste).`, `Element ${a.ref} not found – call action=list first (refs are only valid until the next list).`);
   const lab = labelOf(el);
   if (act === 'click') {
     const r = el.getBoundingClientRect(), o = { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
     el.dispatchEvent(new PointerEvent('pointerdown', o)); el.dispatchEvent(new PointerEvent('pointerup', o)); el.click();
-    return `„${lab}“ geklickt.`;
+    return tr(`„${lab}“ geklickt.`, `Clicked "${lab}".`);
   }
   if (act === 'type') {
     const i = el as HTMLInputElement; i.focus(); i.value = a.text ?? ''; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true }));
     if (a.enter) i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    return `In „${lab}“ geschrieben${a.enter ? ' und Enter gedrückt' : ''}.`;
+    return tr(`In „${lab}“ geschrieben${a.enter ? ' und Enter gedrückt' : ''}.`, `Typed into "${lab}"${a.enter ? ' and pressed Enter' : ''}.`);
   }
   if (act === 'select') {
     const sel = el as HTMLSelectElement; const o = [...sel.options].find((x) => x.value === a.value || x.text === a.value || x.text.toLowerCase().includes(String(a.value ?? '').toLowerCase()));
-    if (!o) return `Option „${a.value}“ gibt es in „${lab}“ nicht.`;
+    if (!o) return tr(`Option „${a.value}“ gibt es in „${lab}“ nicht.`, `Option "${a.value}" does not exist in "${lab}".`);
     sel.value = o.value; sel.dispatchEvent(new Event('change', { bubbles: true })); sel.dispatchEvent(new Event('input', { bubbles: true }));
-    return `In „${lab}“ „${o.text}“ gewählt.`;
+    return tr(`In „${lab}“ „${o.text}“ gewählt.`, `Selected "${o.text}" in "${lab}".`);
   }
-  return `Unbekannte Aktion ${act}.`;
+  return tr(`Unbekannte Aktion ${act}.`, `Unknown action ${act}.`);
 }
 
 // ---------- screenshot (tool "bildschirm_ansehen", on demand only) ----------
@@ -307,8 +310,8 @@ async function screenshot(): Promise<{ result: string; image?: string }> {
     const { default: h2c } = await import('html2canvas-pro');
     const scale = Math.min(1, 1280 / innerWidth);
     const canvas = await h2c(document.body, { scale, backgroundColor: '#fafaf7', logging: false, width: innerWidth, height: innerHeight, x: scrollX, y: scrollY });
-    return { result: `Bildschirmfoto (${canvas.width}×${canvas.height}).`, image: canvas.toDataURL('image/jpeg', 0.72).split(',')[1] };
-  } catch (e) { return { result: `Bildschirmfoto ging nicht: ${(e as Error).message}` }; }
+    return { result: `${tr('Bildschirmfoto', 'Screenshot')} (${canvas.width}×${canvas.height}).`, image: canvas.toDataURL('image/jpeg', 0.72).split(',')[1] };
+  } catch (e) { return { result: `${tr('Bildschirmfoto ging nicht', 'Screenshot failed')}: ${(e as Error).message}` }; }
 }
 
 // ---------- speaking (sentence by sentence while Claude is still writing) ----------
@@ -317,7 +320,7 @@ function enqueueSentence(text: string) {
   const gen = speakGen;
   speakTexts.push(text);
   speakQueue.push(fetch('/api/tts', { method: 'POST', body: JSON.stringify({ text, fast: true }) })
-    .then(async (r) => { if (r.status === 200) return r.blob(); if (r.status === 502 && gen === speakGen) err(`Stimme: ${(await r.json()).error}`); return null; })
+    .then(async (r) => { if (r.status === 200) return r.blob(); if (r.status === 502 && gen === speakGen) err(`${tr('Stimme', 'Voice')}: ${(await r.json()).error}`); return null; })
     .catch(() => null));
   if (!speaking) playLoop();
 }
@@ -388,7 +391,7 @@ async function ask(text: string) {
           const reply = (b: { result: string; image?: string }) => fetch('/api/claude/ui-result', { method: 'POST', body: JSON.stringify({ id: ev.id, ...b }) }).catch(() => {});
           if (ev.kind === 'bildschirm_ansehen') screenshot().then(reply);
           else if (ev.kind === 'zeichnen') reply({ result: drawAction(ev.action) });
-          else if (ev.kind === 'app_bedienen') { let r = ''; try { r = appAction(ev.action); } catch (e) { r = `Fehler: ${(e as Error).message}`; } setTimeout(() => reply({ result: r }), ev.action?.action === 'list' ? 0 : 350); }
+          else if (ev.kind === 'app_bedienen') { let r = ''; try { r = appAction(ev.action); } catch (e) { r = `${tr('Fehler', 'Error')}: ${(e as Error).message}`; } setTimeout(() => reply({ result: r }), ev.action?.action === 'list' ? 0 : 350); }
           else reply({ result: uiAction(ev.action) });
         }
         else if (ev.t === 'changed') bridge.refresh();
@@ -396,7 +399,7 @@ async function ask(text: string) {
         else if (ev.t === 'done') console.info('[voice]', ev.model, `erstes Wort ${ev.firstMs} ms, gesamt ${ev.totalMs} ms`, ev.usage);
       }
     }
-  } catch (e) { if ((e as Error).name !== 'AbortError') error = `Verbindung: ${(e as Error).message}`; }
+  } catch (e) { if ((e as Error).name !== 'AbortError') error = `${tr('Verbindung', 'Connection')}: ${(e as Error).message}`; }
   if (myTurn !== turnId) return;
   abortChat = null;
   flush(true);
@@ -436,7 +439,7 @@ async function ensureMic(): Promise<boolean> {
     actx ??= new AudioContext();
     micAn = actx.createAnalyser(); micAn.fftSize = 1024; actx.createMediaStreamSource(stream).connect(micAn);
     return true;
-  } catch (e) { err(`Mikrofon nicht freigegeben (${(e as Error).name}). Bitte erlauben und den Ring nochmal antippen.`); return false; }
+  } catch (e) { err(tr(`Mikrofon nicht freigegeben (${(e as Error).name}). Bitte erlauben und den Ring nochmal antippen.`, `Microphone not allowed (${(e as Error).name}). Please allow it and tap the ring again.`)); return false; }
 }
 
 /** Listening. barge=true: runs while Claude thinks/speaks; only when you clearly talk does it interrupt Claude
@@ -490,7 +493,7 @@ function startListening(barge = false) {
       if (unfinished(j.text) && pendingTries < 2) { pendingText = text; pendingTries++; showPending(text); return startListening(); }
       pendingText = ''; pendingTries = 0;
       ask(text);
-    } catch (e) { err(`Spracherkennung: ${(e as Error).message}`); conversation = false; setPhase('idle'); }
+    } catch (e) { err(`${tr('Spracherkennung', 'Speech recognition')}: ${(e as Error).message}`); conversation = false; setPhase('idle'); }
   };
   rec.start(200);
   if (!barge) setPhase('listening');
@@ -511,11 +514,11 @@ let brec: Rec | null = null;
 function browserRecognition() {
   const W = window as unknown as { SpeechRecognition?: new () => Rec; webkitSpeechRecognition?: new () => Rec };
   const Ctor = W.SpeechRecognition ?? W.webkitSpeechRecognition;
-  if (!Ctor) { err('Keine Spracherkennung eingerichtet.'); conversation = false; return setPhase('idle'); }
-  brec = new Ctor(); brec.lang = 'de-DE'; brec.interimResults = false; brec.continuous = false;
+  if (!Ctor) { err(tr('Keine Spracherkennung eingerichtet.', 'No speech recognition set up.')); conversation = false; return setPhase('idle'); }
+  brec = new Ctor(); brec.lang = tr('de-DE', 'en-US'); brec.interimResults = false; brec.continuous = false;
   let text = '';
   brec.onresult = (e) => { text = Array.from(e.results).map((r) => r[0].transcript).join(''); };
-  brec.onerror = (e) => { if (e.error !== 'no-speech') err(`Spracherkennung: ${e.error}`); };
+  brec.onerror = (e) => { if (e.error !== 'no-speech') err(`${tr('Spracherkennung', 'Speech recognition')}: ${e.error}`); };
   brec.onend = () => { brec = null; if (!conversation) return setPhase('idle'); if (text.trim()) ask(text); else startListening(); };
   brec.start(); setPhase('listening');
 }
@@ -547,20 +550,20 @@ function silence() {
 async function loadSettings() {
   try { settings = await (await fetch('/api/claude/settings')).json(); } catch { settings = null; }
   const m = $('vc-model');
-  m.textContent = settings ? `${settings.models.find((x) => x.id === settings!.model)?.label ?? ''} · ${settings.stt === 'whisper' ? 'Whisper lokal' : settings.stt === 'elevenlabs' ? 'ElevenLabs' : settings.stt || 'Browser'}` : '';
-  m.title = 'Modell wechseln (Haiku → Sonnet → Opus)';
+  m.textContent = settings ? `${settings.models.find((x) => x.id === settings!.model)?.label ?? ''} · ${settings.stt === 'whisper' ? tr('Whisper lokal', 'Whisper local') : settings.stt === 'elevenlabs' ? 'ElevenLabs' : settings.stt || 'Browser'}` : '';
+  m.title = tr('Modell wechseln (Haiku → Sonnet → Opus)', 'Switch model (Haiku → Sonnet → Opus)');
 }
 function showKeyBox() {
-  err('Claude-API-Schlüssel fehlt.');
+  err(tr('Claude-API-Schlüssel fehlt.', 'Claude API key missing.'));
   const z = $('vc-zone');
   if (document.getElementById('vc-keybox')) return;
   const d = document.createElement('div'); d.id = 'vc-keybox';
-  d.innerHTML = '<input id="vc-key" type="password" placeholder="sk-ant-… (console.anthropic.com)"><button id="vc-keysave">Speichern</button>';
+  d.innerHTML = `<input id="vc-key" type="password" placeholder="sk-ant-… (console.anthropic.com)"><button id="vc-keysave">${tr('Speichern', 'Save')}</button>`;
   z.appendChild(d);
   $('vc-keysave').onclick = async () => {
     const v = ($('vc-key') as HTMLInputElement).value.trim(); if (!v) return;
     await fetch('/api/claude/settings', { method: 'PUT', body: JSON.stringify({ apiKey: v }) });
-    d.remove(); loadSettings(); pushSub('Schlüssel gespeichert.');
+    d.remove(); loadSettings(); pushSub(tr('Schlüssel gespeichert.', 'Key saved.'));
   };
 }
 
@@ -569,12 +572,12 @@ export function installVoiceChat(b: VoiceBridge) {
   bridge = b;
   const style = document.createElement('style'); style.textContent = CSS; document.head.appendChild(style);
   const zone = document.createElement('div'); zone.id = 'vc-zone';
-  zone.innerHTML = '<div id="vc-subs"></div><div class="typed"><textarea id="vc-in" rows="1" aria-label="Claude schreiben" spellcheck="false"></textarea><span class="caret" id="vc-caret"></span></div><span class="more" id="vc-more" hidden>ganzes Gespräch ⌄</span>';
+  zone.innerHTML = `<div id="vc-subs"></div><div class="typed"><textarea id="vc-in" rows="1" aria-label="${tr('Claude schreiben', 'Write to Claude')}" spellcheck="false"></textarea><span class="caret" id="vc-caret"></span></div><span class="more" id="vc-more" hidden>${tr('ganzes Gespräch ⌄', 'whole conversation ⌄')}</span>`;
   const full = document.createElement('div'); full.id = 'vc-full'; full.hidden = true;
   const card = document.createElement('div'); card.id = 'vc-card'; card.hidden = true;
   const model = document.createElement('div'); model.id = 'vc-model';
   // Small stand-in ring for views without the owner circle (e.g. Connections).
-  const mini = document.createElement('div'); mini.id = 'vc-mini'; mini.hidden = true; mini.title = 'Sprechen an/aus';
+  const mini = document.createElement('div'); mini.id = 'vc-mini'; mini.hidden = true; mini.title = tr('Sprechen an/aus', 'Voice on/off');
   mini.innerHTML = '<svg viewBox="-30 -30 60 60"><g id="voice-ring" class="idle"><circle class="vr-hit" r="30"></circle><circle class="vr-halo" r="20"></circle><circle class="vr-orbit" r="23"></circle><circle class="vr-line" r="20"></circle></g></svg>';
   const layer = document.createElement('div'); layer.id = 'vc-layer'; layer.innerHTML = '<svg></svg>';
   document.body.append(layer, zone, full, card, model, mini);

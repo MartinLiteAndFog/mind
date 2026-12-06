@@ -1,3 +1,5 @@
+import {activityLabel} from '../core/activity-label.ts';
+import { voxVocabulary, setVoxVocabulary, voxText } from '../core/vox-names.ts';
 import { ANTHROPIC_MODELS } from '../core/anthropic-models.ts';
 import type { BotMember } from '../core/model.ts';
 import {stepSwarm,sharkPaceFactor,type SwarmPoint} from './belt-swarm.ts';
@@ -184,7 +186,7 @@ function renderConnectionFocus(s:GraphState,eg:Element,ng:Element){
     if(!a||!b)continue;
     const key=[from,to].sort().join('|');if(drawn.has(key))continue;drawn.add(key);
     const e=s.edges.find(e=>!e.primary&&['FRIEND','KENNT','VATER_VON','FAMILIE','EHE','ELTERNTEIL'].includes(e.type)&&((e.from===from&&e.to===to)||(e.to===from&&e.from===to)));
-    const label=e?.type==='FRIEND'?'Freundschaft':['VATER_VON','FAMILIE','EHE','ELTERNTEIL'].includes(e?.type??'')?'Familie':'kennt';
+    const label=e?.type==='FRIEND'?tr('Freundschaft','Friendship'):['VATER_VON','FAMILIE','EHE','ELTERNTEIL'].includes(e?.type??'')?tr('Familie','Family'):tr('kennt','knows');
     const color=routeIndex>0?'#a4a4a4':e?.type==='FRIEND'?'#e58b30':['VATER_VON','FAMILIE','EHE','ELTERNTEIL'].includes(e?.type??'')?'#8e66b5':'#468caa';
     const g=el('g',{class:'edge '+(routeIndex>0?'route-alternative-edge':'path'),'data-edge':e?.id??''},eg);
     const d='M'+a.x+','+a.y+' L'+b.x+','+b.y;
@@ -201,7 +203,7 @@ function renderConnectionFocus(s:GraphState,eg:Element,ng:Element){
     const t=el('text',{x:0,y:on?-30:-12,'text-anchor':'middle'},g);t.textContent=n.title;
     if(!on&&!friendIds.has(id))g.classList.add('route-quiet');
   }
-  if(!routes.length)el('text',{x:135,y:55,'text-anchor':'middle',class:'focus-relation-label'},ng).textContent='Kein bestätigter Beziehungspfad';
+  if(!routes.length)el('text',{x:135,y:55,'text-anchor':'middle',class:'focus-relation-label'},ng).textContent=tr('Kein bestätigter Beziehungspfad','No confirmed relationship path');
   updateConnectionHover();
 }
 /** Rotates the circle around the centre (circle view only); computes x/y from base angle + rot. */
@@ -249,6 +251,9 @@ function layoutLtr(s: GraphState) {
  */
 // Independent Connections layout; does not use the Work/Life layout or rotation.
 const skillSectors = spectrumSectors;
+/** Display name of a skill sector (the stored sector names are German data keys). */
+const SECTOR_EN: Record<string, string> = { 'Handwerk & Technik': 'Crafts & engineering', 'Architektur & Design': 'Architecture & design', 'Kunst & Kultur': 'Art & culture', 'Bildung & Sprachen': 'Education & languages', 'Gesundheit': 'Health', 'Wissenschaft & Biotech': 'Science & biotech', 'Business & Investment': 'Business & investment', 'Recht & Beratung': 'Law & consulting', 'Politik & Gesellschaft': 'Politics & society', 'Sport & Leistungssport': 'Sport & competitive sport', 'Weitere / offen': 'Other / open' };
+const sectorName = (x: string) => tr(x, SECTOR_EN[x] ?? x);
 let connectionHits = new Set<string>();
 let connectionHoverId:string|null=null;
 // Batched belt points retain their exact displayed coordinates without individual DOM nodes.
@@ -560,9 +565,9 @@ function installOrbit(){
   const make=(id:string,label:string,title:string,action:()=>void)=>{
     const b=document.createElement('button');b.id=id;b.type='button';b.textContent=label;b.title=title;b.setAttribute('aria-label',title);b.addEventListener('click',action);return b;
   };
-  const play=make('orbit-play','▶','Play – Ringe animieren (Leertaste)',()=>{orbitPlaying=true;orbitButton();ensureOrbitFrame();});
-  const pause=make('orbit-pause','Ⅱ','Pause – Position halten (Leertaste)',()=>{orbitPlaying=false;orbitButton();updateHubRays();placePop(true);});
-  const stop=make('orbit-stop','■','Stopp – Ausgangsposition',()=>{
+  const play=make('orbit-play','▶',tr('Play – Ringe animieren (Leertaste)','Play – animate rings (space)'),()=>{orbitPlaying=true;orbitButton();ensureOrbitFrame();});
+  const pause=make('orbit-pause','Ⅱ',tr('Pause – Position halten (Leertaste)','Pause – hold position (space)'),()=>{orbitPlaying=false;orbitButton();updateHubRays();placePop(true);});
+  const stop=make('orbit-stop','■',tr('Stopp – Ausgangsposition','Stop – starting position'),()=>{
     orbitPlaying=false;orbitFollow=null;cancelAnimationFrame(orbitFrame);orbitFrame=0;orbitLast=0;orbitPhase.clear();orbitCamera=0;
     if(satelliteTrail.length||satellitePoints.size){sel=null;satellitePlans=[];satelliteTrail=[];satellitePoints.clear();satelliteMoving=false;}
     draw();fit();orbitButton();
@@ -681,7 +686,7 @@ let indirectDistances=new Map<string,number>();
 let indirectRings:number[]=[];
 function indirectRadius(depth:number){return 520+ringShift+90*Math.log2(Math.max(1,depth-1));}
 const proximityBands=[0,0,0,0,54,76];
-const proximityNames=['','Innerster Kreis','Freunde','Äußerer Freundeskreis','Bekannte','Business / weitere'];
+const proximityNames=()=>['',tr('Innerster Kreis','Inner circle'),tr('Freunde','Friends'),tr('Äußerer Freundeskreis','Outer circle of friends'),tr('Bekannte','Acquaintances'),tr('Business / weitere','Business / other')];
 let spectrumPending=false;
 const spectrumTried=new Set<string>();
 function updateMissingSpectrum(s:GraphState){
@@ -831,7 +836,7 @@ function renderConnections(s:GraphState,eg:Element,ng:Element) {
   sectorArcs.forEach((sect,j)=>{
     const a=sect.a+.003,b=sect.b-.003;if(b<=a)return;
     const slices=5;for(let k=0;k<slices;k++){const x=a+(b-a)*k/slices,y=a+(b-a)*(k+1)/slices+.0001;el('path',{d:'M'+radial(legendR,x).join(',')+' A'+legendR+','+legendR+' 0 0 1 '+radial(legendR,y).join(','),stroke:skillColor(sect.title,(k+.5)/slices),class:'iris-legend-stripe'},legend);}
-    const mid=(sect.a+sect.b)/2,t=el('text',{class:'connections-sector-label legend-inside','data-angle':mid,'data-label-radius':legendR-30,y:4},legend);t.textContent=sect.title;irisLabel(t,legendPhase);
+    const mid=(sect.a+sect.b)/2,t=el('text',{class:'connections-sector-label legend-inside','data-angle':mid,'data-label-radius':legendR-30,y:4},legend);t.textContent=sectorName(sect.title);irisLabel(t,legendPhase);
   });
   // The pale central iris opening masks activity fibres.
   const innerActivity=el('g',{class:'activity-inner-layer','pointer-events':'none'},eg);
@@ -924,7 +929,7 @@ function renderConnections(s:GraphState,eg:Element,ng:Element) {
     const d=indirect?'M'+a.x+','+a.y+' L'+b.x+','+b.y:'M'+a.x+','+a.y+' Q'+mx+','+my+' '+b.x+','+b.y;
     el('path',{d,class:indirect?'indirect':e.type==='HISTORISCHE_VERMITTLUNG'?'historical':['VATER_VON','FAMILIE','EHE','ELTERNTEIL'].includes(e.type)?'family':'knows'},g);
     el('path',{d,class:'hit'},g);
-    el('title',{},g).textContent=(nodeById(s,e.from)?.title??e.from)+' · '+(e.type==='HISTORISCHE_VERMITTLUNG'?'historische Kontaktvermittlung':e.type==='VATER_VON'?'Vater von':e.type==='EHE'?'verheiratet':e.type==='ELTERNTEIL'?'Elternteil von':e.type==='FAMILIE'?'Familie':'kennt')+' · '+(nodeById(s,e.to)?.title??e.to);
+    el('title',{},g).textContent=(nodeById(s,e.from)?.title??e.from)+' · '+(e.type==='HISTORISCHE_VERMITTLUNG'?tr('historische Kontaktvermittlung','historical introduction'):e.type==='VATER_VON'?tr('Vater von','father of'):e.type==='EHE'?tr('verheiratet','married'):e.type==='ELTERNTEIL'?tr('Elternteil von','parent of'):e.type==='FAMILIE'?tr('Familie','family'):tr('kennt','knows'))+' · '+(nodeById(s,e.to)?.title??e.to);
   }
   for(const line of eg.querySelectorAll('.mind-peer-line'))eg.appendChild(line);
   const rayDefs=el('defs',{},eg);
@@ -963,7 +968,7 @@ function renderConnections(s:GraphState,eg:Element,ng:Element) {
       }
     }
     el('circle',{class:'dot'+(outside?' sector-dot':''),r:rad,...(outside?{style:'--sector-color:'+color}: {})},g);
-    const title=el('title',{},g);title.textContent=n.title+(!own?' · '+(hubCounts.get(id)??0)+' dokumentierte weitere Kontakte':'')+(degree?' · '+degree+' Verbindungen entfernt':!own&&!marked?' · '+proximityNames[p.depth]:'')+(n.connectionSkills?.length?' · '+n.connectionSkills.map(k=>k.label).join(', '):'');
+    const title=el('title',{},g);title.textContent=n.title+(!own?' · '+(hubCounts.get(id)??0)+tr(' dokumentierte weitere Kontakte',' further documented contacts'):'')+(degree?' · '+degree+tr(' Verbindungen entfernt',' connections away'):!own&&!marked?' · '+proximityNames()[p.depth]:'')+(n.connectionSkills?.length?' · '+n.connectionSkills.map(k=>k.label).join(', '):'');
     const ang=p.ang??0,left=labelLeft(id,ang),deg=ang*180/Math.PI+(left?180:0);
     const t=el('text',{class:'connection-name',x:own?0:left?-rad-5:rad+5,y:own?0:4,'text-anchor':own?'middle':left?'end':'start',transform:own?'':'rotate('+deg+')'},g);
     t.textContent=own?(n.title.trim()[0]??"M").toUpperCase():n.title;
@@ -1020,21 +1025,21 @@ function installNetworkManager(){
 }
 function installConnectionTools(){
  const panel=document.createElement('section');panel.id='connection-tools';panel.hidden=true;
- panel.innerHTML='<div class="ct-head"><b>Connections</b><button type="button" id="ct-toggle">Text erfassen</button></div><input id="ct-search" placeholder="Person oder Thema suchen …"><div id="ct-results"></div><div id="ct-form" hidden><textarea id="ct-text" rows="4" placeholder="Neue Beobachtung, z. B. Lukas kennt Friedrich und war in Panama"></textarea><button id="ct-ai">Lokal mit KI analysieren</button><button id="ct-analyze">Wortcluster</button><small id="ct-ai-status"></small><select id="ct-person"></select><input id="ct-new" placeholder="Oder neue Person (Name)"><textarea id="ct-labels" rows="2" placeholder="Themen, durch Komma getrennt"></textarea><select id="ct-other"></select><select id="ct-relation"><option value="KENNT">kennt</option><option value="VATER_VON">Vater von</option></select><button id="ct-save">Geprüfte Angaben speichern</button><small>KI- und Wortcluster-Vorschläge bitte prüfen. Gespeichert wird erst nach Bestätigung.</small></div>';
+ panel.innerHTML='<div class="ct-head"><b>Connections</b><button type="button" id="ct-toggle">'+tr('Text erfassen','Capture text')+'</button></div><input id="ct-search" placeholder="'+tr('Person oder Thema suchen …','Search person or topic …')+'"><div id="ct-results"></div><div id="ct-form" hidden><textarea id="ct-text" rows="4" placeholder="'+tr('Neue Beobachtung, z. B. Lukas kennt Friedrich und war in Panama','New observation, e.g. Lukas knows Friedrich and was in Panama')+'"></textarea><button id="ct-ai">'+tr('Lokal mit KI analysieren','Analyse locally with AI')+'</button><button id="ct-analyze">'+tr('Wortcluster','Word clusters')+'</button><small id="ct-ai-status"></small><select id="ct-person"></select><input id="ct-new" placeholder="'+tr('Oder neue Person (Name)','Or new person (name)')+'"><textarea id="ct-labels" rows="2" placeholder="'+tr('Themen, durch Komma getrennt','Topics, separated by commas')+'"></textarea><select id="ct-other"></select><select id="ct-relation"><option value="KENNT">'+tr('kennt','knows')+'</option><option value="VATER_VON">'+tr('Vater von','father of')+'</option></select><button id="ct-save">'+tr('Geprüfte Angaben speichern','Save checked details')+'</button><small>'+tr('KI- und Wortcluster-Vorschläge bitte prüfen. Gespeichert wird erst nach Bestätigung.','Please check AI and word-cluster suggestions. Nothing is saved until you confirm.')+'</small></div>';
  document.body.appendChild(panel);
- const legend=document.createElement('div');legend.className='proximity-legend';legend.innerHTML=proximityNames.slice(1).map((name,i)=>(i===3?'<span><i class="proximity-key key-indirect">2+</i>Indirekte Kontakte · Skill-Farbe</span>':'')+'<span><i class="proximity-key key-'+(i+1)+'">'+(i+1)+'</i>'+name+'</span>').join('');panel.appendChild(legend);
+ const legend=document.createElement('div');legend.className='proximity-legend';legend.innerHTML=proximityNames().slice(1).map((name,i)=>(i===3?'<span><i class="proximity-key key-indirect">2+</i>'+tr('Indirekte Kontakte · Skill-Farbe','Indirect contacts · skill colour')+'</span>':'')+'<span><i class="proximity-key key-'+(i+1)+'">'+(i+1)+'</i>'+name+'</span>').join('');panel.appendChild(legend);
  const get=(id:string)=>panel.querySelector('#'+id)!;
  const val=(id:string)=>(get(id) as HTMLInputElement).value;
- const options=()=>{for(const id of ['ct-person','ct-other']){const select=get(id) as HTMLSelectElement;const old=select.value;select.replaceChildren(new Option(id==='ct-person'?'Person auswählen':'Keine zusätzliche Beziehung',''));for(const n of people(S()).sort((a,b)=>a.title.localeCompare(b.title)))select.add(new Option(n.title,n.id));select.value=old;}};
+ const options=()=>{for(const id of ['ct-person','ct-other']){const select=get(id) as HTMLSelectElement;const old=select.value;select.replaceChildren(new Option(id==='ct-person'?tr('Person auswählen','Select person'):tr('Keine zusätzliche Beziehung','No additional relationship'),''));for(const n of people(S()).sort((a,b)=>a.title.localeCompare(b.title)))select.add(new Option(n.title,n.id));select.value=old;}};
  get('ct-toggle').addEventListener('click',()=>{const form=get('ct-form') as HTMLElement;form.hidden=!form.hidden;if(!form.hidden)options();});
  get('ct-analyze').addEventListener('click',()=>{options();const raw=val('ct-text');const clusters=topicClusters(raw);(get('ct-labels') as HTMLTextAreaElement).value=clusters.flat().slice(0,16).join(', ');const matches=people(S()).filter(n=>raw.toLowerCase().includes(n.title.toLowerCase()));if(matches.length===1)(get('ct-person') as HTMLSelectElement).value=matches[0].id;});
  get('ct-ai').addEventListener('click',async()=>{
   const button=get('ct-ai') as HTMLButtonElement,status=get('ct-ai-status');
   const raw=val('ct-text');if(!raw.trim())return;
-  button.disabled=true;status.textContent='Lokale KI analysiert …';
+  button.disabled=true;status.textContent=tr('Lokale KI analysiert …','Local AI is analysing …');
   try{
    const x=await extractLocal(raw);
-   if(raw!==val('ct-text')){status.textContent='Text wurde geändert – erneut analysieren.';return;}
+   if(raw!==val('ct-text')){status.textContent=tr('Text wurde geändert – erneut analysieren.','Text was changed – analyse again.');return;}
    options();
    const resolve=(name:string)=>{if(!name.trim())return '';const ps=people(S());const exact=ps.filter(n=>n.title.toLowerCase()===name.toLowerCase());if(exact.length===1)return exact[0].id;const prefix=ps.filter(n=>n.title.toLowerCase().startsWith(name.toLowerCase()+' '));return prefix.length===1?prefix[0].id:'';};
    (get('ct-person') as HTMLSelectElement).value=resolve(x.person);
@@ -1042,11 +1047,11 @@ function installConnectionTools(){
    (get('ct-labels') as HTMLTextAreaElement).value=x.topics.join(', ');
    (get('ct-other') as HTMLSelectElement).value=resolve(x.relatedPerson);
    (get('ct-relation') as HTMLSelectElement).value=x.relation||'KENNT';
-   status.textContent='Vorschlag prüfen'+(x.relatedPerson&&!val('ct-other')?' · Beziehungspartner nicht eindeutig: '+x.relatedPerson:'')+'.';
-  }catch(e){status.textContent='Lokale KI noch nicht verfügbar: '+String(e)+'. Wortcluster bleiben nutzbar.';}
+   status.textContent=tr('Vorschlag prüfen','Check the suggestion')+(x.relatedPerson&&!val('ct-other')?tr(' · Beziehungspartner nicht eindeutig: ',' · related person is ambiguous: ')+x.relatedPerson:'')+'.';
+  }catch(e){status.textContent=tr('Lokale KI noch nicht verfügbar: ','Local AI not available yet: ')+String(e)+tr('. Wortcluster bleiben nutzbar.','. Word clusters remain usable.');}
   finally{button.disabled=false;}
  });
- get('ct-save').addEventListener('click',async()=>{try{const raw=val('ct-text');const id=saveObservation(S(),val('ct-person'),val('ct-new'),raw,val('ct-labels').split(','),val('ct-other'),val('ct-relation'));await store.saveNow();if(store.conflict){note('Speicherkonflikt – bitte neu laden.');return;}options();sel={kind:'node',id};draw();note('Beobachtung gespeichert');}catch(e){note(String(e));}});
+ get('ct-save').addEventListener('click',async()=>{try{const raw=val('ct-text');const id=saveObservation(S(),val('ct-person'),val('ct-new'),raw,val('ct-labels').split(','),val('ct-other'),val('ct-relation'));await store.saveNow();if(store.conflict){note(tr('Speicherkonflikt – bitte neu laden.','Save conflict – please reload.'));return;}options();sel={kind:'node',id};draw();note(tr('Beobachtung gespeichert','Observation saved'));}catch(e){note(String(e));}});
  get('ct-search').addEventListener('input',()=>{const q=val('ct-search');const hits=searchPeople(S(),q);connectionHits=new Set(hits.map(h=>h.id));const results=get('ct-results');results.replaceChildren();for(const h of hits.slice(0,10)){const b=document.createElement('button');const path=contactPaths(S(),root(S()),h.id);b.textContent=h.title+(path?' · '+path.map(id=>nodeById(S(),id)?.title??id).join(' → '):'');b.addEventListener('click',()=>setFocus(h.id));results.append(b);}draw();});
 }
 function layoutArc(s: GraphState, full = false) {
@@ -1194,7 +1199,7 @@ function render() {
         if (!['KENNT', 'VATER_VON'].includes(e.type)) continue;
         const d = `M${a.x},${a.y} Q0,0 ${b.x},${b.y}`;
         const path = el('path', { d, fill: 'none', stroke: e.type === 'VATER_VON' ? '#8e66b5' : '#468caa', 'stroke-width': 2.4, 'stroke-opacity': .85 }, eg);
-        el('title', {}, path).textContent = (nodeById(s, e.from)?.title ?? e.from) + ' · ' + (e.type === 'VATER_VON' ? 'Vater von' : 'kennt') + ' · ' + (nodeById(s, e.to)?.title ?? e.to);
+        el('title', {}, path).textContent = (nodeById(s, e.from)?.title ?? e.from) + ' · ' + (e.type === 'VATER_VON' ? tr('Vater von', 'father of') : tr('kennt', 'knows')) + ' · ' + (nodeById(s, e.to)?.title ?? e.to);
       } else if (!['FRIEND', 'KENNT', 'VATER_VON', 'HISTORISCHE_VERMITTLUNG'].includes(e.type)) {
         el('path', { class: `xlink${pathSet ? ' dim' : ''}`, d: curve(a, b) }, eg);
       }
@@ -1833,7 +1838,7 @@ function talkHtml(filter: (m: BotMessage) => boolean, botId: string | null, limi
   if (!msgs.length && !pending.length && !chatPend.some((c) => c.nodeId === botId)) return '';
   let lastSec = msgs[0]?.section ?? 1;
   return `<div class="talk">${msgs.map((m) => `${(m.section ?? 1) !== lastSec ? `<div class="secdiv">${tr('Abschnitt', 'Section')} ${(lastSec = m.section ?? 1)}</div>` : ''}<div class="msg ${m.from === OWNER_ID ? 'me' : ''} ${m.kind}"><span>${m.kind === 'vorschlag' ? tr('Vorschlag · ', 'Proposal · ') : ''}${esc(who(m.from))}${m.to !== OWNER_ID && m.from !== OWNER_ID ? ` → ${esc(who(m.to))}` : ''}${m.runtime ? ` · ${esc(m.runtime)}` : ''}${m.about && m.about !== botId ? ` · ${tr('zu', 're')} ${esc(who(m.about))}` : ''}</span>${md(m.text)}${m.steps?.length ? `<div class="steps-t" data-steps="${m.id}">${CHEV} ${m.steps.length} ${tr('Schritte', 'steps')}</div>${openSteps.has(m.id) ? `<div class="steps">${m.steps.map((x) => `<div>${esc(x)}</div>`).join('')}</div>` : ''}` : ''}</div>`).join('')}
-    ${pending.filter((r) => !/chat/.test(r.model + r.runtime)).map((r) => `<div class="msg pending live"><span>${esc(who(r.nodeId))} · ${esc(r.model || r.runtime)}</span><div class="spin"><i class="star">✻</i> <i class="word">${SPIN_WORDS()[spinIdx % SPIN_WORDS().length]}</i>…<b class="cancel" data-cancel="${r.id}" title="${tr('Lauf abbrechen', 'Cancel run')}">${tr('abbrechen', 'cancel')}</b></div>${(r.steps ?? []).slice(-5).map((x, i, a) => `<div class="step ${i === a.length - 1 ? 'cur' : ''}">${esc(x.text)}</div>`).join('')}</div>`).join('')}
+    ${pending.filter((r) => !/chat/.test(r.model + r.runtime)).map((r) => `<div class="msg pending live"><span>${esc(who(r.nodeId))} · ${esc(r.model || r.runtime)}</span><div class="spin"><i class="star">✻</i> <i class="word">${SPIN_WORDS()[spinIdx % SPIN_WORDS().length]}</i>…<b class="cancel" data-cancel="${r.id}" title="${tr('Lauf abbrechen', 'Cancel run')}">${tr('abbrechen', 'cancel')}</b></div>${r.steps?.length ? `<div class="step cur">${esc(activityLabel(r.steps.at(-1)?.text,getLang()))}</div>` : ''}</div>`).join('')}
     ${chatPend.filter((c) => threads.has(c.threadId) || c.nodeId === botId).map((c) => `<div class="msg pending"><span>${esc(who(c.nodeId))} · Chat${c.readonly ? tr(' · Vorschlag', ' · proposal') : ''}</span>${tr('wartet auf deinen Chat', 'waiting for your chat')}
       <div class="acts"><b data-ctask="${c.key}" title="${tr('Auftrag für Online-Chat kopieren', 'Copy task for online chat')}">⧉ ${tr('kopieren', 'copy')}</b><b data-copen="${c.nodeId}" title="${tr('Chat öffnen', 'Open chat')}">↗ ${tr('öffnen', 'open')}</b><b data-creply="${c.key}" title="${tr('Antwort aus dem Chat einfügen', 'Paste reply from the chat')}">↩ ${tr('Antwort', 'Reply')}</b><b data-cdrop="${c.key}" title="${tr('Diese wartende Frage verwerfen', 'Discard this waiting question')}">✕ ${tr('verwerfen', 'discard')}</b></div>
       ${replyKey === c.key ? `<textarea id="reply-text" placeholder="${tr('Antwort aus dem Chat einfügen · ⌘↵ senden', 'Paste reply from the chat · ⌘↵ to send')}"></textarea>` : ''}</div>`).join('')}</div>`;
@@ -1872,7 +1877,7 @@ function nodeMenuHtml(id: string, isBot: boolean) {
     return `<div class="form"><div class="grp">${tr('Reich von', 'Realm of')} ${esc(n.title)}</div><div class="hint">${tr(`Der Bot darf hier alles (Bash, Python, Code, PDFs, Web): eigener Knoten${kids ? ` + ${kids} Unterknoten` : ''} und die Arbeitsordner. Außerhalb fragt er seinen Chef (dg request), ganz oben dich im Cockpit.`, `The bot may do anything here (bash, Python, code, PDFs, web): its own node${kids ? ` + ${kids} sub-nodes` : ''} and the work folders. Outside, it asks its boss (dg request), at the very top you in the cockpit.`)}</div>
       ${inh.length ? `<div class="hint">${tr('Geerbt', 'Inherited')}: ${inh.map((x) => `<code>${esc(x.d)}</code> (${tr('von', 'from')} ${esc(x.from)})`).join(', ')}</div>` : ''}
       <div class="grp">${tr('Arbeitsordner – gelten für den ganzen Ast, einer pro Zeile', 'Work folders – apply to the whole branch, one per line')}</div><textarea id="reich-dirs" style="min-height:70px" placeholder="~/Projects/my-app">${esc((n.workDirs ?? []).join('\n'))}</textarea>
-      <div class="grp">${tr('Lesefreigaben – Knoten-IDs, deren Ordner dieser Ast lesen (nicht ändern) darf, durch Komma getrennt', 'Read grants – node ids whose folders this branch may read (not change), comma-separated')}</div><input id="reich-read" placeholder="sharon-spitz" value="${esc((n.readGrants ?? []).join(', '))}">
+      <div class="grp">${tr('Lesefreigaben – Knoten-IDs, deren Ordner dieser Ast lesen (nicht ändern) darf, durch Komma getrennt', 'Read grants – node ids whose folders this branch may read (not change), comma-separated')}</div><input id="reich-read" placeholder="node-id" value="${esc((n.readGrants ?? []).join(', '))}">
       <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="reich-priv" ${n.private ? 'checked' : ''}> ${tr('privat – Bots außerhalb dieses Asts sehen und lesen ihn nicht', 'private – bots outside this branch cannot see or read it')}</label>
       <div class="row"><span class="sp"></span><button data-a="reich-save">${tr('Speichern', 'Save')}</button></div></div>`;
   }
@@ -1985,23 +1990,23 @@ function personProfileHtml(n:GraphNode){
  if(n.remote?.network)return '<div class="mhead"><span class="ttl">'+esc(n.title)+'</span><span class="sp"></span><span class="ic path-icon" data-a="focus-path">⇥</span><span class="ic" data-a="close">×</span></div><div class="body person-body"><p>'+esc(n.connectionSkills?.[0]?.label??'')+'</p><p class="hint">'+esc('Shared by '+n.remote.origin+' · read only')+'</p>'+ownerRouteHtml(n)+'</div>';
  const s=S(),requests=n.connectionRequests??[],skills=[...new Set((n.connectionSkills??[]).map(k=>k.label))];
  const profile=n.connectionProfile;
- const headline=profile?.headline||skills.slice(0,3).join(' · ')||'Berufliches Profil noch offen';
+ const headline=profile?.headline||skills.slice(0,3).join(' · ')||tr('Berufliches Profil noch offen','Professional profile still open');
  const related=s.edges.filter(e=>!e.primary&&['FRIEND','KENNT','VATER_VON','FAMILIE','EHE','ELTERNTEIL','HISTORISCHE_VERMITTLUNG'].includes(e.type)&&(e.from===n.id||e.to===n.id)).map(e=>({id:e.from===n.id?e.to:e.from,edge:e}));
  related.sort((a,b)=>Number(b.id===n.connectionVia)-Number(a.id===n.connectionVia)||Number(b.id===satelliteTrail.at(-2))-Number(a.id===satelliteTrail.at(-2))||Number(b.id===root(s))-Number(a.id===root(s))||Number(b.edge.type==='FRIEND')-Number(a.edge.type==='FRIEND'));
  const personLink=(r:typeof related[number])=>{
    const name=nodeById(s,r.id)?.title??r.id;
    const context=r.edge.connectionContext?.at(-1)?.text??'';
-   const relation=r.edge.type==='FRIEND'?'Freundschaft':r.edge.type==='EHE'?'Ehe':r.edge.type==='VATER_VON'||r.edge.type==='FAMILIE'||r.edge.type==='ELTERNTEIL'?'Familie':'Dokumentierte Verbindung';
-   return '<button class="person-neighbour" data-a="person-neighbour" data-person="'+esc(r.id)+'" title="'+esc(context||relation)+'">'+esc(name)+'<small>'+esc(r.id===n.connectionVia?'Über diesen Kontakt · '+relation:relation)+'</small></button>';
+   const relation=r.edge.type==='FRIEND'?tr('Freundschaft','Friendship'):r.edge.type==='EHE'?tr('Ehe','Marriage'):r.edge.type==='VATER_VON'||r.edge.type==='FAMILIE'||r.edge.type==='ELTERNTEIL'?tr('Familie','Family'):tr('Dokumentierte Verbindung','Documented connection');
+   return '<button class="person-neighbour" data-a="person-neighbour" data-person="'+esc(r.id)+'" title="'+esc(context||relation)+'">'+esc(name)+'<small>'+esc(r.id===n.connectionVia?tr('Über diesen Kontakt · ','Via this contact · ')+relation:relation)+'</small></button>';
  };
  const result=requestResults?.personId===n.id?requestResults:null;
- const resultHtml=result?'<div class="person-matches">'+(result.matches.length?result.matches.map(m=>'<button class="person-match" data-a="request-route" data-target="'+esc(m.id)+'"><b>'+esc(m.title)+'</b><small>'+(m.paths.length?m.paths[0].length-1+' Verbindungen':'Kein bestätigter Weg')+'</small></button>').join(''):'Keine passenden Personen gefunden.')+'</div>':'';
- const focus='<span class="ic path-icon" data-a="focus-path" role="button" title="Pfad fokussieren" aria-label="Pfad fokussieren">⇥</span>';
+ const resultHtml=result?'<div class="person-matches">'+(result.matches.length?result.matches.map(m=>'<button class="person-match" data-a="request-route" data-target="'+esc(m.id)+'"><b>'+esc(m.title)+'</b><small>'+(m.paths.length?m.paths[0].length-1+tr(' Verbindungen',' connections'):tr('Kein bestätigter Weg','No confirmed path'))+'</small></button>').join(''):tr('Keine passenden Personen gefunden.','No matching people found.'))+'</div>':'';
+ const focus='<span class="ic path-icon" data-a="focus-path" role="button" title="'+tr('Pfad fokussieren','Focus path')+'" aria-label="'+tr('Pfad fokussieren','Focus path')+'">⇥</span>';
  const day=(at?:string)=>at?new Date(at).toLocaleDateString(LOC(),{day:'numeric',month:'short',year:'numeric'}):'';
  const now=n.connectionNow,need=n.connectionNeed,past=n.connectionNowHistory??[],contact=n.connectionContact??{};
  const know=(r:typeof related[number])=>'<button class="person-know" data-a="person-neighbour" data-person="'+esc(r.id)+'" title="'+esc(r.edge.connectionContext?.at(-1)?.text||(r.id===n.connectionVia?tr('Über diesen Kontakt','Via this contact'):''))+'">'+esc(nodeById(s,r.id)?.title??r.id)+'</button>';
  const reach=([kind,label,icon,value]:string[])=>'<button class="person-reach-btn'+(value?'':' empty')+'" data-a="reach" data-kind="'+kind+'" title="'+esc(value?label+' · '+value:label+' – '+tr('noch nichts hinterlegt, Klick zum Eintragen','nothing stored yet, click to enter'))+'"><i>'+icon+'</i>'+esc(label)+'</button>';
- return '<div class="mhead"><span class="ttl" data-rename="'+esc(n.id)+'">'+esc(n.title)+'</span><span class="sp"></span>'+focus+(n.isBot?'<span class="ic act" data-a="update" title="'+tr('Neues suchen und Stand erneuern','Look for news and renew the status')+'">↻</span><span class="ic act" data-a="personbot" title="'+tr('Zum Bot dieses Kontakts','To this contact\'s bot')+'">🤖</span>':'<span class="ic act" data-a="mkbot" title="'+tr('Kontakt zum Bot aufwerten – er hält dich über diese Person auf dem Laufenden','Promote this contact to a bot – it keeps you up to date about this person')+'">+</span>')+'<span class="ic" data-a="big" title="Vergrößern">⤢</span><span class="ic" data-a="close" title="Schließen">×</span></div>'+
+ return '<div class="mhead"><span class="ttl" data-rename="'+esc(n.id)+'">'+esc(n.title)+'</span><span class="sp"></span>'+focus+(n.isBot?'<span class="ic act" data-a="update" title="'+tr('Neues suchen und Stand erneuern','Look for news and renew the status')+'">↻</span><span class="ic act" data-a="personbot" title="'+tr('Zum Bot dieses Kontakts','To this contact\'s bot')+'">🤖</span>':'<span class="ic act" data-a="mkbot" title="'+tr('Kontakt zum Bot aufwerten – er hält dich über diese Person auf dem Laufenden','Promote this contact to a bot – it keeps you up to date about this person')+'">+</span>')+'<span class="ic" data-a="big" title="'+tr('Vergrößern','Enlarge')+'">⤢</span><span class="ic" data-a="close" title="'+tr('Schließen','Close')+'">×</span></div>'+
  '<div class="person-now" data-a="now-edit" title="'+tr('Klick: Stand ändern','Click: change the status')+'">'+(now?esc(now.text)+'<small>'+esc(day(now.at))+'</small>':'<span class="open">'+esc(headline)+'</span><small>'+tr('Stand von heute noch offen','today\'s status still open')+'</small>')+'</div>'+
  '<div class="person-need'+(need?' has':'')+'" data-a="need-edit" title="'+tr('Klick: Bedarf ändern','Click: change the need')+'"><b>'+tr('Braucht','Needs')+'</b> '+(need?esc(need.text)+'<small>'+esc(day(need.at))+'</small>':requests.length?esc(requests.at(-1)!.text):'<span class="open">'+tr('nichts bekannt','nothing known')+'</span>')+'</div>'+
  '<div class="person-knows"><b>'+tr('Kennt','Knows')+'</b> '+(related.length?related.slice(0,8).map(know).join('')+(related.length>8?'<details><summary>+'+(related.length-8)+'</summary>'+related.slice(8).map(know).join('')+'</details>':''):'<span class="open">'+tr('noch keine bestätigte Verbindung','no confirmed connection yet')+'</span>')+'</div>'+
@@ -2011,16 +2016,16 @@ function personProfileHtml(n:GraphNode){
  (past.length?'<section class="person-section"><h4>'+tr('Frühere Stände','Earlier statuses')+'</h4>'+past.slice().reverse().map(h=>'<p class="person-past"><small>'+esc(day(h.at))+'</small> '+esc(h.text)+'</p>').join('')+'</section>':'')+
  (profile?.bio?'<div class="person-bio">'+esc(profile.bio)+'</div>':'')+
  ownerRouteHtml(n)+
- (skills.length?'<section class="person-section person-plus"><h4><i>+</i> Kompetenzen</h4><div class="person-skill-tags">'+skills.slice(0,12).map(x=>'<span>'+esc(x)+'</span>').join('')+'</div></section>':'')+
+ (skills.length?'<section class="person-section person-plus"><h4><i>+</i> '+tr('Kompetenzen','Skills')+'</h4><div class="person-skill-tags">'+skills.slice(0,12).map(x=>'<span>'+esc(x)+'</span>').join('')+'</div></section>':'')+
  ((n.connectionObservations??[]).length?'<section class="person-section person-notes"><h4>'+tr('Notizen','Notes')+'</h4>'+n.connectionObservations!.slice(-3).reverse().map(o=>'<div class="note-entry"><p><small>'+esc(o.at.slice(0,10))+'</small> '+esc(o.text)+'</p>'+reviewHtml(n,o)+'</div>').join('')+'</section>':'')+
- '<div class="person-history">'+esc(n.summary||'Noch keine Angaben')+'</div>'+
+ '<div class="person-history">'+esc(n.summary||tr('Noch keine Angaben','No details yet'))+'</div>'+
  (profile?.source?'<p class="person-history">'+esc(profile.source)+'</p>':'')+
- '<div class="hint">Kontaktursprung: '+esc(n.connectionOrigin?.text??'Nicht dokumentiert')+'</div>'+
- ((n.connectionObservations??[]).length?'<details><summary>Beobachtungen & Quellen</summary>'+n.connectionObservations!.map(o=>'<p><small>'+esc(o.at.slice(0,10))+'</small> '+esc(o.text)+'</p>').join('')+'</details>':'')+'</details>'+
- (requests.length?'<section class="person-section person-minus"><h4><i>−</i> Gesuche</h4>'+requests.map(q=>'<div class="person-request"><div>'+esc(q.text)+'</div>'+(q.simulation?'<small>Simulation – keine echte Anfrage</small>':'')+'<button data-a="request-activate" data-request="'+esc(q.id)+'">Weg finden</button></div>').join('')+resultHtml+'</section>':'')+
- '<details class="person-section person-settings"><summary>Gesuch hinzufügen</summary><div class="row"><input id="person-request-input" placeholder="Neue Anfrage …"><button data-a="request-add">Speichern</button></div></details>'+
- '<details class="person-section person-settings"><summary>Skill-Farbe & Aktivität bearbeiten</summary><div class="row"><span class="skill-swatch" style="background:'+skillColor(primarySkill(n).sector,primarySkill(n).position)+'"></span><select id="person-sector">'+skillSectors.map(x=>'<option'+(x===primarySkill(n).sector?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select></div><div class="row"><input id="person-primary-skill" value="'+esc(n.connectionPrimarySkill??primarySkill(n).label)+'" placeholder="Hauptskill"><button data-a="skill-save">Speichern</button></div><div class="row"><select id="person-activity-kind"><option value="email">E-Mail</option><option value="call">Telefonat</option><option value="meeting">Treffen</option><option value="message">Nachricht</option><option value="reported">Kürzlicher Kontakt</option><option value="mention">Erwähnung</option><option value="research">Recherche</option></select><button data-a="activity-add">Heute erfassen</button></div></details>'+
- '</div><div class="foot person-note-foot"><div class="livebar" id="livebar" hidden></div><div class="row ask"><textarea id="prompt" rows="2" placeholder="Notiz zu '+esc(n.title)+' …" aria-label="Notiz zum Kontakt"></textarea><button type="button" id="mic" data-a="mic" title="Spracheingabe" aria-label="Spracheingabe">🎤</button><button type="button" data-a="send" title="Notiz speichern" aria-label="Notiz speichern">↑</button></div></div>';
+ '<div class="hint">'+tr('Kontaktursprung: ','Contact origin: ')+esc(n.connectionOrigin?.text??tr('Nicht dokumentiert','Not documented'))+'</div>'+
+ ((n.connectionObservations??[]).length?'<details><summary>'+tr('Beobachtungen & Quellen','Observations & sources')+'</summary>'+n.connectionObservations!.map(o=>'<p><small>'+esc(o.at.slice(0,10))+'</small> '+esc(o.text)+'</p>').join('')+'</details>':'')+'</details>'+
+ (requests.length?'<section class="person-section person-minus"><h4><i>−</i> '+tr('Gesuche','Requests')+'</h4>'+requests.map(q=>'<div class="person-request"><div>'+esc(q.text)+'</div>'+(q.simulation?'<small>'+tr('Simulation – keine echte Anfrage','Simulation – not a real request')+'</small>':'')+'<button data-a="request-activate" data-request="'+esc(q.id)+'">'+tr('Weg finden','Find a path')+'</button></div>').join('')+resultHtml+'</section>':'')+
+ '<details class="person-section person-settings"><summary>'+tr('Gesuch hinzufügen','Add request')+'</summary><div class="row"><input id="person-request-input" placeholder="'+tr('Neue Anfrage …','New request …')+'"><button data-a="request-add">'+tr('Speichern','Save')+'</button></div></details>'+
+ '<details class="person-section person-settings"><summary>'+tr('Skill-Farbe & Aktivität bearbeiten','Edit skill colour & activity')+'</summary><div class="row"><span class="skill-swatch" style="background:'+skillColor(primarySkill(n).sector,primarySkill(n).position)+'"></span><select id="person-sector">'+skillSectors.map(x=>'<option value="'+esc(x)+'"'+(x===primarySkill(n).sector?' selected':'')+'>'+esc(sectorName(x))+'</option>').join('')+'</select></div><div class="row"><input id="person-primary-skill" value="'+esc(n.connectionPrimarySkill??primarySkill(n).label)+'" placeholder="'+tr('Hauptskill','Main skill')+'"><button data-a="skill-save">'+tr('Speichern','Save')+'</button></div><div class="row"><select id="person-activity-kind"><option value="email">'+tr('E-Mail','Email')+'</option><option value="call">'+tr('Telefonat','Phone call')+'</option><option value="meeting">'+tr('Treffen','Meeting')+'</option><option value="message">'+tr('Nachricht','Message')+'</option><option value="reported">'+tr('Kürzlicher Kontakt','Recent contact')+'</option><option value="mention">'+tr('Erwähnung','Mention')+'</option><option value="research">'+tr('Recherche','Research')+'</option></select><button data-a="activity-add">'+tr('Heute erfassen','Log today')+'</button></div></details>'+
+ '</div><div class="foot person-note-foot"><div class="livebar" id="livebar" hidden></div><div class="row ask"><textarea id="prompt" rows="2" placeholder="'+tr('Notiz zu ','Note on ')+esc(n.title)+' …" aria-label="'+tr('Notiz zum Kontakt','Note on the contact')+'"></textarea><button type="button" id="mic" data-a="mic" title="'+tr('Spracheingabe','Voice input')+'" aria-label="'+tr('Spracheingabe','Voice input')+'">🎤</button><button type="button" data-a="send" title="'+tr('Notiz speichern','Save note')+'" aria-label="'+tr('Notiz speichern','Save note')+'">↑</button></div></div>';
 }
 /** One click to the person: opens the owner's own mail, WhatsApp, messages or phone app. Missing details are asked for once and stored on the contact. */
 async function reachPerson(id:string,kind:string,edit=false){
@@ -2102,7 +2107,7 @@ function renderPop() {
       </div></div>`;
   }
   if(html.includes('class="focus-action"')&&html.includes('data-a="close"')){
-    html=html.replace(/<button class="focus-action"[^>]*>[^<]*<\/button>/,'').replace(/<span class="ic" data-a="close"/,'<span class="ic path-icon" data-a="focus-path" role="button" title="Pfad fokussieren" aria-label="Pfad fokussieren">⇥</span><span class="ic" data-a="close"');
+    html=html.replace(/<button class="focus-action"[^>]*>[^<]*<\/button>/,'').replace(/<span class="ic" data-a="close"/,'<span class="ic path-icon" data-a="focus-path" role="button" title="'+tr('Pfad fokussieren','Focus path')+'" aria-label="'+tr('Pfad fokussieren','Focus path')+'">⇥</span><span class="ic" data-a="close"');
   }
   pop.classList.toggle('person-popup',sel.kind==='node'&&showsProfile(sel.id));
   if(sel.kind==='node'){const n=nodeById(s,sel.id);if(n?.isBot&&netPlane()&&n.id!==root(s)&&contactIds.has(n.id)&&!showsProfile(n.id))html+=`<div class="mut person-switch"><b class="lnk" data-a="personview">👤 ${tr('Kontaktprofil ansehen','View contact profile')}</b></div>`;}
@@ -2202,8 +2207,8 @@ async function doAct(a: string, id: string) {
     const st = await (await fetch('/api/ping')).json().catch(() => null) as { phase: string | null } | null;
     const ph = st?.phase ?? null;
     if (ph === 'hin' || ph === 'zurück') { if (confirm(tr('Ein Vox läuft gerade. Stoppen?', 'A ping is running. Stop it?'))) { await postJ('/api/ping', { action: 'stop' }); note(tr('Vox stoppt nach den laufenden Bots.', 'Ping stops after the running bots.')); } return; }
-    if (ph === 'lage' && confirm(tr('Der Census liegt bei dir.\n\nOK = Edictum – Handeln starten (Chefs entscheiden und verteilen Arbeit von oben nach unten).\nAbbrechen = stattdessen einen neuen Census starten.', 'The picture from the last ping is with you.\n\nOK = start Edictum – work (managers decide and delegate from the top down).\nCancel = start a new ping instead.'))) { const r = await postJ('/api/ping', { action: 'back' }); note(r?.text ?? tr('Edictum gestartet.', 'Way back started.')); return; }
-    if (!confirm(tr('Vox · Census starten? Alle Bots aktualisieren sich, außen zuerst, Ebene für Ebene.', 'Start a ping? All bots update, outermost first, level by level.'))) return;
+    if (ph === 'lage' && confirm(voxText(tr('Der Census liegt bei dir.\n\nOK = Edictum – Handeln starten (Chefs entscheiden und verteilen Arbeit von oben nach unten).\nAbbrechen = stattdessen einen neuen Census starten.', 'The picture from the last ping is with you.\n\nOK = start Edictum – work (managers decide and delegate from the top down).\nCancel = start a new ping instead.')))) { const r = await postJ('/api/ping', { action: 'back' }); note(r?.text ?? tr('Edictum gestartet.', 'Way back started.')); return; }
+    if (!confirm(voxText(tr('Vox · Census starten? Alle Bots aktualisieren sich, außen zuerst, Ebene für Ebene.', 'Start a ping? All bots update, outermost first, level by level.')))) return;
     const r = await postJ('/api/ping', { action: 'start', nodeId: root(s) }); note(r?.text ?? tr('Census gestartet.', 'Ping started.'));
     return;
   }
@@ -2385,6 +2390,8 @@ function applyLang() {
   if (rb) { rb.textContent = tr('Regeln', 'Rules'); rb.title = tr('Aktualisieren-Prompt und Arbeitsanweisungen aller Bots', 'Update prompt and work instructions of all bots'); }
   const d3 = document.querySelector('#hud a[href="/3d.html"]') as HTMLElement | null;
   if (d3) d3.title = tr('Bisherige 3D-Ansicht mit allen Details', 'Previous 3D view with all details');
+  const ul = document.getElementById('universe-link');
+  if (ul) { ul.textContent = tr('Universum', 'Universe'); ul.title = tr('Mind als Universum durchfliegen – der ausgewählte Knoten bleibt ausgewählt', 'Fly through Mind as a universe – the selected node stays selected'); }
   const ro = document.getElementById('rotor');
   if (ro) ro.title = tr('Kreis drehen: Regler ziehen oder darüber scrollen · Doppelklick = zurück · auf der Karte: ⌥ + Ziehen', 'Rotate circle: drag the slider or scroll over it · double-click = reset · on the map: ⌥ + drag');
   const cn = document.getElementById('conn');
@@ -2573,7 +2580,7 @@ function hubHtml() {
     <div class="mut">${tr('Oder mit einer Einladung beitreten – dann braucht es keinen Hub-Schlüssel:', 'Or join with an invitation – then no hub key is needed:')}</div>${join}`;
   const shares = h.shares.length ? h.shares.map((x) => `<div class="rrow"><b>${esc(x.title)}</b><span class="mut">${x.own ? tr(`geteilt mit ${esc(x.members.join(', ') || 'noch niemandem')}`, `shared with ${esc(x.members.join(', ') || 'nobody yet')}`) : tr(`von ${esc(x.owner)}${x.ownerOnline ? '' : ' · offline'}`, `from ${esc(x.owner)}${x.ownerOnline ? '' : ' · offline'}`)}</span></div>`).join('') : `<div class="mut">${tr('Noch keine geteilten Äste. Teilen: ⋯ im Knotenfenster → „Ast mit anderem Mind teilen“.', 'No shared branches yet. To share: ⋯ in the node window → "Share branch with another Mind".')}</div>`;
   return `${head}<div class="mut">${esc(h.url)} · ${h.connected ? tr('verbunden ✓', 'connected ✓') : tr('nicht verbunden', 'not connected')}${h.error ? ` · ${esc(h.error)}` : ''}</div>
-    ${h.privateSync && h.privateSync !== 'disabled' ? `<div class="rrow"><button data-r="owner-web">Odeon Cloud öffnen</button><span>State-Sync · ${esc(h.privateSync)}</span></div>` : ''}
+    ${h.privateSync && h.privateSync !== 'disabled' ? `<div class="rrow"><button data-r="owner-web">${tr('Odeon Cloud öffnen', 'Open Odeon Cloud')}</button><span>State-Sync · ${esc(h.privateSync)}</span></div>` : ''}
     <div class="rrow"><input id="r-hub-mcp" readonly value="${esc(h.mcpUrl)}"><b class="lnk" data-r="hub-copy">${tr('Connector-Adresse kopieren', 'Copy connector address')}</b></div>
     <div class="mut">${tr('Diese Adresse in Claude bzw. ChatGPT als Connector eintragen (statt der Tunnel-Adresse). Sie bleibt gleich, solange der Hub läuft.', 'Enter this address as the connector in Claude or ChatGPT (instead of the tunnel address). It stays the same as long as the hub runs.')}</div>
     <div class="rlabel" style="margin-top:10px">${tr('Verbindungen', 'Connections')}</div>
@@ -2665,6 +2672,11 @@ function renderRules() {
   $('rules').innerHTML = `<div class="rwrap">
     <div class="rtop"><h2>${tr('Regeln', 'Rules')}</h2><span class="sp"></span><span class="ic" data-r="close" title="${tr('Schließen (Esc)', 'Close (Esc)')}">×</span></div>
     <div class="rsec">
+      <div class="rlabel">Vox · ${tr('Bezeichnungen','Vocabulary')}</div>
+      <div class="seg rseg"><span class="${voxVocabulary()==='latin'?'on':''}" data-r="vox-vocabulary" data-id="latin">Census · Edictum · Legatio</span><span class="${voxVocabulary()==='public'?'on':''}" data-r="vox-vocabulary" data-id="public">Thinking · Acting · Finding</span></div>
+      <div class="mut">${tr('Persönliche lateinische Namen oder öffentliche Produktbegriffe. Unabhängig von der Sprache; nur in diesem Browser.','Personal Latin names or public product labels. Independent of language; this browser only.')}</div>
+    </div>
+    <div class="rsec">
       <div class="rlabel">${tr('Aktualisieren-Prompt', 'Update prompt')} <span>${tr('– gilt für ↻ an allen Bots', '– applies to ↻ on all bots')}</span></div>
       <textarea id="r-uprompt">${esc(s.updatePrompt ?? defaultUpdatePrompt())}</textarea>
       <div class="rrow"><b class="lnk" data-r="reset">${tr('Standard wiederherstellen', 'Restore default')}</b><span class="sp"></span><button data-r="save-prompt">${tr('Speichern', 'Save')}</button></div>
@@ -2710,9 +2722,9 @@ $('rules').addEventListener('click', async (ev) => {
     case 'owner-web': {
       try {
         await store.saveNow();
-        if(store.dirty || store.conflict) throw Error('Speicherkonflikt');
+        if(store.dirty || store.conflict) throw Error(tr('Speicherkonflikt','Save conflict'));
         const res=await fetch('/api/hub/owner-web',{method:'POST'});
-        if(!res.ok) throw Error('Cloud-Anmeldung nicht verfügbar');
+        if(!res.ok) throw Error(tr('Cloud-Anmeldung nicht verfügbar','Cloud sign-in not available'));
         location.assign((await res.json()).url);
       } catch(e) { note(String(e)); }
       break;
@@ -2786,6 +2798,7 @@ $('rules').addEventListener('click', async (ev) => {
       const el = document.getElementById('r-conn'); if (el) el.innerHTML = connHtml();
       note(tr('Neuer Schlüssel – Adresse im Connector ersetzen.', 'New key – replace the address in the connector.')); break;
     }
+    case 'vox-vocabulary': { setVoxVocabulary(id==='public'?'public':'latin'); renderRules(); break; }
     case 'tts-read': {
       tts = await (await fetch('/api/tts/settings', { method: 'PUT', body: JSON.stringify({ readAloud: id }) })).json();
       const el = document.getElementById('r-tts'); if (el) el.innerHTML = ttsHtml();
@@ -2896,30 +2909,30 @@ function toggleMic() {
 let globalRec:Rec|null=null,globalThread:string|null=null,globalRun:string|null=null,globalVoice=false,globalPreview='',globalQuestion='';
 function installGlobalDock(){
   const dock=document.createElement('section');dock.id='global-dock';
-  dock.innerHTML='<div id="global-answer" hidden><div class="global-answer-head"><b>Mind</b><button id="global-answer-close" aria-label="Antwort schließen">×</button></div><div id="global-answer-body"></div></div><form id="global-form" autocomplete="off"><div class="global-input-shell"><input id="global-prompt" aria-label="Frage an ganz Mind" placeholder="Frag Mind …"><button id="global-submit" type="submit" aria-label="Senden">↑</button></div><button id="global-mode" type="button" title="Spracheingabe" aria-label="Spracheingabe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3M9 22h6"/></svg></button></form><div id="global-transcript" hidden></div>';
+  dock.innerHTML='<div id="global-answer" hidden><div class="global-answer-head"><b>Mind</b><button id="global-answer-close" aria-label="'+tr('Antwort schließen','Close answer')+'">×</button></div><div id="global-answer-body"></div></div><form id="global-form" autocomplete="off"><div class="global-input-shell"><input id="global-prompt" aria-label="'+tr('Frage an ganz Mind','Question to all of Mind')+'" placeholder="'+tr('Frag Mind …','Ask Mind …')+'"><button id="global-submit" type="submit" aria-label="'+tr('Senden','Send')+'">↑</button></div><button id="global-mode" type="button" title="'+tr('Spracheingabe','Voice input')+'" aria-label="'+tr('Spracheingabe','Voice input')+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3M9 22h6"/></svg></button></form><div id="global-transcript" hidden></div>';
   document.body.appendChild(dock);
   const input=$('global-prompt') as HTMLInputElement,form=$('global-form'),mode=$('global-mode') as HTMLButtonElement;
-  const stop=()=>{globalVoice=false;dock.classList.remove('voice');mode.title='Spracheingabe';mode.setAttribute('aria-label','Spracheingabe');$('global-transcript').hidden=true;input.focus();};
+  const stop=()=>{globalVoice=false;dock.classList.remove('voice');mode.title=tr('Spracheingabe','Voice input');mode.setAttribute('aria-label',tr('Spracheingabe','Voice input'));$('global-transcript').hidden=true;input.focus();};
   mode.addEventListener('click',()=>{
     if(globalVoice){if(globalRec)globalRec.stop();stop();return;}
     const Ctor=(window as unknown as {SpeechRecognition?:new()=>Rec;webkitSpeechRecognition?:new()=>Rec}).SpeechRecognition??(window as unknown as {webkitSpeechRecognition?:new()=>Rec}).webkitSpeechRecognition;
-    if(!Ctor){note('Spracheingabe in diesem Browser nicht verfügbar.');return;}
+    if(!Ctor){note(tr('Spracheingabe in diesem Browser nicht verfügbar.','Voice input is not available in this browser.'));return;}
     if(rec)rec.stop();
-    const r=new Ctor();globalRec=r;globalVoice=true;dock.classList.add('voice');mode.title='Aufnahme beenden';mode.setAttribute('aria-label','Aufnahme beenden');
-    $('global-transcript').hidden=false;$('global-transcript').textContent='Sprich jetzt …';
+    const r=new Ctor();globalRec=r;globalVoice=true;dock.classList.add('voice');mode.title=tr('Aufnahme beenden','Stop recording');mode.setAttribute('aria-label',tr('Aufnahme beenden','Stop recording'));
+    $('global-transcript').hidden=false;$('global-transcript').textContent=tr('Sprich jetzt …','Speak now …');
     r.lang=LOC();r.continuous=true;r.interimResults=true;
     const base=input.value.trim()?input.value.trim()+' ':'';
     r.onresult=e=>{if(globalRec!==r)return;let txt='';for(let i=0;i<e.results.length;i++)txt+=e.results[i][0].transcript;input.value=base+txt;$('global-transcript').textContent=input.value;};
-    r.onerror=e=>{note('Spracheingabe: '+e.error);};
+    r.onerror=e=>{note(tr('Spracheingabe: ','Voice input: ')+e.error);};
     r.onend=()=>{if(globalRec===r){globalRec=null;stop();}};
-    try{r.start();}catch{globalRec=null;stop();note('Mikrofon konnte nicht gestartet werden.');}
+    try{r.start();}catch{globalRec=null;stop();note(tr('Mikrofon konnte nicht gestartet werden.','Could not start the microphone.'));}
   });
   form.addEventListener('submit',e=>{e.preventDefault();if(globalVoice)return;void submitGlobalQuery(input);});
   $('global-answer-close').addEventListener('click',()=>{$('global-answer').hidden=true;});
 }
 async function submitGlobalQuery(input:HTMLInputElement){
   const question=input.value.trim();if(!question)return;
-  if(globalRun&&liveRuns.some(r=>r.id===globalRun&&r.status==='läuft')){note('Die vorherige Frage läuft noch.');return;}
+  if(globalRun&&liveRuns.some(r=>r.id===globalRun&&r.status==='läuft')){note(tr('Die vorherige Frage läuft noch.','The previous question is still running.'));return;}
   globalQuestion=question;globalThread='global-'+crypto.randomUUID();globalRun=null;globalPreview='';
   const s=S(),owner=root(s),contacts=people(s);
   const subject=contacts.filter(n=>question.toLowerCase().includes(n.title.toLowerCase())).sort((a,b)=>b.title.length-a.title.length)[0];
@@ -2928,29 +2941,29 @@ async function submitGlobalQuery(input:HTMLInputElement){
   const matches=requestMatches(s,from,query).filter(m=>m.id!==owner);
   const preview=document.createElement('div');
   for(const m of matches.slice(0,4)){
-    const btn=document.createElement('button');btn.className='global-route';btn.textContent=m.title+' · '+(m.paths[0]?m.paths[0].map(id=>nodeById(s,id)?.title??id).join(' → '):'Kein bestätigter Weg')+' · '+m.matchedLabels.join(', ');
-    btn.addEventListener('click',()=>{if(!m.paths.length){note('Kein bestätigter Weg');return;}if(!netPlane()){plane=2;}setFocus(m.id,{from,to:m.id,text:query});});
+    const btn=document.createElement('button');btn.className='global-route';btn.textContent=m.title+' · '+(m.paths[0]?m.paths[0].map(id=>nodeById(s,id)?.title??id).join(' → '):tr('Kein bestätigter Weg','No confirmed path'))+' · '+m.matchedLabels.join(', ');
+    btn.addEventListener('click',()=>{if(!m.paths.length){note(tr('Kein bestätigter Weg','No confirmed path'));return;}if(!netPlane()){plane=2;}setFocus(m.id,{from,to:m.id,text:query});});
     preview.appendChild(btn);
   }
-  globalPreview=matches.length?'Lokale Treffer (Schlüsselwörter, keine KI-Bewertung):':'Keine eindeutigen lokalen Treffer.';
+  globalPreview=matches.length?tr('Lokale Treffer (Schlüsselwörter, keine KI-Bewertung):','Local matches (keywords, no AI rating):'):tr('Keine eindeutigen lokalen Treffer.','No clear local matches.');
   const box=$('global-answer');box.hidden=false;const body=$('global-answer-body');body.replaceChildren();
   const text=document.createElement('p');text.textContent=globalPreview;body.append(text,preview);
-  const answer=document.createElement('div');answer.id='global-ai-answer';answer.textContent='Frage an den Hauptbot …';body.append(answer);
+  const answer=document.createElement('div');answer.id='global-ai-answer';answer.textContent=tr('Frage an den Hauptbot …','Asking the main bot …');body.append(answer);
   try{
-    await store.saveNow();if(store.conflict)throw Error('Speicherkonflikt');
-    const hints=matches.slice(0,8).map(m=>m.title+' | '+m.matchedLabels.join(', ')+' | '+(m.paths[0]?.map(id=>nodeById(s,id)?.title??id).join(' → ')??'kein bestätigter Weg')).join('\n');
-    const r=await fetch('/api/bot/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nodeId:owner,threadId:globalThread,via:'text',text:'Globale Frage an MIND, nur beantworten, keine Daten verändern oder Kontakte anschreiben. Verwende belegte Daten und kennzeichne Unsicherheit. Bei Netzwerkfragen nenne den Weg und warum.\nFrage: '+question+'\nLokale Suchkandidaten (nicht verifiziert):\n'+hints})});
+    await store.saveNow();if(store.conflict)throw Error(tr('Speicherkonflikt','Save conflict'));
+    const hints=matches.slice(0,8).map(m=>m.title+' | '+m.matchedLabels.join(', ')+' | '+(m.paths[0]?.map(id=>nodeById(s,id)?.title??id).join(' → ')??tr('kein bestätigter Weg','no confirmed path'))).join('\n');
+    const r=await fetch('/api/bot/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nodeId:owner,threadId:globalThread,via:'text',text:tr('Globale Frage an MIND, nur beantworten, keine Daten verändern oder Kontakte anschreiben. Verwende belegte Daten und kennzeichne Unsicherheit. Bei Netzwerkfragen nenne den Weg und warum.\nFrage: ','Global question to MIND – only answer, do not change any data or contact anyone. Use documented data and mark uncertainty. For network questions, name the path and why.\nQuestion: ')+question+tr('\nLokale Suchkandidaten (nicht verifiziert):\n','\nLocal search candidates (not verified):\n')+hints})});
     if(!r.ok)throw Error(await r.text());
     const run=await r.json();globalRun=run.id;liveRuns.push(run);input.value='';renderGlobalAnswer();
-  }catch(e){answer.textContent='Hauptbot nicht erreichbar: '+String(e);}
+  }catch(e){answer.textContent=tr('Hauptbot nicht erreichbar: ','Main bot not reachable: ')+String(e);}
 }
 function renderGlobalAnswer(){
   if(!globalThread)return;const answer=document.getElementById('global-ai-answer');if(!answer)return;
   const message=S().botMessages.filter(m=>m.threadId===globalThread&&(m.kind==='antwort'||m.kind==='fehler')).at(-1);
   const run=liveRuns.find(r=>r.id===globalRun);
   if(message){answer.textContent=message.text;answer.classList.remove('pending');}
-  else if(run?.status==='fehlgeschlagen'){answer.textContent='Hauptbot-Lauf fehlgeschlagen. Lokale Treffer bleiben verfügbar.';}
-  else if(run){answer.textContent=(run.model||run.runtime)+' · '+(run.status==='fertig'?'Antwort wird geladen …':'arbeitet …');}
+  else if(run?.status==='fehlgeschlagen'){answer.textContent=tr('Hauptbot-Lauf fehlgeschlagen. Lokale Treffer bleiben verfügbar.','Main bot run failed. Local matches remain available.');}
+  else if(run){answer.textContent=(run.model||run.runtime)+' · '+(run.status==='fertig'?tr('Antwort wird geladen …','Loading answer …'):tr('arbeitet …','working …'));}
 }
 
 async function sendInput() {
@@ -2963,9 +2976,9 @@ async function sendInput() {
     try{
       saveObservation(S(),id,'',v.trim(),[],'','');
       store.dirty=true;await store.saveNow();
-      if(store.conflict||store.offline||store.dirty){note('Notiz nicht bestätigt – Eingabe bleibt erhalten.');return;}
+      if(store.conflict||store.offline||store.dirty){note(tr('Notiz nicht bestätigt – Eingabe bleibt erhalten.','Note not confirmed – your input is kept.'));return;}
       if($('pop').dataset.key==='node:'+id){const field=getInp();if(field&&field.value===v)field.value='';renderPop();}
-      note('Notiz gespeichert. Lokale KI wertet sie aus.');
+      note(tr('Notiz gespeichert. Lokale KI wertet sie aus.','Note saved. Local AI is evaluating it.'));
       const obs=nodeById(S(),id)?.connectionObservations?.find(o=>o.text===v.trim());
       if(obs&&!reviewFor(noteKey(id,obs.at)))void analyzeContactNote(id,obs.at);
     }catch(e){note(String(e));}
@@ -3187,12 +3200,12 @@ $('pop').addEventListener('click', async (ev) => {
     if(a==='request-activate'){
       const q=n.connectionRequests?.find(q=>q.id===t.closest('[data-request]')?.getAttribute('data-request'));
       if(!q)return;const matches=requestMatches(s,n.id,q.text);requestResults={personId:n.id,requestId:q.id,matches};renderPop();
-      const best=matches[0];if(best?.paths.length){setFocus(best.id,{from:n.id,to:best.id,text:q.text});note(best.paths.length+' kürzeste Wege · '+(best.paths[0].length-1)+' Verbindungen');}
+      const best=matches[0];if(best?.paths.length){setFocus(best.id,{from:n.id,to:best.id,text:q.text});note(best.paths.length+tr(' kürzeste Wege · ',' shortest paths · ')+(best.paths[0].length-1)+tr(' Verbindungen',' connections'));}
       return;
     }
     const target=t.closest('[data-target]')?.getAttribute('data-target');
     const q=n.connectionRequests?.find(q=>q.id===requestResults?.requestId);
-    if(target&&q){if(shortestContactRoutes(s,n.id,target).length)setFocus(target,{from:n.id,to:target,text:q.text});else note('Kein bestätigter Weg');}return;
+    if(target&&q){if(shortestContactRoutes(s,n.id,target).length)setFocus(target,{from:n.id,to:target,text:q.text});else note(tr('Kein bestätigter Weg','No confirmed path'));}return;
   }
   if(a==='person-neighbour'){
     const id=t.closest('[data-person]')?.getAttribute('data-person');if(!id||id===root(s))return;
@@ -3620,7 +3633,7 @@ function updatePlaneBtn() {
   let routeInfo=document.getElementById('request-route-info');
   if(!routeInfo){routeInfo=document.createElement('div');routeInfo.id='request-route-info';document.body.appendChild(routeInfo);}
   routeInfo.hidden=!requestRoute||!connectionFocus();
-  if(requestRoute&&connectionFocus()){const routes=requestRoute.path?[requestRoute.path]:shortestContactRoutes(S(),requestRoute.from,requestRoute.to);routeInfo.textContent=requestRoute.text+' | '+(requestRoute.path?'Ausgewählter Weg':routes.length+' kürzeste Wege')+' · '+((routes[0]?.length??1)-1)+' Verbindungen';}
+  if(requestRoute&&connectionFocus()){const routes=requestRoute.path?[requestRoute.path]:shortestContactRoutes(S(),requestRoute.from,requestRoute.to);routeInfo.textContent=requestRoute.text+' | '+(requestRoute.path?tr('Ausgewählter Weg','Selected path'):routes.length+tr(' kürzeste Wege',' shortest paths'))+' · '+((routes[0]?.length??1)-1)+tr(' Verbindungen',' connections');}
   let explanation=document.getElementById('connection-route-explanation');
   if(!explanation){
     explanation=document.createElement('aside');explanation.id='connection-route-explanation';
@@ -3632,7 +3645,7 @@ function updatePlaneBtn() {
     const routes=requestRoute?.path?[requestRoute.path]:requestRoute?shortestContactRoutes(state,from,to):[contactPaths(state,from,to,8)].filter((p):p is string[]=>!!p);
     const name=(id:string)=>nodeById(state,id)?.title??id;
     const heading=document.createElement('strong');
-    heading.textContent=(requestRoute?'Lösungsvorschlag: ':'Kontakt: ')+name(to);
+    heading.textContent=(requestRoute?tr('Lösungsvorschlag: ','Suggested solution: '):tr('Kontakt: ','Contact: '))+name(to);
     const body=document.createElement('p');
     body.textContent=connectionExplanation(state,from,to,routes);
     explanation.replaceChildren(heading,body);
@@ -3640,10 +3653,10 @@ function updatePlaneBtn() {
       const alternatives=document.createElement('div');alternatives.className='route-alternatives';
       const candidates=requestMatches(state,from,requestRoute.text).filter(m=>m.id!==to);
       if(candidates.length){
-        const label=document.createElement('div');label.className='route-alt-heading';label.textContent='Weitere mögliche Treffer';alternatives.appendChild(label);
+        const label=document.createElement('div');label.className='route-alt-heading';label.textContent=tr('Weitere mögliche Treffer','Other possible matches');alternatives.appendChild(label);
         for(const m of candidates.slice(0,3)){
           const item=document.createElement('button');item.type='button';item.className='route-alt-candidate';
-          item.textContent=m.title+' · '+m.matchedLabels.join(', ')+(m.paths.length?' · '+(m.paths[0].length-1)+' Verbindungen':' · kein bestätigter Weg');
+          item.textContent=m.title+' · '+m.matchedLabels.join(', ')+(m.paths.length?' · '+(m.paths[0].length-1)+tr(' Verbindungen',' connections'):tr(' · kein bestätigter Weg',' · no confirmed path'));
           item.disabled=!m.paths.length;
           item.addEventListener('click',()=>{if(requestRoute&&m.paths.length)setFocus(m.id,{from,text:requestRoute.text,to:m.id});});
           alternatives.appendChild(item);
@@ -3736,25 +3749,25 @@ installOrbit();
   /** Really go to a node: right plane (people → Connections), unfold its path, select it, centre and zoom. */
   const voiceGoTo = (id: string): string => {
     const s = S(), n = nodeById(s, id);
-    if (!n) return `Knoten „${id}“ gibt es nicht – nichts geändert.`;
+    if (!n) return tr(`Knoten „${id}“ gibt es nicht – nichts geändert.`, `Node "${id}" does not exist – nothing changed.`);
     $('cockpit').hidden = true; $('rules').hidden = true;
     if (people(s).some((p) => p.id === id)) {
       if (plane !== 2) { plane = 2; try { localStorage.setItem(PLANE_KEY, '2'); } catch { /* */ } }
       if (focusId) setFocus(null);
       // same as clicking the person: the camera flies there, turns with the orbit and zooms in
       sel = { kind: 'node', id }; draw(); followOrbitNode(id); orbitButton(); ensureOrbitFrame();
-      return `Connections: Kamera fährt zu „${n.title}“ und folgt der Person, Profil offen.`;
+      return tr(`Connections: Kamera fährt zu „${n.title}“ und folgt der Person, Profil offen.`, `Connections: camera flies to "${n.title}" and follows the person, profile open.`);
     }
     if (focusId) setFocus(null);
     const p = planeOf(s, id);
     let moved = '';
-    if (mode !== 'ltr' && p >= 0 && p !== plane && !sharedOnPlane(s, id) && !(overview() && pos.has(id))) { plane = p; try { localStorage.setItem(PLANE_KEY, String(p)); } catch { /* */ } moved = ` auf Ebene ${p + 1}`; }
+    if (mode !== 'ltr' && p >= 0 && p !== plane && !sharedOnPlane(s, id) && !(overview() && pos.has(id))) { plane = p; try { localStorage.setItem(PLANE_KEY, String(p)); } catch { /* */ } moved = tr(` auf Ebene ${p + 1}`, ` on plane ${p + 1}`); }
     for (let e = s.edges.find((x) => x.primary && x.to === id); e; e = s.edges.find((x) => x.primary && x.to === e!.from)) collapsed.delete(e.from);
     sel = { kind: 'node', id }; draw();
     const q = pos.get(id);
-    if (!q) return `„${n.title}“ ausgewählt${moved}, ist aber in der aktuellen Ansicht nicht sichtbar.`;
+    if (!q) return tr(`„${n.title}“ ausgewählt${moved}, ist aber in der aktuellen Ansicht nicht sichtbar.`, `"${n.title}" selected${moved}, but not visible in the current view.`);
     Object.assign(view, viewFor([q], 700, 560)); applyView(); placePop(true);
-    return `Zu „${n.title}“ gesprungen${moved}, zentriert und hereingezoomt, Knotenfenster offen.`;
+    return tr(`Zu „${n.title}“ gesprungen${moved}, zentriert und hereingezoomt, Knotenfenster offen.`, `Jumped to "${n.title}"${moved}, centred and zoomed in, node window open.`);
   };
   /** Smooth camera move (ease in-out) to a target view. */
   const tweenView = (to: { k: number; x: number; y: number }, ms = 900) => {
@@ -3771,24 +3784,24 @@ installOrbit();
     const id = c.fly_to ?? c.follow;
     if (id) {
       const s = S(), n = nodeById(s, String(id));
-      if (!n) out.push(`Knoten „${id}“ gibt es nicht`);
+      if (!n) out.push(tr(`Knoten „${id}“ gibt es nicht`, `Node "${id}" does not exist`));
       else if (connectionsView() || people(s).some((p) => p.id === n.id)) out.push(voiceGoTo(n.id));
       else {
         const before = { ...view };
         out.push(voiceGoTo(n.id));
         const q = pos.get(n.id);
-        if (q) { const k = typeof c.zoom === 'number' ? Math.min(3, Math.max(0.25, c.zoom)) : 1.6; Object.assign(view, before); applyView(); tweenView({ k, x: innerWidth / 2 - q.x * k, y: innerHeight / 2 - q.y * k }, Number(c.ms) || 1100); out.push('Kamera fährt hin'); }
+        if (q) { const k = typeof c.zoom === 'number' ? Math.min(3, Math.max(0.25, c.zoom)) : 1.6; Object.assign(view, before); applyView(); tweenView({ k, x: innerWidth / 2 - q.x * k, y: innerHeight / 2 - q.y * k }, Number(c.ms) || 1100); out.push(tr('Kamera fährt hin', 'Camera is flying there')); }
       }
     }
-    if (typeof c.zoom === 'number' && !id) { const k = Math.min(3, Math.max(0.25, c.zoom)), cx = innerWidth / 2, cy = innerHeight / 2; tweenView({ k, x: cx - (cx - view.x) * (k / view.k), y: cy - (cy - view.y) * (k / view.k) }, Number(c.ms) || 800); out.push(`Zoom auf ${k.toFixed(2)}`); }
-    if (typeof c.rotate === 'number') { const cur = connectionsView() ? connectionRot : rot; setRotation(cur + (c.rotate * Math.PI) / 180); out.push(`um ${c.rotate}° gedreht`); }
+    if (typeof c.zoom === 'number' && !id) { const k = Math.min(3, Math.max(0.25, c.zoom)), cx = innerWidth / 2, cy = innerHeight / 2; tweenView({ k, x: cx - (cx - view.x) * (k / view.k), y: cy - (cy - view.y) * (k / view.k) }, Number(c.ms) || 800); out.push(tr(`Zoom auf ${k.toFixed(2)}`, `Zoom to ${k.toFixed(2)}`)); }
+    if (typeof c.rotate === 'number') { const cur = connectionsView() ? connectionRot : rot; setRotation(cur + (c.rotate * Math.PI) / 180); out.push(tr(`um ${c.rotate}° gedreht`, `rotated by ${c.rotate}°`)); }
     if (c.orbit === 'play' || c.orbit === 'pause' || c.orbit === 'stop') {
-      if (!connectionsView()) out.push('Orbit gibt es nur in Connections (Ebene 3)');
-      else { (document.getElementById(`orbit-${c.orbit}`) as HTMLButtonElement | null)?.click(); out.push(`Orbit ${c.orbit === 'play' ? 'läuft' : c.orbit === 'pause' ? 'pausiert' : 'gestoppt'}`); }
+      if (!connectionsView()) out.push(tr('Orbit gibt es nur in Connections (Ebene 3)', 'Orbit only exists in Connections (plane 3)'));
+      else { (document.getElementById(`orbit-${c.orbit}`) as HTMLButtonElement | null)?.click(); out.push(c.orbit === 'play' ? tr('Orbit läuft', 'Orbit running') : c.orbit === 'pause' ? tr('Orbit pausiert', 'Orbit paused') : tr('Orbit gestoppt', 'Orbit stopped')); }
     }
-    if (typeof c.speed === 'number') { const want = c.speed; let best = 0; orbitSpeeds.forEach((v, i) => { if (Math.abs(v - want) < Math.abs(orbitSpeeds[best] - want)) best = i; }); changeOrbitSpeed(best - orbitSpeedIndex); out.push(`Orbit-Tempo ${orbitSpeeds[best]}×`); }
-    if (c.path) { const n = nodeById(S(), String(c.path)); if (n) { if (!netPlane()) plane = 2; setFocus(n.id); out.push(`Verbindungsweg zu „${n.title}“`); } }
-    if (c.reset) { if (focusId) setFocus(null); fit(); out.push('Kamera zurück auf Gesamtbild'); }
+    if (typeof c.speed === 'number') { const want = c.speed; let best = 0; orbitSpeeds.forEach((v, i) => { if (Math.abs(v - want) < Math.abs(orbitSpeeds[best] - want)) best = i; }); changeOrbitSpeed(best - orbitSpeedIndex); out.push(tr(`Orbit-Tempo ${orbitSpeeds[best]}×`, `Orbit speed ${orbitSpeeds[best]}×`)); }
+    if (c.path) { const n = nodeById(S(), String(c.path)); if (n) { if (!netPlane()) plane = 2; setFocus(n.id); out.push(tr(`Verbindungsweg zu „${n.title}“`, `Connection path to "${n.title}"`)); } }
+    if (c.reset) { if (focusId) setFocus(null); fit(); out.push(tr('Kamera zurück auf Gesamtbild', 'Camera back to the full view')); }
     return out.join(' · ');
   };
   vw.__voiceView = (a) => {
@@ -3796,42 +3809,43 @@ installOrbit();
     if (a.camera && typeof a.camera === 'object') done.push(voiceCamera(a.camera as Record<string, unknown>));
     if (a.node) done.push(voiceGoTo(String(a.node)));
     const L = String(a.layout ?? '');
-    if (L === 'circle' || L === 'arc' || L === 'ltr') { mode = L; try { localStorage.setItem(LAYOUT_KEY, mode); } catch { /* */ } setLb(); draw(); fit(); done.push(`Ansicht ${MODES()[mode][1]}`); }
+    if (L === 'circle' || L === 'arc' || L === 'ltr') { mode = L; try { localStorage.setItem(LAYOUT_KEY, mode); } catch { /* */ } setLb(); draw(); fit(); done.push(tr(`Ansicht ${MODES()[mode][1]}`, `View ${MODES()[mode][1]}`)); }
     const LS2 = String(a.lines ?? '');
     if (LS2 === 'curve' || LS2 === 'straight' || LS2 === 'step') { lineStyle = LS2; try { localStorage.setItem(LINES_KEY, lineStyle); } catch { /* */ } setLs(); render(); done.push(LS()[lineStyle][1]); }
-    if (typeof a.plane === 'number') { const to = Math.max(0, Math.min(planeTotal(S()) - 1, Math.round(a.plane) - 1)); if (focusId) setFocus(null); flipPlane(to); done.push(`Ebene ${to + 1}`); }
+    if (typeof a.plane === 'number') { const to = Math.max(0, Math.min(planeTotal(S()) - 1, Math.round(a.plane) - 1)); if (focusId) setFocus(null); flipPlane(to); done.push(tr(`Ebene ${to + 1}`, `Plane ${to + 1}`)); }
     const ids = (v: unknown) => (Array.isArray(v) ? v : v ? [v] : []).map(String);
     const bad: string[] = [];
     for (const id of ids(a.collapse)) nodeById(S(), id) ? collapsed.add(id) : bad.push(id);
     for (const id of ids(a.expand)) nodeById(S(), id) ? collapsed.delete(id) : bad.push(id);
-    if (a.collapse || a.expand) { draw(); done.push('ein-/ausgeklappt'); }
-    if (bad.length) done.push(`unbekannte Knoten: ${bad.join(', ')}`);
+    if (a.collapse || a.expand) { draw(); done.push(tr('ein-/ausgeklappt', 'collapsed/expanded')); }
+    if (bad.length) done.push(tr(`unbekannte Knoten: ${bad.join(', ')}`, `unknown nodes: ${bad.join(', ')}`));
     if (a.highlight !== undefined || a.clear_highlight) {
       voiceHl.clear(); for (const id of ids(a.highlight)) nodeById(S(), id) ? voiceHl.add(id) : bad.push(id);
       voiceDim = !!a.dim_others && voiceHl.size > 0;
       // highlighted nodes must be visible: unfold their paths
       for (const id of voiceHl) for (let e = S().edges.find((x) => x.primary && x.to === id); e; e = S().edges.find((x) => x.primary && x.to === e!.from)) collapsed.delete(e.from);
-      draw(); done.push(voiceHl.size ? `${voiceHl.size} Knoten hervorgehoben${voiceDim ? ', Rest ausgegraut' : ''}` : 'Hervorhebung aufgehoben');
+      draw(); done.push(voiceHl.size ? tr(`${voiceHl.size} Knoten hervorgehoben${voiceDim ? ', Rest ausgegraut' : ''}`, `${voiceHl.size} nodes highlighted${voiceDim ? ', rest greyed out' : ''}`) : tr('Hervorhebung aufgehoben', 'Highlight cleared'));
     }
     if (typeof a.zoom === 'number') { const k = Math.min(3, Math.max(0.25, a.zoom)), cx = innerWidth / 2, cy = innerHeight / 2; view.x = cx - (cx - view.x) * (k / view.k); view.y = cy - (cy - view.y) * (k / view.k); view.k = k; applyView(); done.push(`Zoom ${k.toFixed(2)}`); }
-    else if (a.zoom === 'highlight' && voiceHl.size) { const pts = [...voiceHl].map((id) => pos.get(id)).filter(Boolean) as { x: number; y: number }[]; if (pts.length) { Object.assign(view, viewFor(pts, 520, 420)); applyView(); done.push('auf Hervorgehobenes gezoomt'); } }
+    else if (a.zoom === 'highlight' && voiceHl.size) { const pts = [...voiceHl].map((id) => pos.get(id)).filter(Boolean) as { x: number; y: number }[]; if (pts.length) { Object.assign(view, viewFor(pts, 520, 420)); applyView(); done.push(tr('auf Hervorgehobenes gezoomt', 'zoomed to the highlighted nodes')); } }
     const Z = String(a.zoom ?? '');
-    if (Z === 'fit') { fit(); done.push('alles im Bild'); }
+    if (Z === 'fit') { fit(); done.push(tr('alles im Bild', 'everything in view')); }
     else if (Z === 'in' || Z === 'out') {
       const f = Z === 'in' ? 1.4 : 1 / 1.4, k = Math.min(3, Math.max(0.25, view.k * f));
       const q = sel?.kind === 'node' ? pos.get(sel.id) : undefined; // zoom around the selected node, else the centre
       const cx = q ? q.x * view.k + view.x : innerWidth / 2, cy = q ? q.y * view.k + view.y : innerHeight / 2;
       view.x = cx - (cx - view.x) * (k / view.k); view.y = cy - (cy - view.y) * (k / view.k); view.k = k; applyView();
-      done.push(Z === 'in' ? 'hereingezoomt' : 'herausgezoomt');
+      done.push(Z === 'in' ? tr('hereingezoomt', 'zoomed in') : tr('herausgezoomt', 'zoomed out'));
     }
     const O = String(a.open ?? '');
-    if (O === 'cockpit') { openCockpit(); done.push('Cockpit offen'); } else if (O === 'rules') { openRules(); done.push('Regeln offen'); } else if (O === '3d') { location.href = '/3d.html'; done.push('3D-Ansicht'); }
-    else if (O === 'none') { $('cockpit').hidden = true; $('rules').hidden = true; if (focusId) setFocus(null); sel = null; $('pop').hidden = true; draw(); done.push('alles geschlossen'); }
+    if (O === 'cockpit') { openCockpit(); done.push(tr('Cockpit offen', 'Cockpit open')); } else if (O === 'rules') { openRules(); done.push(tr('Regeln offen', 'Rules open')); } else if (O === '3d') { location.href = '/3d.html'; done.push(tr('3D-Ansicht', '3D view')); }
+    else if (O === 'none') { $('cockpit').hidden = true; $('rules').hidden = true; if (focusId) setFocus(null); sel = null; $('pop').hidden = true; draw(); done.push(tr('alles geschlossen', 'everything closed')); }
     return done.join(' · ');
   };
   vw.__voiceState = () => {
-    const open = [!$('cockpit').hidden && 'Cockpit', !$('rules').hidden && 'Regeln', !$('pop').hidden && sel?.kind === 'node' && `Knotenfenster „${nodeById(S(), sel.id)?.title}“ [${sel.id}]`].filter(Boolean).join(', ');
-    return `Ansicht ${MODES()[mode][1]} (${mode}), Linien ${LS()[lineStyle][1]}, Ebene „${$('plane-btn').textContent}“, Zoom ${view.k.toFixed(2)}${collapsed.size ? `, eingeklappt: ${[...collapsed].slice(0, 12).join(', ')}` : ''}${focusId ? `, Fokus auf ${focusId}` : ''}. Offen: ${open || 'nichts'}.`;
+    const open = [!$('cockpit').hidden && 'Cockpit', !$('rules').hidden && tr('Regeln', 'Rules'), !$('pop').hidden && sel?.kind === 'node' && tr(`Knotenfenster „${nodeById(S(), sel.id)?.title}“ [${sel.id}]`, `Node window "${nodeById(S(), sel.id)?.title}" [${sel.id}]`)].filter(Boolean).join(', ');
+    return tr(`Ansicht ${MODES()[mode][1]} (${mode}), Linien ${LS()[lineStyle][1]}, Ebene „${$('plane-btn').textContent}“, Zoom ${view.k.toFixed(2)}${collapsed.size ? `, eingeklappt: ${[...collapsed].slice(0, 12).join(', ')}` : ''}${focusId ? `, Fokus auf ${focusId}` : ''}. Offen: ${open || 'nichts'}.`,
+      `View ${MODES()[mode][1]} (${mode}), lines ${LS()[lineStyle][1]}, plane "${$('plane-btn').textContent}", zoom ${view.k.toFixed(2)}${collapsed.size ? `, collapsed: ${[...collapsed].slice(0, 12).join(', ')}` : ''}${focusId ? `, focus on ${focusId}` : ''}. Open: ${open || 'nothing'}.`);
   };
   { const cb = document.createElement('a'); cb.href = '#'; cb.textContent = 'Cockpit'; cb.title = tr('Wo du gebraucht wirst, Bei-OK-Liste, Autorun', 'Where you are needed, On-OK list, autorun'); cb.addEventListener('click', (ev) => { ev.preventDefault(); openCockpit(); }); $('rules-btn').before(cb); }
   fetch('/api/health').then((r) => r.json()).then((h) => {
@@ -3858,7 +3872,7 @@ installOrbit();
   const validPath=requestedPath.length>=2&&new Set(requestedPath).size===requestedPath.length&&requestedPath.every(id=>!!nodeById(S(),id))&&requestedPath.slice(1).every((id,i)=>S().edges.some(e=>!e.primary&&['FRIEND','KENNT','VATER_VON','FAMILIE','EHE','ELTERNTEIL','HISTORISCHE_VERMITTLUNG'].includes(e.type)&&((e.from===requestedPath[i]&&e.to===id)||(e.to===requestedPath[i]&&e.from===id))));
   if(validPath){
     plane=2;draw();fit();const to=requestedPath.at(-1)!;
-    setFocus(to,{from:requestedPath[0],to,text:'Ausgewählter Kontaktweg',path:requestedPath});
+    setFocus(to,{from:requestedPath[0],to,text:tr('Ausgewählter Kontaktweg','Selected contact path'),path:requestedPath});
     history.replaceState(null,'',location.pathname);
   }else if(requestedFocus&&nodeById(S(),requestedFocus)){const p=planeOf(S(),requestedFocus);if(p>=0&&p<3)plane=p;draw();fit();setFocus(requestedFocus);history.replaceState(null,'',location.pathname);}
   setInterval(() => refresh(), 1500);

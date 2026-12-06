@@ -1,0 +1,607 @@
+{
+  "sky": {
+    "attrs": [
+      {
+        "name": "position",
+        "size": 3
+      }
+    ],
+    "uniforms": [
+      [
+        "uRes",
+        "vec2"
+      ],
+      [
+        "uTime",
+        "float"
+      ],
+      [
+        "uWarp",
+        "float"
+      ],
+      [
+        "uTan",
+        "float"
+      ],
+      [
+        "uNebK",
+        "float"
+      ],
+      [
+        "uStarStyle",
+        "float"
+      ],
+      [
+        "uArtGrade",
+        "float"
+      ],
+      [
+        "uArtGas",
+        "float"
+      ],
+      [
+        "uArtHalf",
+        "float"
+      ],
+      [
+        "uArtAngle",
+        "float"
+      ],
+      [
+        "uArtCentre",
+        "vec2"
+      ],
+      [
+        "uRight",
+        "vec3"
+      ],
+      [
+        "uUp",
+        "vec3"
+      ],
+      [
+        "uFwd",
+        "vec3"
+      ],
+      [
+        "uCam",
+        "vec3"
+      ],
+      [
+        "uBgA",
+        "vec3"
+      ],
+      [
+        "uBgB",
+        "vec3"
+      ],
+      [
+        "uBgC",
+        "vec3"
+      ],
+      [
+        "uNebOff",
+        "vec2"
+      ],
+      [
+        "uNebSpan",
+        "vec2"
+      ],
+      [
+        "uFarSize",
+        "vec2"
+      ],
+      [
+        "uFarSize2",
+        "vec2"
+      ],
+      [
+        "uHoleSize",
+        "vec2"
+      ],
+      [
+        "uFarK",
+        "float"
+      ],
+      [
+        "uFarK2",
+        "float"
+      ],
+      [
+        "uFarDir",
+        "vec3"
+      ],
+      [
+        "uFarDir2",
+        "vec3"
+      ],
+      [
+        "uVolK",
+        "float"
+      ],
+      [
+        "uVolC",
+        "vec3"
+      ],
+      [
+        "uVolR",
+        "vec2"
+      ],
+      [
+        "uVolS",
+        "vec2"
+      ],
+      [
+        "uVolP",
+        "vec3"
+      ],
+      [
+        "uHole",
+        "vec3"
+      ],
+      [
+        "uHoleAxis",
+        "vec3"
+      ],
+      [
+        "uHoleR",
+        "vec2"
+      ],
+      [
+        "uCentreHole",
+        "vec2"
+      ]
+    ],
+    "textures": [
+      "uArtMap",
+      "uNeb",
+      "uFar",
+      "uFar2",
+      "uHoleTex",
+      "uVol"
+    ]
+  },
+  "bodies": {
+    "attrs": [
+      {
+        "name": "position",
+        "size": 3
+      },
+      {
+        "name": "iPos",
+        "size": 3
+      },
+      {
+        "name": "iVel",
+        "size": 3
+      },
+      {
+        "name": "iA",
+        "size": 4
+      },
+      {
+        "name": "iColor",
+        "size": 3
+      },
+      {
+        "name": "iState",
+        "size": 4
+      },
+      {
+        "name": "iLook",
+        "size": 4
+      },
+      {
+        "name": "iPal1",
+        "size": 3
+      },
+      {
+        "name": "iPal2",
+        "size": 3
+      }
+    ],
+    "uniforms": [
+      [
+        "uRes",
+        "vec2"
+      ],
+      [
+        "uGlow",
+        "float"
+      ],
+      [
+        "uMinPx",
+        "float"
+      ],
+      [
+        "uNear",
+        "float"
+      ],
+      [
+        "uStarStyle",
+        "float"
+      ],
+      [
+        "uWarp",
+        "float"
+      ],
+      [
+        "uMotionScale",
+        "float"
+      ],
+      [
+        "uPrevVP",
+        "mat4"
+      ],
+      [
+        "uTime",
+        "float"
+      ],
+      [
+        "uVoiceRim",
+        "float"
+      ],
+      [
+        "uBlocker",
+        "vec3"
+      ],
+      [
+        "uActive",
+        "vec3"
+      ],
+      [
+        "uSelect",
+        "vec3"
+      ],
+      [
+        "uBgA",
+        "vec3"
+      ],
+      [
+        "uBgB",
+        "vec3"
+      ],
+      [
+        "uBgC",
+        "vec3"
+      ],
+      [
+        "viewMatrix",
+        "mat4"
+      ],
+      [
+        "projectionMatrix",
+        "mat4"
+      ]
+    ],
+    "textures": []
+  },
+  "clouds": {
+    "attrs": [
+      {
+        "name": "position",
+        "size": 3
+      },
+      {
+        "name": "iPos",
+        "size": 3
+      },
+      {
+        "name": "iRS",
+        "size": 2
+      },
+      {
+        "name": "iColor",
+        "size": 3
+      }
+    ],
+    "uniforms": [
+      [
+        "uTime",
+        "float"
+      ],
+      [
+        "uStarNear",
+        "float"
+      ],
+      [
+        "viewMatrix",
+        "mat4"
+      ],
+      [
+        "projectionMatrix",
+        "mat4"
+      ]
+    ],
+    "textures": []
+  },
+  "orbits": {
+    "attrs": [
+      {
+        "name": "position",
+        "size": 3
+      },
+      {
+        "name": "iC",
+        "size": 3
+      },
+      {
+        "name": "iAx",
+        "size": 3
+      },
+      {
+        "name": "iAz",
+        "size": 3
+      },
+      {
+        "name": "iRA",
+        "size": 2
+      }
+    ],
+    "uniforms": [
+      [
+        "uRes",
+        "vec2"
+      ],
+      [
+        "uColor",
+        "vec3"
+      ],
+      [
+        "uDash",
+        "float"
+      ],
+      [
+        "uWidth",
+        "float"
+      ],
+      [
+        "viewMatrix",
+        "mat4"
+      ],
+      [
+        "projectionMatrix",
+        "mat4"
+      ]
+    ],
+    "textures": []
+  },
+  "disc": {
+    "attrs": [
+      {
+        "name": "position",
+        "size": 3
+      },
+      {
+        "name": "uv",
+        "size": 2
+      }
+    ],
+    "uniforms": [
+      [
+        "uFade",
+        "float"
+      ],
+      [
+        "uStarNear",
+        "float"
+      ],
+      [
+        "uCentre",
+        "vec2"
+      ],
+      [
+        "modelMatrix",
+        "mat4"
+      ],
+      [
+        "viewMatrix",
+        "mat4"
+      ],
+      [
+        "projectionMatrix",
+        "mat4"
+      ]
+    ],
+    "textures": [
+      "uMap"
+    ]
+  },
+  "sparks": {
+    "attrs": [
+      {
+        "name": "position",
+        "size": 3
+      },
+      {
+        "name": "iStar",
+        "size": 4
+      }
+    ],
+    "uniforms": [
+      [
+        "uRes",
+        "vec2"
+      ],
+      [
+        "uCentre",
+        "vec2"
+      ],
+      [
+        "uCentreHole",
+        "vec2"
+      ],
+      [
+        "uHalf",
+        "float"
+      ],
+      [
+        "uFade",
+        "float"
+      ],
+      [
+        "uTime",
+        "float"
+      ],
+      [
+        "uWarp",
+        "float"
+      ],
+      [
+        "uStarStyle",
+        "float"
+      ],
+      [
+        "uStarNear",
+        "float"
+      ],
+      [
+        "uMotionScale",
+        "float"
+      ],
+      [
+        "uArtGrade",
+        "float"
+      ],
+      [
+        "uSoftGas",
+        "float"
+      ],
+      [
+        "uCloudOrganic",
+        "float"
+      ],
+      [
+        "uPrevVP",
+        "mat4"
+      ],
+      [
+        "modelMatrix",
+        "mat4"
+      ],
+      [
+        "viewMatrix",
+        "mat4"
+      ],
+      [
+        "projectionMatrix",
+        "mat4"
+      ]
+    ],
+    "textures": [
+      "uMap"
+    ]
+  },
+  "dense": {
+    "attrs": [
+      {
+        "name": "position",
+        "size": 3
+      },
+      {
+        "name": "iStar",
+        "size": 4
+      },
+      {
+        "name": "iRank",
+        "size": 1
+      }
+    ],
+    "uniforms": [
+      [
+        "uRes",
+        "vec2"
+      ],
+      [
+        "uCentre",
+        "vec2"
+      ],
+      [
+        "uCentreHole",
+        "vec2"
+      ],
+      [
+        "uWarp",
+        "float"
+      ],
+      [
+        "uMotionScale",
+        "float"
+      ],
+      [
+        "uStarNear",
+        "float"
+      ],
+      [
+        "uDenseLight",
+        "float"
+      ],
+      [
+        "uDenseCutoff",
+        "float"
+      ],
+      [
+        "uArtGrade",
+        "float"
+      ],
+      [
+        "uDenseLocal",
+        "float"
+      ],
+      [
+        "uHalf",
+        "float"
+      ],
+      [
+        "uNucleus",
+        "float"
+      ],
+      [
+        "uPrevVP",
+        "mat4"
+      ],
+      [
+        "modelMatrix",
+        "mat4"
+      ],
+      [
+        "viewMatrix",
+        "mat4"
+      ],
+      [
+        "projectionMatrix",
+        "mat4"
+      ]
+    ],
+    "textures": [
+      "uMap"
+    ]
+  },
+  "links": {
+    "attrs": [
+      {
+        "name": "position",
+        "size": 3
+      },
+      {
+        "name": "aAlpha",
+        "size": 1
+      }
+    ],
+    "uniforms": [
+      [
+        "uColor",
+        "vec3"
+      ],
+      [
+        "viewMatrix",
+        "mat4"
+      ],
+      [
+        "projectionMatrix",
+        "mat4"
+      ]
+    ],
+    "textures": []
+  }
+}

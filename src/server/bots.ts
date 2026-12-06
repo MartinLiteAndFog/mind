@@ -1324,7 +1324,7 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
       // Look of the node's planet in the universe (world "Weltall"). A bot sets its own node, the owner any node.
       if (!mandate && target !== actor) return { code: 403, text: tr(`dg: das Aussehen setzt ein Bot nur für den eigenen Knoten (${actor}); für andere Knoten ${OWNER()}.`, `dg: a bot sets the look of its own node only (${actor}); other nodes: ${OWNER()}.`) };
       // the catalogue lives with the universe; without it (e.g. a package without the universe) only the form is checked
-      const cat = await import(String('../universe/weltall/planets/index.ts')).then((m: any) => m.PLANETS as { id: string; name: string; description: string; params: { name: string; hint: string }[] }[]).catch(() => null);
+      const cat = await import('../universe/weltall/planets/index.ts').then((m) => m.PLANETS as { id: string; name: string; description: string; params: { name: string; hint: string }[] }[]).catch(() => null);
       const cur = nodeById(s0, target)!.look;
       const list = () => (cat ?? []).map((t) => `- ${t.id} – ${t.name}: ${t.description} Regler: ${t.params.map((p) => `--${p.name} (${p.hint})`).join(', ')}`).join('\n');
       if (!args.length) return { code: 200, text: tr(`Aussehen von ${target}: ${cur ? `${cur.type}${cur.colors?.length ? ' ' + cur.colors.join(',') : ''}${cur.params ? ' ' + Object.entries(cur.params).map(([k, v]) => `${k}=${v}`).join(' ') : ''}` : 'nach Regel'}\nTypen:\n${list() || '(Katalog nicht verfügbar)'}\nansehen: universe.html#schau=<typ>`, `Look of ${target}: ${cur ? cur.type : 'by rule'}\nTypes:\n${list() || '(catalogue not available)'}\nview: universe.html#schau=<type>`) };
