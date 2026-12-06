@@ -34,12 +34,16 @@ float bhFlow(float r,float angle,float v,float t,float speed,float seed,float fr
   return smoothstep(0.23,0.76,large*0.30+fold*0.35+thread*0.24+filament*0.11);
 }
 vec4 bhGas(vec3 p,float t,float detail){
-  float r=length(p.xz),a=atan(p.z,p.x+0.00001);
+  float r=length(p.xz);
+  if(r<=1.02||r>=5.91)return vec4(0.0);
+  float h0=0.075+0.47*exp(-max(0.0,r-1.0)*0.56);
+  if(abs(p.y)>0.0375+2.6*h0)return vec4(0.0);
+  float a=atan(p.z,p.x+0.00001);
   float inlet=smoothstep(1.02,1.36,r);
   float warp=noise3(vec3(p.x*0.45,0.0,p.z*0.45)+7.1)-0.5;
-  float outlet=(1.0-smoothstep(3.35+warp*0.6,7.1+warp*0.6,r))*mix(1.0,0.35,smoothstep(3.0,5.7,r));
+  float outlet=(1.0-smoothstep(2.85+warp*0.5,5.65+warp*0.5,r))*mix(1.0,0.38,smoothstep(2.65,4.7,r));
   float radial=inlet*outlet*pow(max(1.0,r/1.35),-0.48);
-  float h=(0.075+0.39*exp(-max(0.0,r-1.0)*0.46))*(0.9+0.2*warp);
+  float h=h0*(0.9+0.2*warp);
   float y=p.y-0.075*warp;
   float v=y/h;
   float envelope=exp(-0.88*v*v);
@@ -60,13 +64,13 @@ vec4 bhGas(vec3 p,float t,float detail){
   vec3 emiss=base*warmCol*(0.88+0.48*warm+0.42*coreHeat)
            +hot*hotCol*(1.15+0.62*coreHeat)
            +dust*vec3(0.46,0.12,0.024)*(0.26+0.40*dark);
-  // Tiny bright knots embedded in the flow, not foreground stars or UI marks.
-  // Compute them only in the hot inner region and at close range.
-  if(coreHeat>0.20&&detail>0.25){
+  // Sparse glowing knots carried by the inner orbital flow. Periodic
+  // angular coordinate keeps the particles continuous around the seam.
+  if(coreHeat>0.15&&detail>0.25){
     float phase=a-t*1.41/pow(max(r,1.0),1.18);
-    vec3 grain=vec3(cos(phase)*22.0,sin(phase)*22.0,r*23.0+v*5.0);
-    float spark=pow(smoothstep(0.58,0.92,noise3(grain)),2.0);
-    float knots=spark*coreHeat*coreHeat*envelope*radial*detail*0.70;
+    vec3 grain=vec3(cos(phase)*17.0,sin(phase)*17.0,r*15.0+v*3.0);
+    float spark=pow(smoothstep(0.55,0.88,noise3(grain)),2.0);
+    float knots=spark*coreHeat*coreHeat*envelope*radial*detail*1.25;
     emiss+=vec3(1.0,0.99,0.96)*knots;
   }
   return vec4(rho,emiss/max(rho,0.0001));
@@ -74,7 +78,7 @@ vec4 bhGas(vec3 p,float t,float detail){
 vec4 blackHole(vec2 p,float d){
   float aa=clamp(0.85/max(vPx,1.0),0.002,0.28);
   float shadow=1.0-smoothstep(0.985-aa,1.0+aa,d);
-  if(d>7.72)return vec4(0.0);
+  if(d>6.15)return vec4(0.0);
   float inc=clamp(vLook.y,0.055,1.0),side=sqrt(max(0.0,1.0-inc*inc));
   float angle=atan(p.y,p.x+0.00001);
   float t=uTime*0.54;
@@ -83,7 +87,7 @@ vec4 blackHole(vec2 p,float d){
   vec3 c=vec3(1.0,0.97,0.90)*ring*0.70;
   if(detail<0.001){
     float r=length(vec2(p.x,p.y/max(inc,0.13)));
-    float a=smoothstep(1.06,1.4,r)*(1.0-smoothstep(2.0,5.2,r))*0.6;
+    float a=smoothstep(1.06,1.4,r)*(1.0-smoothstep(2.0,4.5,r))*0.6;
     return vec4(c+bhHeat(0.6)*a,max(shadow,a*0.5));
   }
   // Integrate front to back inside the bounding sphere and the thick disk slab.
@@ -91,7 +95,7 @@ vec4 blackHole(vec2 p,float d){
   float tilt=0.105*(1.0-inc);
   vec2 q=mat2(cos(tilt),sin(tilt),-sin(tilt),cos(tilt))*p;
   if(shadow>0.999&&q.y>=-0.10)return vec4(0.0,0.0,0.0,1.0);
-  float zmax=sqrt(max(0.0,7.4*7.4-d*d));
+  float zmax=sqrt(max(0.0,6.0*6.0-d*d));
   float nearZ=min(zmax,(1.02-q.y*side)/inc);
   float farZ=max(-zmax,(-1.02-q.y*side)/inc);
   if(d<1.0)farZ=max(farZ,sqrt(max(0.0,1.0-d*d)));
@@ -123,7 +127,7 @@ vec4 blackHole(vec2 p,float d){
   float profile=smoothstep(-aa,0.09,ar)*(1.0-smoothstep(0.45,1.16,ar));
   vec3 folded=vec3(0.0);float tr=1.0;
   if(profile>0.001&&bend>0.001){
-    float r=1.20+max(0.0,ar)*4.7;
+    float r=1.20+max(0.0,ar)*3.65;
     r+=0.075*noise2(vec2(cos(angle),sin(angle))*6.0+vec2(ar*3.0,t*0.08));
     for(int j=0;j<5;j++){
       float z=(float(j)-2.0)*0.13;
@@ -140,7 +144,7 @@ vec4 blackHole(vec2 p,float d){
   // Leave the central silhouette genuinely black; foreground gas may cross it.
   float alpha=max(shadow,1.0-transmission);
   alpha=max(alpha,(1.0-tr)*profile*(1.0-inc)*0.68);
-  float fade=1.0-smoothstep(7.1,7.6,d);
+  float fade=1.0-smoothstep(5.65,6.08,d);
   c=c/(1.0+max(0.0,max(c.r,max(c.g,c.b))-0.84)*0.85);
   return vec4(min(c,vec3(0.995,0.99,0.97))*fade,alpha);
 }

@@ -14,6 +14,7 @@ import { modeName, vt } from './lang.ts';
 import * as THREE from 'three';
 import type { Universe } from './model.ts';
 import { installCensusBriefing } from './census-briefing.ts';
+import { EventHorizon } from './event-horizon.ts';
 import { installLegatioResults } from './legatio-results.ts';
 
 type Phase = 'hin' | 'lage' | 'zurück' | 'fertig' | 'abgebrochen';
@@ -22,12 +23,15 @@ type Kind = 'ping' | 'ultra' | 'deep';
 interface Ping { id: string; /** which ping (the server may say; default 'ping') */ kind?: Kind; phase: Phase | null; levels: string[][]; level: number; depth: Record<string, number>; running: string[]; done: Record<string, Mark>; /** Legatio: the contacts each legate is working on */ targets?: Record<string, string[]> }
 export interface PingFrame {
   blackHole?: boolean;
+  /** size of the centre body (body 0) in world units – the black hole's own measure for how near the camera is */ centreSize?: number;
   /** ms */ now: number; dt: number; u: Universe; /** positions xyz per body */ P: Float32Array;
   /** per body: x, y on screen (css px), depth (≤ 0 = behind the camera), radius in px */ screen: Float32Array;
   camera: THREE.PerspectiveCamera; w: number; h: number; /** radius the wave runs out to */ reach: number; /** is this a world with a sky? */ on: boolean;
 }
 
 const TAU = Math.PI * 2;
+/** the black hole's music: full from this distance (in sizes of the hole) inwards, silent from HORIZON_ZERO outwards */
+const HORIZON_FULL = 4, HORIZON_ZERO = 220;   // measured: overview ≈ 350, focused on the hole ≈ 13, closest zoom ≈ 2.4
 const TONE = { hin: [176, 214, 255], 'zurück': [255, 216, 168] } as const;        // pale blue out, warm light back
 const TALK = [255, 228, 188] as const;                                             // one bot asking another: warm light
 const WORK = [198, 232, 208] as const;                                             // a bot at work: pale green
@@ -122,6 +126,15 @@ class Sound {
     }
   }
   // ---------- the quiet music of the place, and the beads of the bots at work ----------
+  private horizon: EventHorizon | null = null; private horizonNear = 0;
+  /** the black hole's own music (event-horizon.ts): near = 0 far away … 1 at the horizon */
+  blackHole(near: number) {
+    this.horizonNear = near;
+    const c = this.ready();
+    if (!c) { this.horizon?.update(0, false); return; }
+    if (!this.horizon && near > 0.005) this.horizon = new EventHorizon(c, this.out!);
+    this.horizon?.update(near, true);
+  }
   private mus: GainNode | null = null; private nextNote = 0; private nextChord = 0; private step = 0; private walk = 4; private lastBead = 0;
   /** one voice of a chord: two soft oscillators a hair apart, swelling in over seconds and leaving as slowly */
   private pad(f: number, gain: number, at: number, pan: number) {
@@ -135,7 +148,7 @@ class Sound {
   music(now: number, on: boolean) {
     const c = this.ready(); if (!c) return;
     if (!this.mus) { const g = c.createGain(), lp = c.createBiquadFilter(); g.gain.value = 0; lp.type = 'lowpass'; lp.frequency.value = 1700; g.connect(lp); lp.connect(this.out!); this.mus = g; this.nextChord = now + 1500; }
-    this.mus.gain.setTargetAtTime(on ? 1 : 0, c.currentTime, 1.5);
+    this.mus.gain.setTargetAtTime(on ? 1 - 0.9 * Math.min(1, this.horizonNear * 1.6) : 0, c.currentTime, 1.5);   // near the black hole its own music takes over
     if (!on) return;
     if (now >= this.nextChord) {
       this.nextChord = now + 13000 + Math.random() * 3000;
@@ -628,6 +641,14 @@ readerBtn.setAttribute('aria-label',readerBtn.title); readerBtn.disabled=readerM
     legatioResults.frame(f.screen[0],f.screen[1]-Math.max(0,f.screen[3]),f.screen[2]>0,f.w,f.h);
     // the place plays: a quiet ground, and one glass bead for every thought of a bot at work – more bots, denser, never louder
     sound.music(now, f.on);
+    // the black hole: the nearer the camera, the fuller its music (distance counted in sizes of the hole, on a log scale)
+    { let near = 0;
+      if (f.blackHole && f.on && f.centreSize && f.centreSize > 0) {
+        const d = Math.hypot(f.camera.position.x - f.P[0], f.camera.position.y - f.P[1], f.camera.position.z - f.P[2]) / f.centreSize;
+        near = 1 - Math.max(0, Math.min(1, Math.log(Math.max(d, HORIZON_FULL) / HORIZON_FULL) / Math.log(HORIZON_ZERO / HORIZON_FULL)));
+        (window as unknown as { __horizon?: object }).__horizon = { d, near };
+      }
+      sound.blackHole(near); }
     { const dtS = Math.min(0.1, Math.max(0, (now - beadAt) / 1000)); beadAt = now;
       const busy = ping && (ping.phase === 'hin' || ping.phase === 'zurück') ? 2 : 0, n = work.size + busy;
       if (f.on && n > 0) {

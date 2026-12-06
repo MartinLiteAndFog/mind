@@ -604,7 +604,7 @@ function goTo(i: number, wide = false, remember = true): boolean {
   const b = u.bodies[i];
   const fixed = motion.view?.(i);                       // a constellation is looked at from its own side
   if (fixed) fly({ follow: i, dist: fixed.dist, yaw: fixed.yaw, pitch: fixed.pitch });
-  else if (world.id==='weltall' && blackHoleEnabled && b.id==='owner' && !wide) fly({follow:i,dist:frameDist(motion.size[i]*6.4),pitch:0.23});
+  else if (world.id==='weltall' && blackHoleEnabled && b.id==='owner' && !wide) fly({follow:i,dist:frameDist(motion.size[i]*5.05),pitch:0.23});
   else if (world.far?.some((f) => f.anchor === b.id)) fly({ follow: i, dist: frameDist(b.radius * 9), pitch: 0.32 });   // a contact that is a wormhole: with the bent space around it
   else fly({ follow: i, dist: bodyDist(b, wide), pitch: swims() ? 0.2 : b.children.length || wide ? 0.5 : 0.22 });
   // stay in the show case (with its knobs and colours) while looking around in it
@@ -1099,7 +1099,7 @@ function frame(now: number) {
     worldScene?.update(P, P2, dt, camera);
     updateLabels(cssW, cssH, (z) => f / Math.max(z, 1e-3));
     mark.frame({ now, u, screen, w: cssW, h: cssH, selected, on: !swims(),leaders:orbitLeaders,blackHole:centreActive });
-    ping.frame({ now, dt, u, P, screen, camera, w: cssW, h: cssH, reach: motion.disc ? motion.disc.half * 0.8 : motion.radius, on: !swims(), blackHole:centreActive });
+    ping.frame({ now, dt, u, P, screen, camera, w: cssW, h: cssH, reach: motion.disc ? motion.disc.half * 0.8 : motion.radius, on: !swims(), blackHole:centreActive, centreSize: motion.size[0] });
   }
   renderer.render(scene, camera);
   ping.after();
