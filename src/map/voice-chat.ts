@@ -2,12 +2,12 @@
 // subtitles below it (last sentence clear, the one before greyed, the third barely visible), and an invisible
 // text zone with a blinking caret for the rare typed question. While Claude works the owner node spins green.
 // Server: /api/claude/* (Claude + Mind tools), /api/stt (Whisper/ElevenLabs), /api/tts (ElevenLabs Flash).
-type Msg = { role: 'user' | 'assistant'; content: string };
+type Msg = { role: 'user' | 'assistant'; content: string; at?: number };
 type Settings = { hasKey: boolean; key: string; model: string; models: { id: string; label: string }[]; stt: string };
 type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
 export type VoiceBridge = { refresh: () => void; select: (id: string) => void; setBusy: (b: boolean) => void };
 
-const STORE = 'mind-claude-chat';
+const STORE = 'mind-claude-chat-clean-v1';
 const CSS = `
 #global-dock{display:none!important}
 #voice-ring{cursor:pointer}
@@ -94,6 +94,19 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const ring = () => document.querySelector('#vc-mini #voice-ring');
 
 function save() { try { localStorage.setItem(STORE, JSON.stringify(msgs.slice(-60))); } catch { /* */ } }
+/** Short-term memory = the current conversation only: the run of messages with no pause over 20 min, max 16.
+ *  Older talk stays in the transcript to read, but Claude no longer gets it (lasting things live in Zep). */
+const GAP = 20 * 60000;
+function context(): Msg[] {
+  const out: Msg[] = []; let next = Date.now();
+  for (let i = msgs.length - 1; i >= 0 && out.length < 16; i--) {
+    const at = msgs[i].at ?? 0;
+    if (next - at > GAP) break;
+    out.unshift({ role: msgs[i].role, content: msgs[i].content }); next = at;
+  }
+  while (out.length && out[0].role !== 'user') out.shift();
+  return out;
+}
 function load() { try { msgs = JSON.parse(localStorage.getItem(STORE) ?? '[]'); } catch { msgs = []; } }
 
 function setPhase(p: Phase) {
@@ -324,8 +337,9 @@ async function playLoop() {
       await new Promise((res) => setTimeout(res, Math.min(6000, 600 + text.length * 55)));
     }
   }
+  if (gen !== speakGen) return;
   speaking = false;
-  if (gen === speakGen) afterTurn();
+  afterTurn();
 }
 function stopSpeaking() { speakGen++; speakQueue = []; speakTexts = []; curAudio?.pause(); try { speechSynthesis.cancel(); } catch { /* */ } speaking = false; }
 function afterTurn() {
@@ -340,7 +354,7 @@ async function ask(text: string) {
   if (!settings?.hasKey) { showKeyBox(); return; }
   stopSpeaking();
   busy = true;
-  msgs.push({ role: 'user', content: text }); save();
+  msgs.push({ role: 'user', content: text, at: Date.now() }); save();
   if (conversation) setTimeout(() => startListening(true), 0); // you can talk over Claude
   pushSub(text, 'me');
   setPhase('thinking');
@@ -357,7 +371,7 @@ async function ask(text: string) {
   };
   abortChat = new AbortController();
   try {
-    const r = await fetch('/api/claude/chat', { method: 'POST', signal: abortChat.signal, body: JSON.stringify({ messages: msgs, model: settings.model, screen: (window as unknown as { __voiceState?: () => string }).__voiceState?.() ?? '' }) });
+    const r = await fetch('/api/claude/chat', { method: 'POST', signal: abortChat.signal, body: JSON.stringify({ messages: context(), cleanSession: true, model: settings.model, screen: (window as unknown as { __voiceState?: () => string }).__voiceState?.() ?? '' }) });
     const reader = r.body!.getReader(); const dec = new TextDecoder(); let buf = '';
     for (;;) {
       const { value, done } = await reader.read();
@@ -368,6 +382,7 @@ async function ask(text: string) {
         const line = buf.slice(0, i); buf = buf.slice(i + 2);
         if (!line.startsWith('data: ')) continue;
         const ev = JSON.parse(line.slice(6));
+        if (myTurn !== turnId) continue;
         if (ev.t === 'delta') { answer += ev.d; pending += ev.d; flush(false); }
         else if (ev.t === 'ui') {
           const reply = (b: { result: string; image?: string }) => fetch('/api/claude/ui-result', { method: 'POST', body: JSON.stringify({ id: ev.id, ...b }) }).catch(() => {});
@@ -382,10 +397,11 @@ async function ask(text: string) {
       }
     }
   } catch (e) { if ((e as Error).name !== 'AbortError') error = `Verbindung: ${(e as Error).message}`; }
+  if (myTurn !== turnId) return;
   abortChat = null;
   flush(true);
   answer = answer.trim();
-  if (answer) { msgs.push({ role: 'assistant', content: answer }); save(); }
+  if (answer) { msgs.push({ role: 'assistant', content: answer, at: Date.now() }); save(); }
   if (myTurn !== turnId) return; // silenced meanwhile
   if (error) err(error);
   busy = false;
@@ -416,7 +432,7 @@ function frame() {
 async function ensureMic(): Promise<boolean> {
   if (stream) return true;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false, channelCount: 1, sampleRate: 48000 } });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 } });
     actx ??= new AudioContext();
     micAn = actx.createAnalyser(); micAn.fftSize = 1024; actx.createMediaStreamSource(stream).connect(micAn);
     return true;
@@ -448,7 +464,7 @@ function startListening(barge = false) {
     const l = level(micAn), now = performance.now();
     if (!ctl.live) {
       // watching while Claude talks: interrupt only on clear, sustained speech (echo stays below)
-      if (l > 0.075) { loudSince ||= now; if (now - loudSince > 260) { ctl.live = true; spoke = true; started = now; interrupt(); } } else loudSince = 0;
+      if (l > 0.022) { loudSince ||= now; if (now - loudSince > 100) { ctl.live = true; spoke = true; started = now; interrupt(); } } else loudSince = 0;
       return;
     }
     if (l > 0.028) { if (!spoke) started = now; spoke = true; quietSince = 0; }

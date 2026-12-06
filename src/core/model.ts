@@ -34,8 +34,12 @@ export interface GraphNode {
   connectionNeed?: {text:string;at:ISO;by?:string};
   connectionNowHistory?: {text:string;at:ISO;by?:string}[];
   /** Ways to reach the person with one click; entered by the owner, never by bots. */
-  connectionContact?: {email?:string;phone?:string};
+  connectionContact?: {email?:string;phone?:string;linkedin?:string};
   connectionCloseness?: 1|2|3|4|5; // personal proximity, independent of skill sector
+  /** Legatio: when a legate last researched this contact. */
+  connectionResearched?: {at:ISO;by:string};
+  /** Legatio: a contact a legate found – a suggestion until the owner or the network bot confirms it. */
+  connectionSuggested?: {at:ISO;by:string;source:string};
   connectionVia?: string; // explicitly indirect contact, no direct owner spoke
   connectionHighlight?: boolean;
   connectionTopics?: {label:string;source:string;at:ISO}[];
@@ -49,6 +53,14 @@ export interface GraphNode {
   isBot?: boolean; // node works as a bot (green ring)
   /** Work instruction of the zone (management protocol), applies downwards. */
   instruction?: { text: string; at: ISO; by: string };
+  /** the government bot: may change the ground rules itself (with a reason) and, in an emergency, a work instruction outside its branch */
+  /** Legate: a worker bot under Network that researches contacts and looks for new ones during a Legatio. */
+  legate?: boolean;
+  government?: boolean;
+  /** the antechamber: checks once, with a strong model, what weaker bots want to put before the owner */
+  cockpitGate?: boolean;
+  /** work instruction before the last emergency change by the government (for undoing) */
+  instructionPrev?: { text: string; at: ISO; by: string; reason: string };
   /** Short status: positive to-dos (successes, things to build on) and negative ones (problems), each with a short why. */
   todos?: { pos: string[]; neg: string[]; at: ISO; by: string };
   /** Best variant of the node's own strategy (place 1) plus the next two (grey), ranked by the inherited bestRule. */
@@ -60,11 +72,17 @@ export interface GraphNode {
   plane?: number;
   /** "On OK I will …" – next action the bot carries out on approval (max. 8 words). */
   okNext?: { text: string; at: ISO; by: string };
+  /** Own look of the node's body in the universe (world "Weltall": planet type from src/universe/weltall/planets,
+   *  up to two colours "#rrggbb", knobs 0..1 by name). Set by the bot itself or the owner with `dg set-look`. */
+  look?: { type: string; colors?: string[]; params?: Record<string, number>; at: ISO; by: string };
   /** OK budget per day (assigned by the boss; the owner's root uses GraphState.okPool) and today's usage. */
   okBudget?: number;
   okUsed?: { day: string; n: number };
   /** Human blocker: the owner is needed here (decision, access, data …). */
-  blocker?: { text: string; at: ISO; by: string };
+  blocker?: { text: string; at: ISO; by: string; /** who checked it before it reached the owner (gate) */ reviewedBy?: string; /** the gate could not check it */ unreviewed?: boolean; changedAt?: ISO;
+    /** the question in one sentence a layman understands */ question?: string; /** what the bot recommends */ recommendation?: string;
+    /** why the chief cannot decide it (one of RESERVED in bots.ts) */ reserve?: string; /** files in the node folder to show in the audience */ show?: string[];
+    /** the owner moved on in an audience: the bot decides itself what becomes of it */ heardAt?: ISO };
   /** Work folders (absolute or ~/…) in which the bots of this branch may work – apply to all child nodes. */
   workDirs?: string[];
   /** Read grants: node ids whose folders the bots of this branch may read (not write). */
@@ -193,12 +211,16 @@ export interface AgentProfile {
   instructions: string;
   /** Several models for one bot: first = chair (forms the consensus and writes). */
   members?: BotMember[];
+  /** How several members work: 'konsens' (default: all answer, chair decides) or 'backup' (first answers; the next only steps in if it fails). */
+  team?: 'konsens' | 'backup';
   /** Thinking level (claude --effort) and access level of the bot runs. */
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
   /** obsolete (before the realm model) – no longer evaluated. */
   access?: 'knoten' | 'lesen' | 'voll';
   /** Sending email (also reply/forward, Drive sharing, calendar invitations): only after OK (default) or permanently allowed. */
   mailSend?: 'ok' | 'immer';
+  /** Own calendar: create/update events without a separate OK (no invitations to others – that stays under mailSend). */
+  calendarWrite?: boolean;
   /** Memory: running Claude session (continued with --resume) and section counter. */
   session?: { id: string; startedAt: ISO; runs: number } | null;
   section?: number;
@@ -206,7 +228,7 @@ export interface AgentProfile {
   chatUrl?: string;
 }
 
-export interface BotMember { runtime: 'claude' | 'codex' | 'test' | 'chat' | 'local'; model: string; chatModel?: string }
+export interface BotMember { runtime: 'claude' | 'claude-api' | 'codex' | 'test' | 'chat' | 'local'; model: string; chatModel?: string }
 
 export type TaskStatus = 'wartend' | 'läuft' | 'fertig' | 'fehlgeschlagen';
 
@@ -267,6 +289,12 @@ export interface GraphState {
   updatePrompt?: string;
   /** System-wide ground rules, apply to every bot run. */
   globalInstruction?: string;
+  /** earlier versions of the ground rules, newest last (for the owner's veto: dg rules-undo) */
+  rulesHistory?: { text: string; at: ISO; by: string; reason: string }[];
+  /** Cap for ping runs: Claude bots run on this model during a ping (saves budget while testing); unset = each bot's own model. */
+  pingModel?: string;
+  /** Ping (whole-map update in two passes): what the return pass needs to know after a restart. */
+  ping?: { id: string; root: string; phase: 'hin' | 'lage' | 'zurück' | 'fertig' | 'abgebrochen'; startedAt: ISO; lageAt?: ISO; endedAt?: ISO; rules?: string; blockers?: Record<string, string>; briefing?: { nodeId: string; runId: string; path: string }; edictum?: { levels: string[][]; depth: Record<string,number>; done: Record<string, "ok" | "unverändert" | "fehler" | "übersprungen">; replies: Record<string,string>; skipReasons?: Record<string,string> }; census?: { levels: string[][]; depth: Record<string, number>; done: Record<string, "ok" | "unverändert" | "fehler" | "übersprungen">; replies: Record<string, string> } };
   /** Language of the interface and the bot instructions (default: en). */
   lang?: 'de' | 'en';
   /** First-time setup completed (name, ground rules, zones). */

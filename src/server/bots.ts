@@ -1,5 +1,9 @@
 // Bot runtime: runs a node bot as a local agent process (claude / codex / test).
 // Bots work in data/nodes/<id>/ (own CLAUDE.md / AGENTS.md) and change the graph only via `dg`.
+import { logEvent, statsText, runsSince, setMessageSource, fmtUsd, readUsageRows, priceRow } from './daylog.ts';
+import { reconcileDay, recordBilling } from './billing.ts';
+import { meterStart, meterFlush, meterMessage, meterResult, meterCodex, meterRequest, runCtx, roundOf, type Round, type Billing } from './usage-meter.ts';
+import { MAX_PAGES, startReadJob, waitReadJob } from './page-reader.ts';
 import { localTools, runLocalTool } from './local-tools.ts';
 import { addLocalContact } from '../core/network-sharing.ts';
 import { askRemote, shareBranch, unshareBranch, leaveShare, hubStatus, setHub, syncShares, connectLink, contacts, removeContact, acceptLink, shareWith } from './hub.ts';
@@ -13,7 +17,7 @@ import { isResearchNode, pushResearch, pendingResearch, researchStatus, askWhy, 
 import { DATA_DIR, readState, writeState } from './store.ts';
 import { normalize } from '../core/io.ts';
 import { starterState } from '../core/seed.ts';
-import { nodeById, children, ancestors, descendants, addChild, touch, runsUnder, fmtEur, fmtPct, removeBranch, restoreBranch } from '../core/graph.ts';
+import { nodeById, children, ancestors, descendants, addChild, addCrossLink, touch, runsUnder, fmtEur, fmtPct, removeBranch, restoreBranch } from '../core/graph.ts';
 import { logName, WRITE_CMDS, checkPartnerRunCmd, checkPartnerTarget } from './share-write.ts';
 import { now, defaultUpdatePrompt, contactUpdatePrompt, DEFAULT_OK_POOL, okDay, planeName, type GraphState, type BotMessage, type BotMember, type BestEntry } from '../core/model.ts';
 import { parseBest, bestRuleFor, bestLine } from '../core/best.ts';
@@ -31,6 +35,7 @@ const MAX_DEPTH = 3; // max. chain: bot asks bot asks bot
 export const updatePromptOf = (s: GraphState) => s.updatePrompt?.trim() || defaultUpdatePrompt();
 /** A contact = any node below the network branch. Their bots renew the person's status instead of running the general update rule. */
 export function isContact(s: GraphState, id: string): boolean {
+  if (nodeById(s, id)?.legate) return false;
   for (let cur = id, i = 0; i < 20; i++) { const e = s.edges.find((x) => x.primary && x.to === cur); if (!e) return false; if (e.from === 'netzwerken') return true; cur = e.from; }
   return false;
 }
@@ -42,14 +47,21 @@ const kindLabel = (k: string) => tr(k, ({ vorschlag: 'proposal', antwort: 'answe
 const decLabel = (k: string) => tr(k, ({ entscheidung: 'decision', annahme: 'assumption', korrektur: 'correction' } as Record<string, string>)[k] ?? k);
 const statusLabel = (k: string) => tr(k, ({ 'läuft': 'running', fertig: 'done', fehlgeschlagen: 'failed' } as Record<string, string>)[k] ?? k);
 
-export type Runtime = 'claude' | 'codex' | 'test' | 'chat' | 'local';
+export type Runtime = BotMember['runtime'];
+
+// old usage records (v1) are matched to runs and rounds through the bot messages
+setMessageSource(() => ((readState() as { botMessages?: unknown[] } | null)?.botMessages ?? []) as never);
 
 export interface RunInfo {
   id: string; nodeId: string; from: string; threadId: string; edgeId: string | null; depth: number;
   status: 'läuft' | 'fertig' | 'fehlgeschlagen'; runtime: Runtime; model: string; startedAt: string; endedAt?: string;
   reply?: string; error?: string;
   steps: { at: string; text: string }[];
+  /** usage attribution: the run whose `dg` command started this one, and the Vox/Legatio round it belongs to */
+  parentRunId?: string | null; round?: Round | null; roundId?: string | null;
 }
+const threadRound = new Map<string, { round: Round | null; roundId: string | null }>();
+const billingOf = (rt: string): Billing => rt === 'claude-api' ? 'api' : rt === 'claude' || rt === 'codex' || rt === 'chat' ? 'abo' : 'unbekannt';
 
 export const runs = new Map<string, RunInfo>();
 const procs = new Map<string, Set<import('node:child_process').ChildProcess>>();
@@ -286,6 +298,77 @@ export function extractOk(reply: string): string | null {
   return t && t.length <= 160 ? t : null;
 }
 
+/** Opus class and above: thorough enough to be the one careful look before something reaches the owner. */
+const strongBot = (s: GraphState, id: string) => { const m = membersFor(s, id)[0]; return m?.runtime === 'claude' && /opus|fable/.test(m.model ?? ''); };
+/** Gate before the cockpit: whatever a weaker bot wants to put before the owner is checked once by a strong one –
+ *  the nearest strong chief, otherwise the antechamber bot (dg gate). Talking stays free; only the hand-over is checked.
+ *  Fails open: if nobody can check (no reviewer, depth, error), the item still reaches the owner, marked as unchecked. */
+type GateResult = { ok: boolean; text: string; by?: string; unreviewed?: boolean; recommendation?: string };
+
+/** What only the owner decides; everything else the chief of a bot decides (dg block --vorbehalt <key>). [de, en] */
+const RESERVED: Record<string, [string, string]> = {
+  geld: ['Geld, Konten, Zahlungen', 'money, accounts, payments'],
+  privat: ['Privates', 'private matters'],
+  aussen: ['alles nach außen (Mails, Posts, Teilen, Verträge, Versand)', 'anything going outside (mails, posts, sharing, contracts, sending)'],
+  loeschen: ['Löschen', 'deleting'],
+  bots: ['Bots anlegen oder stilllegen', 'creating or retiring bots'],
+  zugang: ['persönliche Zugänge, Logins, Konten anlegen', 'personal access, logins, creating accounts'],
+  technik: ['technisch nur von ihm lösbar (Systemeinstellung, Gerät, Sperre)', 'technically only he can do it (system setting, device, lock)'],
+};
+const reservedList = () => Object.entries(RESERVED).map(([k, v]) => `${tr(v[0], v[1])} (\`${k}\`)`).join(', ');
+const blockUsage = () => tr(
+  `Form: dg block "<Frage in einem Satz, die ein Laie ohne Vorwissen versteht: was ${OWNER()} tun oder entscheiden soll>" --empfehlung "<was du empfiehlst, ein Satz>" [--vorbehalt <art> --warum "<warum dein Chef es nicht entscheiden kann>"] [--zeige <datei im Knotenordner>]\nKeine Knoten-IDs, keine unerklärten Abkürzungen (schreib sie aus oder erklär sie in Klammern).\nHast du einen Chef unter ${OWNER()}, entscheidet der – außer bei: ${reservedList()}. Ohne --vorbehalt und --warum geht die Frage an deinen Chef, und es entsteht kein Blocker.`,
+  `Form: dg block "<question in one sentence a layman understands: what ${OWNER()} should do or decide>" --empfehlung "<your recommendation, one sentence>" [--vorbehalt <kind> --warum "<why your chief cannot decide it>"] [--zeige <file in the node folder>]\nNo node ids, no unexplained abbreviations.\nIf you have a chief below ${OWNER()}, the chief decides – except: ${reservedList()}. Without --vorbehalt and --warum the question goes to your chief and no blocker is set.`);
+/** split `--flag value` pairs (a flag may repeat) from the rest */
+function takeFlags(args: string[], names: string[]): { rest: string[]; flags: Record<string, string[]> } {
+  const rest: string[] = [], flags: Record<string, string[]> = {};
+  for (let i = 0; i < args.length; i++) {
+    if (names.includes(args[i]) && i + 1 < args.length) { (flags[args[i]] ??= []).push(args[++i]); continue; }
+    rest.push(args[i]);
+  }
+  return { rest, flags };
+}
+/** A question for the owner must read without prior knowledge: no node ids, no unexplained abbreviations. Returns the complaint or null. */
+const PLAIN_ABBR = new Set(['OK', 'PDF', 'EU', 'USA', 'UK', 'KI', 'AI', 'CEO', 'DE', 'EN', 'ID', 'URL', 'E-Mail', 'GmbH', 'AG', 'TV', 'PC', 'IT']);
+function unreadable(s: GraphState, t: string): string | null {
+  if (/`/.test(t)) return tr('keine Code-Schreibweise (Backticks) – sag es in Worten.', 'no code notation (backticks) – say it in words.');
+  for (const tok of t.match(/[a-z0-9]+(?:[-_][a-z0-9]+)+/g) ?? []) { const n = nodeById(s, tok); if (n) return tr(`„${tok}“ ist eine Knoten-ID – nenn den Bereich beim Namen („${n.title}“).`, `"${tok}" is a node id – use the name ("${n.title}").`); }
+  for (const a of t.match(/\b(?:[A-ZÄÖÜ]{2,}\d*|[A-Z]\d+)\b/g) ?? []) {
+    if (PLAIN_ABBR.has(a)) continue;
+    const esc = a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`${esc}[^.;:!?]{0,12}\\(|\\(${esc}\\)`).test(t)) continue;   // explained in brackets right after it
+    return tr(`„${a}“ ist eine unerklärte Abkürzung – schreib aus, was gemeint ist, oder erklär es in Klammern dahinter.`, `"${a}" is an unexplained abbreviation – spell it out or explain it in brackets.`);
+  }
+  return null;
+}
+async function cockpitGate(s: GraphState, actor: string, text: string, depth: number, thread?: string | null): Promise<GateResult> {
+  const r = await cockpitGate0(s, actor, text, depth, thread);
+  // only real reviews and unreviewed pass-throughs count; strong bots and the owner pass without a gate
+  if (r.by || r.unreviewed) logEvent({ type: 'gate', node: actor, by: r.by, result: !r.ok ? 'zurück' : r.unreviewed ? 'ungeprüft' : 'frei' });
+  return r;
+}
+async function cockpitGate0(s: GraphState, actor: string, text: string, depth: number, thread?: string | null): Promise<GateResult> {
+  const root = rootOf(s);
+  if (actor === root || strongBot(s, actor) || nodeById(s, actor)?.cockpitGate) return { ok: true, text };
+  const chief = ancestors(s, actor).reverse().find((a) => a !== root && nodeById(s, a)?.isBot && strongBot(s, a));
+  const reviewer = chief ?? s.nodes.find((n) => n.cockpitGate && n.isBot)?.id;
+  if (!reviewer || depth >= MAX_DEPTH) return { ok: true, text, unreviewed: true };
+  const me = nodeById(s, actor)!;
+  let reply = '';
+  try {
+    const r = await startRun({ nodeId: reviewer, from: actor, threadId: thread, edgeId: null, depth: depth + 1, via: 'bot', text: tr(
+      `Prüfung vor dem Cockpit. Der Bot „${me.title}“ (\`${actor}\`) will ${OWNER()} Folgendes vorlegen:\n\n${text}\n\nDu bist die eine gründliche Prüfung, bevor es ${OWNER()} erreicht. Lies bei Bedarf \`dg show ${actor}\` und \`dg messages ${actor} 4\`. Prüfe: (1) Kann der Bot oder sein Chef das selbst lösen (umkehrbar, im eigenen Reich)? ${OWNER()} vorbehalten ist nur: ${reservedList()}. (2) Ist es genau eine Entscheidung oder Handlung für ${OWNER()}? (3) Stimmen die Fakten, gibt es einen Beleg? (4) Gibt es eine Empfehlung, und was passiert beim Warten? (5) Versteht ${OWNER()} es beim ersten Hören ohne Vorwissen – keine Knoten-IDs, keine unerklärten Abkürzungen?\n\nÄndere nichts am Graphen. Antworte nur in dieser Form, die erste Zeile entscheidet:\nFREIGABE: <die Frage an ${OWNER()} in einem Satz, den ein Laie ohne Vorwissen versteht>\nEMPFEHLUNG: <ein Satz: was du empfiehlst und was beim Warten passiert>\noder\nZURÜCK: <ein Satz, warum es ${OWNER()} nicht braucht, und was der Bot stattdessen tun soll>`,
+      `Check before the cockpit. The bot "${me.title}" (\`${actor}\`) wants to put this before ${OWNER()}:\n\n${text}\n\nYou are the one careful check before it reaches ${OWNER()}. If needed read \`dg show ${actor}\` and \`dg messages ${actor} 4\`. Check: (1) Can the bot or its chief solve it themselves (reversible, inside their realm)? Reserved to ${OWNER()} is only: ${reservedList()}. (2) Is it exactly one decision or action for ${OWNER()}? (3) Are the facts right, is there evidence? (4) Is there a recommendation, and what happens while waiting? (5) Does ${OWNER()} understand it on first hearing without prior knowledge – no node ids, no unexplained abbreviations?\n\nChange nothing in the graph. Answer only in this form, the first line decides:\nFREIGABE: <the question for ${OWNER()} in one sentence a layman understands>\nEMPFEHLUNG: <one sentence: what you recommend and what happens while waiting>\nor\nZURÜCK: <one sentence why ${OWNER()} is not needed and what the bot should do instead>`) }, true);
+    reply = r.status === 'fertig' ? (r.reply ?? '') : '';
+  } catch { reply = ''; }
+  // only the verdict itself: the reviewer's closing lines ("Bei OK …") are not part of it
+  const pass = reply.match(/FREIGABE:\s*([\s\S]+?)(?=\n\s*\n|\n\s*EMPFEHLUNG:|$)/), back = reply.match(/ZUR(?:Ü|UE)CK:\s*([\s\S]+?)(?=\n\s*\n|$)/);
+  const rec = reply.match(/EMPFEHLUNG:\s*([\s\S]+?)(?=\n\s*\n|$)/);
+  if (back && (!pass || back.index! < pass.index!)) return { ok: false, text: back[1].trim().slice(0, 500), by: reviewer };
+  if (pass) return { ok: true, text: pass[1].trim().slice(0, 400), by: reviewer, ...(rec ? { recommendation: rec[1].trim().slice(0, 400) } : {}) };
+  return { ok: true, text, unreviewed: true };
+}
+
 function chefOfNode(s: GraphState, id: string): string | null {
   for (const a of ancestors(s, id).reverse()) if (nodeById(s, a)?.isBot) return a;
   return null;
@@ -348,6 +431,7 @@ Diese Datei gehört dir: ergänze sie mit deiner Rolle, deinen Arbeitsregeln und
 - \`dg move <knoten> <neuer-eltern-knoten>\` – Zweig verschieben
 - \`dg remove <knoten>\` / \`dg restore [id]\` – Ast entfernen (Papierkorb) bzw. zurückholen – nur im Auftrag von ${OWNER()}
 - \`dg set-plane <nr> [--node id]\` – Hauptast (direkt unter ${OWNER()}) auf Kreis-Ebene legen: Work (1), Live (2), …
+- \`dg set-look <typ> [--colors "#rrggbb,#rrggbb"] [--<regler> 0..1]\` – Aussehen deines Planeten im Universum (\`dg set-look\` zeigt die Typen, \`-\` = zurück zur Regel)
 - \`dg note "<text>" [--node id]\` – Arbeitsschritt protokollieren
 - \`dg set-todos "+<Befund> → <To-do>" … "-<Befund> → <To-do>" [--node id]\` – Kurzlage: 3 positive (Chance ausbauen) und 2 negative (Problem beheben), stichpunktartig: Befund max. 8 Wörter, To-do mit Verb zuerst, max. 8 Wörter
 - Syntax steht in dieser Liste – nie einen schreibenden Befehl (remove, add-child, set-*, move …) ohne Argumente aufrufen, um die Syntax zu sehen.
@@ -360,7 +444,7 @@ Diese Datei gehört dir: ergänze sie mit deiner Rolle, deinen Arbeitsregeln und
 - \`dg ask <bot-knoten> "<frage>"\` – einen anderen Bot fragen und auf seine Antwort warten
 - \`dg request "<was und warum>"\` – etwas außerhalb deines Reichs anfragen: dein Chef entscheidet oder reicht weiter bis ${OWNER()}
 - \`dg set-ok "<nächste Handlung, max. 8 Wörter>"\` – dein „Bei OK werde ich …“ festlegen (wird auch aus der letzten Antwortzeile gelesen)
-- \`dg block "<was du von ${OWNER()} brauchst>"\` / \`dg unblock\` – Human Blocker setzen/aufheben (${OWNER()} sieht alle Blocker im Cockpit)
+- \`dg block "<Frage in einem Satz für Laien>" --empfehlung "<ein Satz>" [--vorbehalt <art> --warum "<warum dein Chef es nicht entscheiden kann>"] [--zeige <datei>]\` / \`dg unblock\` – Human Blocker setzen/aufheben (${OWNER()} sieht alle Blocker im Cockpit; ohne Vorbehalt entscheidet dein Chef)
 - \`dg decide "<Entscheidung>" "<Begründung>" [--kind annahme|korrektur] [--refers <id>]\` – Entscheidung mit Begründung festhalten (Korrektur verweist auf die frühere)
 - \`dg decisions [knoten]\` – Entscheidungsverlauf des Bereichs (mit IDs)
 - \`dg why "<Frage>"\` – Forschungsgedächtnis (Zep, nur Quant-Äste): warum steht ein Schritt da, was war vorher erwartet? Neue \`dg decide\` in Quant-Ästen landen dort automatisch; schreibe sie dafür mit „Beobachtet: … Ursache: … Erwartet: …“, Ergebnisse als Korrektur mit „Ergebnis: …“, Belege mit \`--source <pfad>\`. Rekonstruierte Schritte aus ChatGPT-/Claude-Chats (JSON Lines, eine Zeile je Schritt) legst du unter \`rekonstruktion/\` im Knotenordner ab und übernimmst sie mit \`dg research-import rekonstruktion/<datei>.jsonl\` (erst \`--dry\`).
@@ -395,6 +479,7 @@ This file belongs to you: extend it with your role, your working rules and whate
 - \`dg move <node> <new-parent-node>\` – move a branch
 - \`dg remove <node>\` / \`dg restore [id]\` – remove a branch (trash) or bring it back – only on behalf of ${OWNER()}
 - \`dg set-plane <nr> [--node id]\` – put a main branch (directly under ${OWNER()}) on a circle plane: Work (1), Live (2), …
+- \`dg set-look <type> [--colors "#rrggbb,#rrggbb"] [--<knob> 0..1]\` – look of your planet in the universe (\`dg set-look\` lists the types, \`-\` = back to the rule)
 - \`dg note "<text>" [--node id]\` – log a work step
 - \`dg set-todos "+<finding> → <to-do>" … "-<finding> → <to-do>" [--node id]\` – short status: 3 positive (build on an opportunity) and 2 negative (fix a problem), in bullet style: finding max. 8 words, to-do with a verb first, max. 8 words
 - The syntax is in this list – never call a writing command (remove, add-child, set-*, move …) without arguments to see its syntax.
@@ -407,7 +492,7 @@ This file belongs to you: extend it with your role, your working rules and whate
 - \`dg ask <bot-node> "<question>"\` – ask another bot and wait for its answer
 - \`dg request "<what and why>"\` – request something outside your realm: your chief decides or passes it on up to ${OWNER()}
 - \`dg set-ok "<next action, max. 8 words>"\` – set your "On OK I will …" (is also read from the last line of your answer)
-- \`dg block "<what you need from ${OWNER()}>"\` / \`dg unblock\` – set/clear a Human Blocker (${OWNER()} sees all blockers in the cockpit)
+- \`dg block "<question in one sentence for a layman>" --empfehlung "<one sentence>" [--vorbehalt <kind> --warum "<why your chief cannot decide it>"] [--zeige <file>]\` / \`dg unblock\` – set/clear a Human Blocker (${OWNER()} sees all blockers in the cockpit; without a reserve your chief decides)
 - \`dg decide "<decision>" "<rationale>" [--kind annahme|korrektur] [--refers <id>]\` – record a decision with rationale (a correction refers to the earlier one)
 - \`dg decisions [node]\` – decision history of the area (with IDs)
 - \`dg why "<question>"\` – research memory (Zep, quant branches only): why is a step there, what was expected beforehand? New \`dg decide\` in quant branches land there automatically; write them with "Observed: … Cause: … Expected: …", results as a correction with "Result: …", evidence with \`--source <path>\`. Reconstructed steps from ChatGPT/Claude chats (JSON Lines, one line per step) go under \`rekonstruktion/\` in the node folder and are taken over with \`dg research-import rekonstruktion/<file>.jsonl\` (\`--dry\` first).
@@ -440,7 +525,7 @@ const run = flag('--run');
 const as = flag('--as');
 const [cmd, ...rest] = args;
 fetch(api + '/api/dg', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
-  cmd, args: rest, node, run, as, actor: process.env.DG_NODE, thread: process.env.DG_THREAD, depth: Number(process.env.DG_DEPTH || 0), readonly: process.env.DG_READONLY === '1', mandate: process.env.DG_MANDATE || null,
+  cmd, args: rest, node, run, as, parentRun: process.env.DG_RUNID || null, actor: process.env.DG_NODE, thread: process.env.DG_THREAD, depth: Number(process.env.DG_DEPTH || 0), readonly: process.env.DG_READONLY === '1', mandate: process.env.DG_MANDATE || null,
   partner: process.env.DG_PARTNER === '1', shareRoot: process.env.DG_SHARE_ROOT || null,
 }) }).then(async (r) => { const t = await r.text(); (r.ok ? process.stdout : process.stderr).write(t.endsWith('\\n') ? t : t + '\\n'); process.exit(r.ok ? 0 : 1); })
   .catch((e) => { console.error('${tr('dg: App-API nicht erreichbar (', 'dg: app API not reachable (')}' + api + '): ' + e.message); process.exit(2); });
@@ -635,6 +720,8 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
   const s0 = normalize(readState() ?? starterState());
   if (!actor || !nodeById(s0, actor)) return { code: 400, text: tr('dg: unbekannter Bot (DG_NODE fehlt).', 'dg: unknown bot (DG_NODE missing).') };
   const target = body.node ?? actor;
+  // "dg <cmd> --help" must never run the command with "--help" as its text (it once overwrote work instructions)
+  if (body.args.some((x) => x === '--help' || x === '-h')) return { code: 400, text: tr(`dg: --help hat nichts ausgeführt und nichts geändert. Ruf den Befehl ohne Argumente auf, um seine Form zu sehen.`, `dg: --help ran nothing and changed nothing. Call the command without arguments to see its form.`) };
   if (!nodeById(s0, target)) return { code: 404, text: noNodeMsg(target) };
   const text = args.join(' ').trim();
   // Name im Logtext: eine ausdrückliche Zuschreibung (z. B. ein Partner eines geteilten Astes) geht vor.
@@ -723,7 +810,8 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
       n.connectionNeed = { text: t.slice(0, 400), at: now(), by: who };
       touch(s, target, 'bot', tr(`${who}: Bedarf – ${t}`, `${who}: need – ${t}`)); return tr('ok: Bedarf gesetzt', 'ok: need set');
     });
-    case 'set-title': return write((s) => { const n = nodeById(s, target)!; const prev = n.title; n.title = text; touch(s, target, 'bot', tr(`${who}: Titel → „${text}“.`, `${who}: title → "${text}".`), undefined, prev); return tr('ok: Titel gesetzt', 'ok: title set'); });
+    case 'set-title': if (!text.trim()) return { code: 400, text: tr('dg set-title "<titel>" [--node id] – Titel fehlt, nichts geändert', 'dg set-title "<title>" [--node id] – title missing, nothing changed') };
+      return write((s) => { const n = nodeById(s, target)!; const prev = n.title; n.title = text; touch(s, target, 'bot', tr(`${who}: Titel → „${text}“.`, `${who}: title → "${text}".`), undefined, prev); return tr('ok: Titel gesetzt', 'ok: title set'); });
     case 'add-open': return write((s) => { nodeById(s, target)!.openPoints.push(text); touch(s, target, 'bot', tr(`${who}: offener Punkt „${text}“.`, `${who}: open point "${text}".`)); return tr('ok: offener Punkt ergänzt', 'ok: open point added'); });
     case 'close-open': return write((s) => {
       const n = nodeById(s, target)!; const k = Number(args[0]) - 1;
@@ -751,7 +839,15 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
       if (!n || hid(id)) return { code: 404, text: noNodeMsg(id) };
       return { code: 200, text: n.instruction?.text ? tr(`# Arbeitsanweisung ${n.title} (Stand ${n.instruction.at.slice(0, 10)}, von ${n.instruction.by})\n${n.instruction.text}`, `# Work instruction ${n.title} (as of ${n.instruction.at.slice(0, 10)}, by ${n.instruction.by})\n${n.instruction.text}`) : tr(`(${n.title} hat noch keine Arbeitsanweisung)`, `(${n.title} has no work instruction yet)`) };
     }
-    case 'set-instruction': return write((s) => { nodeById(s, target)!.instruction = { text, at: now(), by: actor }; touch(s, target, 'bot', tr(`${who}: Arbeitsanweisung aktualisiert.`, `${who}: work instruction updated.`)); return tr('ok: Arbeitsanweisung gesetzt', 'ok: work instruction set'); });
+    case 'set-instruction': if (!mandate && nodeById(s0, actor)?.government && !canEdit(s0, actor, target)) {
+      // The government makes laws, not middle management: a foreign work instruction only in an emergency, with a reason, never in private or mirrored areas.
+      const a2 = [...args]; const k = a2.findIndex((x) => x === '--notfall' || x === '--emergency'); const reason = k < 0 ? '' : (a2[k + 1] ?? '').trim(); if (k >= 0) a2.splice(k, 2);
+      const body2 = a2.join(' ').trim(); const n0 = nodeById(s0, target)!;
+      if (!reason || !body2) return { code: 403, text: tr(`dg: ${target} liegt außerhalb deines Astes. Arbeitsanweisungen anderer änderst du nur im Notfall: dg set-instruction "<text>" --node ${target} --notfall "<Begründung>". Sonst: Grundregeln ändern oder dg request.`, `dg: ${target} is outside your branch. You change others' work instructions only in an emergency: dg set-instruction "<text>" --node ${target} --emergency "<reason>". Otherwise change the ground rules or use dg request.`) };
+      if (target === OWNER_ID || n0.remote || n0.private || ancestors(s0, target).some((x) => nodeById(s0, x)?.private)) return { code: 403, text: tr(`dg: ${target} ist privat, gespiegelt oder der Besitzer – nicht änderbar.`, `dg: ${target} is private, mirrored or the owner – cannot be changed.`) };
+      return { code: 200, text: mutate((s) => { const n = nodeById(s, target)!; if (n.instruction) n.instructionPrev = { ...n.instruction, reason }; n.instruction = { text: body2, at: now(), by: actor }; touch(s, target, 'bot', tr(`${who} (Regierung, Notfall): Arbeitsanweisung geändert. Grund: ${reason}`, `${who} (government, emergency): work instruction changed. Reason: ${reason}`)); touch(s, OWNER_ID, 'bot', tr(`Regierung hat im Notfall die Arbeitsanweisung von ${target} geändert. Grund: ${reason}`, `The government changed the work instruction of ${target} in an emergency. Reason: ${reason}`)); return tr('ok: Arbeitsanweisung im Notfall gesetzt (vorherige gesichert)', 'ok: work instruction set in an emergency (previous one kept)'); }) };
+    }
+    return write((s) => { nodeById(s, target)!.instruction = { text, at: now(), by: actor }; touch(s, target, 'bot', tr(`${who}: Arbeitsanweisung aktualisiert.`, `${who}: work instruction updated.`)); return tr('ok: Arbeitsanweisung gesetzt', 'ok: work instruction set'); });
     case 'update': {
       const to = args[0];
       if (!to || !nodeById(s0, to)?.isBot) return { code: 400, text: tr('dg update <bot-knoten>', 'dg update <bot-node>') };
@@ -800,8 +896,54 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
       return write((s) => { const n = nodeById(s, target)!; if (text === '--clear') { delete n.bestRule; return tr('ok: Rangregel entfernt (es gilt die des Chefs)', 'ok: ranking rule removed (the boss\'s applies)'); } n.bestRule = { text: text.slice(0, 2000), at: now(), by: actor }; touch(s, target, 'bot', tr(`${actor}: Rangregel „beste Variante“ gesetzt.`, `${actor}: ranking rule "best variant" set.`)); return tr('ok: Rangregel gesetzt – gilt für diesen Ast', 'ok: ranking rule set – applies to this branch'); });
     }
     case 'set-ok': return write((s) => { if (!text) return tr('fehler: Text fehlt', 'error: text missing'); nodeById(s, target)!.okNext = { text: text.slice(0, 160), at: now(), by: actor }; return tr(`ok: Bei OK → ${text}`, `ok: On OK → ${text}`); });
-    case 'block': return write((s) => { if (!text) return tr(`fehler: kurz sagen, was ${OWNER()} tun muss`, `error: say briefly what ${OWNER()} needs to do`); nodeById(s, target)!.blocker = { text: text.slice(0, 600), at: now(), by: actor }; touch(s, target, 'bot', `${who}: Human Blocker – ${text}`); return tr(`ok: Blocker gesetzt – ${OWNER()} sieht ihn im Cockpit`, `ok: blocker set – ${OWNER()} sees it in the cockpit`); });
-    case 'unblock': return write((s) => { const n = nodeById(s, target)!; if (!n.blocker) return tr('ok: kein Blocker gesetzt', 'ok: no blocker set'); delete n.blocker; touch(s, target, 'bot', tr(`${who}: Blocker aufgehoben.`, `${who}: blocker cleared.`)); return tr('ok: Blocker aufgehoben', 'ok: blocker cleared'); });
+    case 'block': {
+      // dg block "<question for a layman>" --empfehlung "<…>" [--vorbehalt <kind> --warum "<…>"] [--zeige <file>]…
+      const f = takeFlags(args, ['--empfehlung', '--vorbehalt', '--warum', '--zeige']);
+      const question = f.rest.join(' ').trim(), rec = (f.flags['--empfehlung'] ?? []).join(' ').trim(), why = (f.flags['--warum'] ?? []).join(' ').trim();
+      const reserve = (f.flags['--vorbehalt']?.[0] ?? '').toLowerCase().replace('ä', 'ae').replace('ö', 'oe').replace('ß', 'ss');
+      const show = (f.flags['--zeige'] ?? []).flatMap((x) => x.split(',')).map((x) => x.trim()).filter(Boolean).slice(0, 6);
+      const usage = blockUsage();
+      if (!question) return { code: 400, text: usage };
+      const chef = chefOfNode(s0, actor), root = rootOf(s0), underChef = !!chef && chef !== root;
+      const refuse = (why: string) => { logEvent({ type: 'tor', node: actor, chef, result: 'abgelehnt' }); return { code: 400, text: `${why}\n\n${usage}` }; };
+      if (!mandate) {
+        if (!rec) return refuse(tr('Kein Blocker gesetzt: --empfehlung fehlt. Sag, was du empfiehlst – der Nutzer entscheidet nichts, was er erst ausarbeiten muss.', 'No blocker set: --empfehlung is missing. Say what you recommend.'));
+        const bad = unreadable(s0, question) ?? unreadable(s0, rec);
+        if (bad) return refuse(tr(`Kein Blocker gesetzt: ${bad}`, `No blocker set: ${bad}`));
+        if (question.length > 260) return refuse(tr(`Kein Blocker gesetzt: die Frage ist ${question.length} Zeichen lang – ein Satz, höchstens 260 Zeichen.`, `No blocker set: the question is ${question.length} characters – one sentence, at most 260.`));
+        const missing = show.find((x) => { const p = nodeFilePath(target, x); return !p || !existsSync(p); });
+        if (missing) return refuse(tr(`Kein Blocker gesetzt: --zeige ${missing} liegt nicht im Ordner von ${target} (dg files ${target}).`, `No blocker set: --zeige ${missing} is not in the folder of ${target}.`));
+      }
+      // the gate before the owner: whoever has a chief below the owner asks that chief, unless the matter is reserved to the owner
+      if (!mandate && underChef) {
+        if (!RESERVED[reserve] || !why) {
+          logEvent({ type: 'tor', node: actor, chef, result: 'an-chef', ...(reserve ? { reserve } : {}) });
+          const ct = nodeById(s0, chef!)!.title, me = nodeById(s0, actor)!;
+          if (body.depth >= MAX_DEPTH) return { code: 200, text: tr(`Kein Blocker gesetzt: Das entscheidet dein Chef „${ct}“, nicht ${OWNER()}. Die Gesprächstiefe ist erreicht – halte es als offenen Punkt fest (dg add-open) und frag ${ct} im nächsten Lauf mit dg ask ${chef}.`, `No blocker set: your chief "${ct}" decides this, not ${OWNER()}. Depth reached – keep it as an open point and ask ${chef} next run.`) };
+          mutate((s) => touch(s, actor, 'bot', tr(`${who}: Frage an den Chef statt Human Blocker – ${question}`, `${who}: question to the chief instead of a human blocker – ${question}`)));
+          const r = await startRun({ nodeId: chef!, from: actor, threadId: body.thread, edgeId: null, depth: body.depth + 1, via: 'bot', text: tr(
+            `Dein Unter-Bot „${me.title}“ wollte ${OWNER()} fragen:\n${question}\nSeine Empfehlung: ${rec}${why ? `\nSeine Begründung: ${why}` : ''}${show.length ? `\nDateien dazu (sein Ordner): ${show.join(', ')}` : ''}\n\n${OWNER()} gibt Impetus und Ideen, er trifft keine Detailentscheidungen. Ihm vorbehalten ist nur: ${reservedList()}. Alles andere entscheidest du als Chef. Entscheide jetzt und sag deinem Unter-Bot in ein bis zwei Sätzen, was gilt; halte es mit \`dg decide\` fest. Nur wenn es wirklich ${OWNER()} vorbehalten ist, setze du den Blocker an deinem Knoten (\`dg block … --vorbehalt <art> --warum …\`).`,
+            `Your sub-bot "${me.title}" wanted to ask ${OWNER()}:\n${question}\nIts recommendation: ${rec}${why ? `\nIts reason: ${why}` : ''}${show.length ? `\nFiles (its folder): ${show.join(', ')}` : ''}\n\n${OWNER()} gives impetus and ideas, no detail decisions. Reserved to him only: ${reservedList()}. Everything else you decide as chief. Decide now and tell your sub-bot in one or two sentences what holds; record it with \`dg decide\`. Only if it is truly reserved to ${OWNER()}, set the blocker on your own node (\`dg block … --vorbehalt <kind> --warum …\`).`) }, true);
+          return { code: 200, text: tr(`Kein Blocker gesetzt – das entscheidet dein Chef „${ct}“, nicht ${OWNER()}. Seine Antwort:\n${r.reply ?? r.error ?? '(keine)'}`, `No blocker set – your chief "${ct}" decides this, not ${OWNER()}. Their answer:\n${r.reply ?? r.error ?? '(none)'}`) };
+        }
+        logEvent({ type: 'tor', node: actor, chef, result: 'vorbehalten', reserve });
+      } else if (!mandate) logEvent({ type: 'tor', node: actor, chef, result: 'direkt', ...(reserve ? { reserve } : {}) });
+      const ask = tr(`Frage: ${question}\nEmpfehlung: ${rec || '(keine)'}${RESERVED[reserve] ? `\nVorbehalten, weil: ${RESERVED[reserve][0]}${why ? ` – ${why}` : ''}` : ''}`, `Question: ${question}\nRecommendation: ${rec || '(none)'}${RESERVED[reserve] ? `\nReserved because: ${RESERVED[reserve][1]}${why ? ` – ${why}` : ''}` : ''}`);
+      const g = mandate ? { ok: true, text: question, recommendation: rec } as Awaited<ReturnType<typeof cockpitGate>> : await cockpitGate(s0, actor, ask, body.depth ?? 0, body.thread);
+      if (!g.ok) return { code: 200, text: tr(`Nicht ins Cockpit gelegt. Prüfung durch ${g.by}: ${g.text}`, `Not put into the cockpit. Checked by ${g.by}: ${g.text}`) };
+      // a reviewed item comes back as question + recommendation; an unreviewed one keeps the bot's own words
+      const q2 = g.by ? g.text : question, rec2 = (g.by ? g.recommendation : '') || rec;
+      const mark = g.by ? tr(` [geprüft: ${nodeById(s0, g.by)?.title ?? g.by}]`, ` [checked: ${nodeById(s0, g.by)?.title ?? g.by}]`) : g.unreviewed ? tr(' [ungeprüft]', ' [unchecked]') : '';
+      const q3 = /[.!?…]$/.test(q2.trim()) ? q2.trim() : q2.trim() + '.', line = rec2 ? tr(`${q3} Empfehlung: ${rec2}`, `${q3} Recommendation: ${rec2}`) : q2;
+      const shown = line.slice(0, 600 - mark.length) + mark;
+      return write((s) => {
+        const n = nodeById(s, target)!, old = n.blocker;
+        n.blocker = { text: shown, at: old?.at ?? now(), ...(old ? { changedAt: now() } : {}), by: actor, question: q2.slice(0, 400), ...(rec2 ? { recommendation: rec2.slice(0, 400) } : {}), ...(RESERVED[reserve] ? { reserve } : {}), ...(show.length ? { show } : {}), ...(g.by ? { reviewedBy: g.by } : {}), ...(g.unreviewed ? { unreviewed: true } : {}) };
+        touch(s, target, 'bot', `${who}: Human Blocker – ${shown}`);
+        return tr(`ok: Blocker gesetzt – ${OWNER()} sieht ihn im Cockpit`, `ok: blocker set – ${OWNER()} sees it in the cockpit`);
+      });
+    }
+    case 'unblock': return write((s) => { const n = nodeById(s, target)!; if (!n.blocker) return tr('ok: kein Blocker gesetzt', 'ok: no blocker set'); logEvent({ type: 'unblock', node: target, by: actor, ageDays: Math.floor((Date.now() - Date.parse(n.blocker.at)) / 86400_000) }); delete n.blocker; touch(s, target, 'bot', tr(`${who}: Blocker aufgehoben.`, `${who}: blocker cleared.`)); return tr('ok: Blocker aufgehoben', 'ok: blocker cleared'); });
     case 'oks': {
       const me = target;
       const subs = mandate && me === rootOf(s0) ? s0.nodes.filter((n) => n.isBot && n.id !== me).map((n) => n.id) : subBots(s0, me);
@@ -832,6 +974,21 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
     }
     case 'cockpit': return { code: 200, text: cockpitText() };
     case 'files': { const id = args[0] ?? target; if (hid(id)) return gone(id); if (!nodeById(s0, id)) return { code: 404, text: noNodeMsg(id) }; return { code: 200, text: nodeFiles(id) }; }
+    case 'lies': case 'read-web': {
+      // dg lies "<frage>" <url> … – a local model reads up to 30 pages and returns a few lines each; dg lies warte <id> waits for it
+      if (args[0] === 'warte' || args[0] === 'wait' || args[0] === 'status') {
+        const j = await waitReadJob(args[1] ?? '', args[0] === 'status' ? 0 : 90_000);
+        if (!j) return { code: 404, text: tr('dg: Leseauftrag unbekannt (nach einem Neustart sind Aufträge weg – Ergebnis ggf. in deinem Ordner unter lesen/).', 'dg: reading job unknown (jobs are gone after a restart – the result may be in your folder under lesen/).') };
+        if (j.status === 'fertig') return { code: 200, text: `${tr('fertig, gespeichert in', 'done, saved in')} ${j.file}\n\n${j.result}` };
+        if (j.status === 'fehler') return { code: 500, text: `dg: ${j.error}` };
+        return { code: 200, text: tr(`noch nicht fertig: ${j.status}, ${j.done} von ${j.urls.length} Seiten. Weiter warten: dg lies warte ${j.id}`, `not finished yet: ${j.status}, ${j.done} of ${j.urls.length} pages. Keep waiting: dg lies warte ${j.id}`) };
+      }
+      const [question, ...urls] = args;
+      const list = urls.filter((u) => /^https?:\/\//.test(u));
+      if (!question || !list.length) return { code: 400, text: tr(`dg lies "<frage>" <url> [<url> …] – höchstens ${MAX_PAGES} Seiten; danach: dg lies warte <id>`, `dg lies "<question>" <url> [<url> …] – at most ${MAX_PAGES} pages; then: dg lies warte <id>`) };
+      const j = startReadJob(actor, question, list, (id, text) => { const dir = join(nodeDir(actor), 'lesen'); mkdirSync(dir, { recursive: true }); const f = join(dir, `${id}.md`); writeFileSync(f, text); return f; }, !!nodeById(s0, actor)?.legate);
+      return { code: 200, text: tr(`ok: Leseauftrag ${j.id} für ${j.urls.length} Seiten angenommen. Der Leser verarbeitet sie nacheinander. Ergebnis abholen: dg lies warte ${j.id} (wartet je Aufruf bis 90 s; wiederholen, bis „fertig“). Die Auszüge sind maschinell – Wichtiges an der Quelle gegenprüfen.`, `ok: reading job ${j.id} for ${j.urls.length} pages accepted. The reader processes them one after another. Fetch the result: dg lies warte ${j.id} (waits up to 90 s per call; repeat until "done"). The excerpts are machine-made – check important things against the source.`) };
+    }
     case 'pdf': {
       const [id, src, outp] = args.length > 1 && nodeById(s0, args[0]) ? args : [target, ...args];
       if (!src) return { code: 400, text: tr('dg pdf [<knoten>] <datei.html|.md|.svg> [ziel.pdf]', 'dg pdf [<node>] <file.html|.md|.svg> [target.pdf]') };
@@ -946,16 +1103,115 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
       const rid0 = rootOf(s0);
       if (cmd === 'auto') { const on = (args[0] ?? '').toLowerCase(); if (!['on', 'an', 'off', 'aus'].includes(on)) return { code: 400, text: tr('dg auto on|off [stunden ohne Aktivität, 0 = unbegrenzt]', 'dg auto on|off [hours without activity, 0 = unlimited]') }; const st = setAuto(on === 'on' || on === 'an', rid0, args[1] !== undefined ? Number(args[1]) : undefined); return { code: 200, text: st.on ? tr(`Autorun läuft (stoppt nach ${st.idleHours || '∞'} h ohne Aktivität).`, `Autorun is running (stops after ${st.idleHours || '∞'} h without activity).`) : tr(`Autorun aus – ${st.oks} OKs gegeben.`, `Autorun off – ${st.oks} OKs given.`) }; }
       if (cmd === 'fill-ok') { const r = fillOk(args[0] ?? rid0); return { code: 200, text: tr(`„Bei OK“ wird festgelegt von: ${r.started.join(', ') || 'niemandem (alle haben eins oder arbeiten)'}`, `"On OK" is being set by: ${r.started.join(', ') || 'nobody (all have one or are working)'}`) }; }
-      if (cmd === 'blockers') { const r = blockerSweep(args[0] ?? rid0); return { code: 200, text: tr(`Blocker-Abfrage an: ${r.started.join(', ') || 'niemanden frei'} – Ergebnis später mit dg cockpit.`, `Blocker query sent to: ${r.started.join(', ') || 'nobody free'} – result later with dg cockpit.`) }; }
+      if (cmd === 'blockers') { const r = blockerSweep(args[0] ?? rid0); return { code: 200, text: tr(`Vorliegende Blocker (${r.blockers.length}); keine KI-Abfrage gestartet.`, `Existing blockers (${r.blockers.length}); no AI query started.`) + '\n' + r.blockers.map(b => `${b.title}: ${b.blocker.question ?? b.blocker.text}`).join('\n') }; }
       const node = args[0] ?? rid0; const scope = (args[1] ?? (node === rid0 ? 'zone' : 'self')) as 'self' | 'next' | 'zone';
       if (!['self', 'next', 'zone'].includes(scope)) return { code: 400, text: tr('dg sweep [knoten] [self|next|zone]', 'dg sweep [node] [self|next|zone]') };
       const r = okCascade(node, scope);
       return { code: 200, text: tr(`OK an: ${r.started.join(', ') || 'niemanden'}${r.skipped.length ? ` · übersprungen (kein „Bei OK“ oder beschäftigt): ${r.skipped.join(', ')}` : ''}`, `OK to: ${r.started.join(', ') || 'nobody'}${r.skipped.length ? ` · skipped (no "On OK" or busy): ${r.skipped.join(', ')}` : ''}`) };
     }
+    case 'ping': case 'vox': {
+      // dg vox [census [knoten]|edictum|stop|status|modell] – "dg ping start|zurück" still works – whole-map update in two passes (owner only)
+      const sub = (args[0] ?? 'status').toLowerCase();
+      if (sub === 'status') return { code: 200, text: pingText() };
+      if (sub === 'modell' || sub === 'model') {
+        const m = (args[1] ?? '').toLowerCase();
+        if (!m) return { code: 200, text: tr(`Ping-Modell: ${s0.pingModel || 'aus (jeder Bot sein eigenes)'}`, `Ping model: ${s0.pingModel || 'off (each bot its own)'}`) };
+        if (!mandate) return { code: 403, text: tr('dg: nur der Besitzer (--as owner).', 'dg: owner only (--as owner).') };
+        if (!['haiku', 'sonnet', 'opus', 'aus', 'off'].includes(m)) return { code: 400, text: 'dg ping modell haiku|sonnet|opus|aus' };
+        return { code: 200, text: mutate((s) => { if (m === 'aus' || m === 'off') delete s.pingModel; else s.pingModel = m; return tr(`ok: Ping-Modell ${m}`, `ok: ping model ${m}`); }) };
+      }
+      if (!mandate) return { code: 403, text: tr('dg: Vox löst nur der Besitzer aus (--as owner).', 'dg: only the owner triggers a ping (--as owner).') };
+      const r = sub === 'legatio' ? legatioStart() : sub === 'start' || sub === 'census' ? pingStart(args[1]) : ['zurück', 'zurueck', 'back', 'edictum'].includes(sub) ? pingBack() : sub === 'stop' ? pingStop() : null;
+      if (!r) return { code: 400, text: tr('dg vox [census [knoten]|edictum|stop|status|modell]', 'dg vox [census [node]|edictum|stop|status|model]') };
+      return { code: r.ok ? 200 : 409, text: r.text };
+    }
+    case 'statistik': case 'stats': {
+      cockpitSnap();
+      const days = Number(args[0]) || 7;
+      // bots with a blocker: did they work on anything since it was set? (ground rule: a blocker stops one thing, not the bot)
+      const stuck = s0.nodes.filter((n) => n.blocker).map((n) => `${n.id} (${tr('seit', 'since')} ${n.blocker!.at.slice(0, 10)}): ${runsSince(n.id, n.blocker!.at)}`);
+      const recon: string[] = [];
+      for (let i = 1; i <= Math.min(days, 14); i++) {
+        const d = new Date(Date.now() - i * 86400_000).toISOString().slice(0, 10);
+        const r = await reconcileDay(d).catch(() => null);
+        if (!r || (r.billed === null && r.computed.high === 0)) continue;
+        recon.push(`- ${d} (UTC): Mind berechnet ${fmtUsd(r.computed)}, Anbieter ${r.billed === null ? 'unbekannt' : '$' + r.billed.toFixed(2) + ' (' + r.source + ')'} → ${r.status}. ${r.note}`);
+      }
+      const reconText = recon.length ? tr('\n\n## API-Kosten: Abgleich mit der Anthropic-Abrechnung\n', '\n\n## API cost: reconciliation with the Anthropic bill\n') + recon.join('\n') + tr('\nAbrechnung nachtragen: dg abrechnung <JJJJ-MM-TT> <USD> (Betrag aus der Console, Seite Cost, Tag in UTC).', '\nAdd a bill: dg abrechnung <YYYY-MM-DD> <USD>.') : '';
+      return { code: 200, text: statsText(days) + reconText + (stuck.length ? tr(`\n\n## Bots mit Blocker – Läufe seit dem Blocker (laut Protokoll)\n`, `\n\n## Bots with a blocker – runs since the blocker (per log)\n`) + stuck.map((x) => `- ${x}`).join('\n') : '') };
+    }
+    case 'abrechnung': case 'billing': {
+      // dg abrechnung <JJJJ-MM-TT> <USD> [notiz] – what Anthropic billed on that UTC day (Console → Cost), owner only
+      if (actor !== OWNER_ID) return { code: 403, text: tr('Nur der Besitzer trägt Abrechnungen ein.', 'Only the owner records bills.') };
+      try { const e = recordBilling({ provider: 'anthropic', day: String(args[0] ?? ''), amountUsd: Number(String(args[1] ?? '').replace(',', '.')), source: 'manuell', note: args.slice(2).join(' ') || undefined });
+        const r = await reconcileDay(e.day, false);
+        return { code: 200, text: `ok: ${e.day} $${e.amountUsd.toFixed(2)} eingetragen. Mind berechnet ${fmtUsd(r.computed)} → ${r.status}. ${r.note}` }; }
+      catch (e) { return { code: 400, text: `${(e as Error).message}\ndg abrechnung <JJJJ-MM-TT> <USD> [notiz]` }; }
+    }
+    case 'legat': {
+      // dg legat <bot> an|aus – marks a bot under Network as a legate (owner only)
+      if (!mandate) return { code: 403, text: tr('dg: nur der Besitzer (--as owner).', 'dg: owner only (--as owner).') };
+      const [id, on] = args; const n0 = id ? nodeById(s0, id) : null;
+      if (!n0?.isBot || !['an', 'aus', 'on', 'off'].includes(on ?? '')) return { code: 400, text: 'dg legat <bot-knoten> an|aus' };
+      return { code: 200, text: mutate((s) => { const n = nodeById(s, id)!; if (on === 'an' || on === 'on') n.legate = true; else delete n.legate; return `ok: ${id} ${on}`; }) };
+    }
+    case 'kontakt-fund': case 'kontakt-neu': {
+      // legates (and the owner) record what a Legatio found: one finding per contact, new contacts as suggestions
+      if (!mandate && !nodeById(s0, actor)?.legate) return { code: 403, text: tr('dg: nur Legaten und der Besitzer.', 'dg: legates and the owner only.') };
+      const a2 = [...args]; const opt = (f: string) => { const i = a2.indexOf(f); if (i < 0) return null; const v = a2[i + 1]; a2.splice(i, 2); return v ?? ''; };
+      const source = (opt('--quelle') ?? opt('--source') ?? '').slice(0, 400); const via = opt('--via'); const skill = (opt('--skill') ?? '').slice(0, 160); const note = (opt('--notiz') ?? opt('--note') ?? '').slice(0, 300);
+      // a legate's evidence must come from a page the local reader (dg lies) has read for it – search snippets alone do not count
+      if (!mandate && source && source !== '-' && !readByLegate(actor, source)) return { code: 400, text: tr(`dg: ${source} hat der lokale Leser für dich noch nicht gelesen. Erst \`dg lies "<frage>" <adressen …>\` und \`dg lies warte <id>\`, dann den Fund mit einer gelesenen Adresse festhalten.`, `dg: the local reader has not read ${source} for you yet. First \`dg lies\`, then record the finding with a page that was read.`) };
+      if (cmd === 'kontakt-fund') {
+        const [id, ...rest] = a2; const found = rest.join(' ').trim().slice(0, 400); const c0 = id ? nodeById(s0, id) : null;
+        if (!c0 || c0.type !== 'Person' || !isContact(s0, id) || !found || !source) return { code: 400, text: tr('dg kontakt-fund <kontakt-id> "<Fund, höchstens 400 Zeichen>" --quelle <adresse|->', 'dg kontakt-fund <contact-id> "<finding, at most 400 characters>" --quelle <address|->') };
+        if (source !== '-' && !/^https?:\/\//.test(source)) return { code: 400, text: tr('dg: --quelle braucht eine Adresse mit https:// oder „-“, wenn nichts gefunden wurde.', 'dg: --quelle needs an address with https:// or "-" if nothing was found.') };
+        return { code: 200, text: mutate((s) => { const c = nodeById(s, id)!; c.connectionResearched = { at: now(), by: actor }; if (source !== '-') { (c.connectionObservations ??= []).push({ text: `${found} (${tr('Quelle', 'source')}: ${source}; Legat ${actor}, ${tr('ungeprüft', 'unchecked')})`, at: now() }); (c.connectionActivity ??= []).push({ kind: 'research', at: now() }); } touch(s, id, 'bot', tr(`${who} (Legatio): ${source === '-' ? 'nichts Belegtes gefunden' : 'Fund festgehalten'}.`, `${who} (Legatio): ${source === '-' ? 'nothing provable found' : 'finding recorded'}.`)); return tr('ok: festgehalten', 'ok: recorded'); }) };
+      }
+      const name = a2.join(' ').trim().slice(0, 160); const v0 = via ? nodeById(s0, via) : null;
+      if (!name || name.split(/\s+/).length < 2 || !v0 || !isContact(s0, via!) || !/^https?:\/\//.test(source)) return { code: 400, text: tr('dg kontakt-neu "<Vor- und Nachname>" --via <kontakt-id> --quelle <adresse> [--skill "<Rolle>"] [--notiz "<Verbindung>"]', 'dg kontakt-neu "<first and last name>" --via <contact-id> --quelle <address> [--skill "<role>"] [--notiz "<connection>"]') };
+      // against every person and every node in the network, bots included (a contact that is a bot is still the same person)
+      const dup = s0.nodes.find((n) => (n.type === 'Person' || isContact(s0, n.id)) && norm(n.title) === norm(name));
+      if (dup) return { code: 409, text: tr(`dg: ${name} gibt es schon (${dup.id}) – nicht angelegt.`, `dg: ${name} already exists (${dup.id}) – not created.`) };
+      return { code: 200, text: mutate((s) => {
+        const c = addChild(s, nodeById(s, 'zuordnung-offen') ? 'zuordnung-offen' : 'netzwerken', name, 'Person');
+        c.connectionSuggested = { at: now(), by: actor, source }; c.connectionVia = via!; c.connectionCloseness = 5; c.connectionSector = 'Weitere / offen'; c.connectionSectorProvisional = true;
+        c.connectionOrigin = { text: (note || tr(`über ${v0.title}`, `via ${v0.title}`)).slice(0, 300), source, certainty: 'context' };
+        if (skill) c.connectionSkills = [{ sector: 'Weitere / offen', label: skill, source }];
+        addCrossLink(s, via!, c.id, 'KENNT');
+        touch(s, c.id, 'bot', tr(`${who} (Legatio): als Vorschlag angelegt, über ${v0.title}.`, `${who} (Legatio): created as a suggestion, via ${v0.title}.`));
+        return tr(`ok: Vorschlag ${c.id}`, `ok: suggestion ${c.id}`);
+      }) };
+    }
+    case 'gate': {
+      // dg gate <bot>|off – the antechamber bot that checks what weaker bots want to put before the owner (owner only)
+      if (!mandate) return { code: 403, text: tr('dg: nur der Besitzer (--as owner).', 'dg: owner only (--as owner).') };
+      const id = args[0];
+      if (id !== 'off' && id !== 'aus' && (!id || !nodeById(s0, id)?.isBot || id === OWNER_ID)) return { code: 400, text: tr('dg gate <bot-knoten>|off – wer vor dem Cockpit prüft', 'dg gate <bot-node>|off – who checks before the cockpit') };
+      return { code: 200, text: mutate((s) => { for (const n of s.nodes) delete n.cockpitGate; if (id !== 'off' && id !== 'aus') nodeById(s, id)!.cockpitGate = true; return `ok: ${id}`; }) };
+    }
+    case 'government': case 'rules-history': case 'rules-undo': {
+      if (cmd === 'rules-history') return { code: 200, text: (s0.rulesHistory ?? []).map((h, i) => `${i + 1}. ${h.at.slice(0, 16)} · ${h.by} · ${h.reason}`).join('\n') || tr('(keine früheren Fassungen)', '(no earlier versions)') };
+      if (!mandate) return { code: 403, text: tr('dg: nur der Besitzer (--as owner).', 'dg: owner only (--as owner).') };
+      if (cmd === 'rules-undo') {
+        if (!s0.rulesHistory?.length) return { code: 400, text: tr('dg: keine frühere Fassung der Grundregeln.', 'dg: no earlier version of the ground rules.') };
+        return { code: 200, text: mutate((s) => { const h = s.rulesHistory!.pop()!; s.globalInstruction = h.text; touch(s, OWNER_ID, 'bot', tr(`Veto: Grundregeln auf die Fassung vor „${h.reason}“ zurückgesetzt.`, `Veto: ground rules reset to the version before "${h.reason}".`)); return tr('ok: Grundregeln zurückgesetzt', 'ok: ground rules reset'); }) };
+      }
+      const id = args[0];
+      if (id !== 'off' && id !== 'aus' && (!id || !nodeById(s0, id)?.isBot || id === OWNER_ID)) return { code: 400, text: tr('dg government <bot-knoten>|off – wer die Grundregeln selbst ändern darf', 'dg government <bot-node>|off – who may change the ground rules itself') };
+      return { code: 200, text: mutate((s) => { for (const n of s.nodes) delete n.government; if (id !== 'off' && id !== 'aus') nodeById(s, id)!.government = true; touch(s, OWNER_ID, 'bot', tr(`Regierung: ${id}.`, `Government: ${id}.`)); return `ok: ${id}`; }) };
+    }
     case 'owner': case 'rules': case 'set-rules': case 'lang': case 'set-model': case 'setup-done': {
       // setup (owner only): name, ground rules, language, models, completion
       const ownerOnly = { code: 403, text: tr('dg: nur der Besitzer (--as owner).', 'dg: owner only (--as owner).') };
       if (cmd === 'rules') return { code: 200, text: s0.globalInstruction?.trim() || tr('(keine Grundregeln)', '(no ground rules)') };
+      if (cmd === 'set-rules' && !mandate && nodeById(s0, actor)?.government) {
+        // The government changes the law itself – always with a reason; the previous version is kept for the owner's veto (dg rules-undo).
+        const a2 = [...args]; const k = a2.findIndex((x) => x === '--grund' || x === '--reason'); const reason = k < 0 ? '' : (a2[k + 1] ?? '').trim(); if (k >= 0) a2.splice(k, 2);
+        const rules = a2.join(' ').trim().replace(/\\n/g, '\n');
+        if (!reason || rules.length < 40) return { code: 400, text: tr('dg set-rules "<alle Regeln, eine je Zeile>" --grund "<Beobachtet … Erwartet …>" – vollständiger neuer Wortlaut und Begründung nötig', 'dg set-rules "<all rules, one per line>" --reason "<observed … expected …>" – full new wording and a reason are required') };
+        return { code: 200, text: mutate((s) => { (s.rulesHistory ??= []).push({ text: s.globalInstruction ?? '', at: now(), by: actor, reason }); if (s.rulesHistory.length > 30) s.rulesHistory.shift(); s.globalInstruction = rules; touch(s, OWNER_ID, 'bot', tr(`Regierung hat die Grundregeln geändert. Grund: ${reason} · Veto: dg rules-undo`, `The government changed the ground rules. Reason: ${reason} · veto: dg rules-undo`)); return tr('ok: Grundregeln geändert (vorherige Fassung gesichert)', 'ok: ground rules changed (previous version kept)'); }) };
+      }
       if (!mandate) return ownerOnly;
       if (cmd === 'owner') {
         if (!text) return { code: 400, text: 'dg owner "<name>"' };
@@ -963,19 +1219,23 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
       }
       if (cmd === 'set-rules') {
         if (!text) return { code: 400, text: 'dg set-rules "<rules, one per line>"' };
-        return { code: 200, text: mutate((s) => { s.globalInstruction = text.replace(/\\n/g, '\n'); touch(s, OWNER_ID, 'bot', tr('Grundregeln aktualisiert.', 'Ground rules updated.')); return 'ok'; }) };
+        // a run started by the owner carries the owner's mandate (also the government's): the reason must never end up inside the rule text
+        const a3 = [...args]; const k3 = a3.findIndex((x) => x === '--grund' || x === '--reason'); const why = k3 < 0 ? '' : (a3[k3 + 1] ?? '').trim(); if (k3 >= 0) a3.splice(k3, 2);
+        const rules3 = a3.join(' ').trim(); if (!rules3) return { code: 400, text: 'dg set-rules "<rules, one per line>"' };
+        return { code: 200, text: mutate((s) => { (s.rulesHistory ??= []).push({ text: s.globalInstruction ?? '', at: now(), by: actor, reason: why || tr('Besitzer', 'owner') }); if (s.rulesHistory.length > 30) s.rulesHistory.shift(); s.globalInstruction = rules3.replace(/\\n/g, '\n'); touch(s, OWNER_ID, 'bot', tr('Grundregeln aktualisiert.', 'Ground rules updated.')); return 'ok'; }) };
       }
       if (cmd === 'lang') {
         const l = args[0]; if (l !== 'de' && l !== 'en') return { code: 400, text: 'dg lang de|en' };
         return { code: 200, text: mutate((s) => { s.lang = l; return `ok: ${l}`; }) };
       }
       if (cmd === 'set-model') {
-        // dg set-model <bot> claude:sonnet [codex] … – first model = chair
-        const [bot, ...ms] = args;
+        // dg set-model <bot> claude:sonnet [codex] … [--backup|--konsens] – first model = chair; --backup: next model only steps in on failure
+        const team = args.includes('--backup') ? 'backup' as const : args.includes('--konsens') ? 'konsens' as const : undefined;
+        const [bot, ...ms] = args.filter((x) => x !== '--backup' && x !== '--konsens');
         const n0 = bot && nodeById(s0, bot);
         const members = ms.map((m) => { const [runtime, model = ''] = m.split(':'); return { runtime, model } as BotMember; });
-        if (!n0 || !members.length || members.some((m) => !['claude', 'codex', 'chat', 'test', 'local'].includes(m.runtime))) return { code: 400, text: tr('dg set-model <bot> claude:sonnet|claude:opus|claude:haiku|claude:fable|codex|local:qwen [weitere …]', 'dg set-model <bot> claude:sonnet|claude:opus|claude:haiku|claude:fable|codex|local:qwen [more …]') };
-        return { code: 200, text: mutate((s) => { const n = nodeById(s, bot)!; n.isBot = true; n.agentProfile = { ...(n.agentProfile ?? { name: `Bot ${n.title}`, provider: '', model: '', workdir: '', allowedSourceIds: [], instructions: '' }), members }; ensureNodeFolder(s, bot); return `ok: ${bot} → ${ms.join(' + ')}`; }) };
+        if (!n0 || !members.length || members.some((m) => !['claude', 'claude-api', 'codex', 'chat', 'test', 'local'].includes(m.runtime))) return { code: 400, text: tr('dg set-model <bot> claude:sonnet|claude:opus|claude:haiku|claude:fable|claude-api:claude-haiku-5-5|codex|local:qwen [weitere …]', 'dg set-model <bot> claude:sonnet|claude:opus|claude:haiku|claude:fable|claude-api:claude-haiku-5-5|codex|local:qwen [more …]') };
+        return { code: 200, text: mutate((s) => { const n = nodeById(s, bot)!; n.isBot = true; n.agentProfile = { ...(n.agentProfile ?? { name: `Bot ${n.title}`, provider: '', model: '', workdir: '', allowedSourceIds: [], instructions: '' }), members, team: members.length > 1 ? team ?? n.agentProfile?.team : undefined }; ensureNodeFolder(s, bot); return `ok: ${bot} → ${ms.join(members.length > 1 && (team ?? n.agentProfile?.team) === 'backup' ? ' · Backup: ' : ' + ')}`; }) };
       }
       return { code: 200, text: mutate((s) => { s.setup = { done: true, at: now() }; return tr('ok: Einrichtung abgeschlossen', 'ok: setup complete'); }) };
     }
@@ -1059,6 +1319,35 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
         return { code: 200, text: c || tr('(Gedächtnis noch leer)', '(memory still empty)') };
       } catch (e) { return { code: 502, text: `dg: Zep – ${(e as Error).message}` }; }
     }
+    case 'set-look': {
+      // dg set-look <type> [--colors "#rrggbb,#rrggbb"] [--<knob> 0..1 …] [--node id] · dg set-look - (back to the rule) · dg set-look (list types)
+      // Look of the node's planet in the universe (world "Weltall"). A bot sets its own node, the owner any node.
+      if (!mandate && target !== actor) return { code: 403, text: tr(`dg: das Aussehen setzt ein Bot nur für den eigenen Knoten (${actor}); für andere Knoten ${OWNER()}.`, `dg: a bot sets the look of its own node only (${actor}); other nodes: ${OWNER()}.`) };
+      // the catalogue lives with the universe; without it (e.g. a package without the universe) only the form is checked
+      const cat = await import(String('../universe/weltall/planets/index.ts')).then((m: any) => m.PLANETS as { id: string; name: string; description: string; params: { name: string; hint: string }[] }[]).catch(() => null);
+      const cur = nodeById(s0, target)!.look;
+      const list = () => (cat ?? []).map((t) => `- ${t.id} – ${t.name}: ${t.description} Regler: ${t.params.map((p) => `--${p.name} (${p.hint})`).join(', ')}`).join('\n');
+      if (!args.length) return { code: 200, text: tr(`Aussehen von ${target}: ${cur ? `${cur.type}${cur.colors?.length ? ' ' + cur.colors.join(',') : ''}${cur.params ? ' ' + Object.entries(cur.params).map(([k, v]) => `${k}=${v}`).join(' ') : ''}` : 'nach Regel'}\nTypen:\n${list() || '(Katalog nicht verfügbar)'}\nansehen: universe.html#schau=<typ>`, `Look of ${target}: ${cur ? cur.type : 'by rule'}\nTypes:\n${list() || '(catalogue not available)'}\nview: universe.html#schau=<type>`) };
+      if (args[0] === '-') return write((s) => { delete nodeById(s, target)!.look; touch(s, target, 'bot', tr(`${who}: Aussehen zurück auf die Regel.`, `${who}: look back to the rule.`)); return tr('ok: Aussehen zurückgesetzt', 'ok: look reset'); });
+      const a2 = [...args]; let colors: string[] | undefined; const params: Record<string, number> = {}; let type = '';
+      for (let i = 0; i < a2.length; i++) {
+        const x = a2[i];
+        if (x === '--colors' || x === '--farben') { colors = (a2[++i] ?? '').split(',').map((c) => c.trim()).filter(Boolean).map((c) => '#' + c.replace('#', '').toLowerCase()); continue; }
+        if (x.startsWith('--')) { params[x.slice(2).toLowerCase()] = Number(a2[++i]); continue; }
+        if (!type) type = x.toLowerCase();
+      }
+      const t = cat?.find((c) => c.id === type);
+      if (!/^[a-z][a-z0-9_]{0,23}$/.test(type) || (cat && !t)) return { code: 400, text: tr(`dg set-look <typ> [--colors "#rrggbb,#rrggbb"] [--<regler> 0..1 …] – unbekannter Typ „${type}“. Typen:\n${list()}`, `dg set-look <type> [--colors "#rrggbb,#rrggbb"] [--<knob> 0..1 …] – unknown type "${type}". Types:\n${list()}`) };
+      if (colors && (colors.length > 2 || colors.some((c) => !/^#[0-9a-f]{6}$/.test(c)))) return { code: 400, text: tr('dg: --colors erwartet ein bis zwei Farben #rrggbb, durch Komma getrennt.', 'dg: --colors expects one or two colours #rrggbb, separated by a comma.') };
+      const badK = Object.entries(params).find(([k, v]) => !(v >= 0 && v <= 1) || (t && !t.params.some((p) => p.name === k)));
+      if (badK) return { code: 400, text: tr(`dg: Regler --${badK[0]} ${t ? `gibt es bei ${t.id} nicht oder ` : ''}braucht einen Wert 0..1${t ? ` (Regler: ${t.params.map((p) => p.name).join(', ')})` : ''}.`, `dg: knob --${badK[0]} ${t ? `does not exist for ${t.id} or ` : ''}needs a value 0..1${t ? ` (knobs: ${t.params.map((p) => p.name).join(', ')})` : ''}.`) };
+      return write((s) => {
+        const n = nodeById(s, target)!;
+        n.look = { type, ...(colors?.length ? { colors } : {}), ...(Object.keys(params).length ? { params } : {}), at: now(), by: who };
+        touch(s, target, 'bot', tr(`${who}: Aussehen im Universum → ${t?.name ?? type}.`, `${who}: look in the universe → ${t?.name ?? type}.`));
+        return tr(`ok: Aussehen ${type} gesetzt – sichtbar im Universum nach dem nächsten Laden`, `ok: look ${type} set – visible in the universe after the next load`);
+      });
+    }
     case 'add-contact': {
       // dg add-contact "<name>" [--skill "<profession>"] [--degree 1-5] [--now "<what they do right now>"] – owner only (setup interview, voice)
       if (!mandate) return { code: 403, text: tr('dg: nur der Besitzer (--as owner).', 'dg: owner only (--as owner).') };
@@ -1094,7 +1383,10 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
       const chef = chefOfNode(s0, actor);
       const me = nodeById(s0, actor)!;
       if (!chef || chef === rootOf(s0) || body.depth >= MAX_DEPTH) {
-        mutate((s) => { const n = nodeById(s, actor)!; const t = tr(`Anfrage: ${text}`, `Request: ${text}`); n.blocker = { text: (n.blocker ? `${n.blocker.text} · ${t}` : t).slice(0, 600), at: now(), by: actor }; touch(s, actor, 'bot', tr(`${who}: Anfrage an ${OWNER()} – ${text}`, `${who}: request to ${OWNER()} – ${text}`)); });
+        const g = await cockpitGate(s0, actor, text, body.depth ?? 0, body.thread);
+        if (!g.ok) return { code: 200, text: tr(`Nicht ins Cockpit gelegt. Prüfung durch ${g.by}: ${g.text}`, `Not put into the cockpit. Checked by ${g.by}: ${g.text}`) };
+        const mark = g.by ? tr(` [geprüft: ${nodeById(s0, g.by)?.title ?? g.by}]`, ` [checked: ${nodeById(s0, g.by)?.title ?? g.by}]`) : g.unreviewed ? tr(' [ungeprüft]', ' [unchecked]') : '';
+        mutate((s) => { const n = nodeById(s, actor)!; const t = tr(`Anfrage: ${g.text}${g.recommendation ? ` Empfehlung: ${g.recommendation}` : ''}${mark}`, `Request: ${g.text}${g.recommendation ? ` Recommendation: ${g.recommendation}` : ''}${mark}`); n.blocker = { text: (n.blocker ? `${n.blocker.text} · ${t}` : t).slice(0, 600), at: now(), by: actor, ...(g.by ? { reviewedBy: g.by } : {}), ...(g.unreviewed ? { unreviewed: true } : {}) }; touch(s, actor, 'bot', tr(`${who}: Anfrage an ${OWNER()} – ${text}`, `${who}: request to ${OWNER()} – ${text}`)); });
         return { code: 200, text: tr(`ok: Anfrage liegt bei ${OWNER()} im Cockpit. Arbeite am Rest weiter; die Antwort kommt als neue Nachricht.`, `ok: the request is with ${OWNER()} in the cockpit. Keep working on the rest; the answer arrives as a new message.`) };
       }
       const r = await startRun({ nodeId: chef, from: actor, threadId: body.thread, edgeId: null, depth: body.depth + 1, via: 'bot',
@@ -1111,7 +1403,7 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
       const r = await startRun({ nodeId: to, text: q, from: actor, threadId: body.thread, edgeId: null, depth: body.depth + 1, via: 'bot' }, true);
       return { code: r.status === 'fertig' ? 200 : 500, text: r.reply ?? r.error ?? '' };
     }
-    default: return { code: 400, text: tr(`dg: unbekannter Befehl ${cmd}. Befehle: zep hub connect contacts disconnect share-with share unshare join leave shares owner rules set-rules lang set-model setup-done add-contact reich request show tree search messages files read bots folder set-summary set-title add-open close-open add-child move set-plane note set-todos set-best set-best-rule instruction set-instruction update ask set-ok oks ok budget block unblock cockpit sweep fill-ok blockers auto remove restore decide decisions why research-sync research-import`, `dg: unknown command ${cmd}. Commands: zep hub connect contacts disconnect share-with share unshare join leave shares owner rules set-rules lang set-model setup-done add-contact reich request show tree search messages files read bots folder set-summary set-title add-open close-open add-child move set-plane note set-todos set-best set-best-rule instruction set-instruction update ask set-ok oks ok budget block unblock cockpit sweep fill-ok blockers auto remove restore decide decisions why research-sync research-import`) };
+    default: return { code: 400, text: tr(`dg: unbekannter Befehl ${cmd}. Befehle: zep hub connect contacts disconnect share-with share unshare join leave shares owner rules set-rules lang set-model setup-done add-contact government gate rules-history rules-undo reich request show tree search messages files read bots folder set-summary set-title add-open close-open add-child move set-plane note set-todos set-best set-best-rule instruction set-instruction update ask set-ok oks ok budget block unblock cockpit sweep fill-ok blockers auto remove restore decide decisions why research-sync research-import person-now person-need kontakt-fund kontakt-neu lies read-web pdf make-bot set-look statistik vox legat. Form eines Befehls: ihn ohne Argumente aufrufen`, `dg: unknown command ${cmd}. Commands: zep hub connect contacts disconnect share-with share unshare join leave shares owner rules set-rules lang set-model setup-done add-contact government gate rules-history rules-undo reich request show tree search messages files read bots folder set-summary set-title add-open close-open add-child move set-plane note set-todos set-best set-best-rule instruction set-instruction update ask set-ok oks ok budget block unblock cockpit sweep fill-ok blockers auto remove restore decide decisions why research-sync research-import`) };
   }
 }
 
@@ -1121,10 +1413,35 @@ export function addMessage(m: Omit<BotMessage, 'id' | 'at'>) {
   mutate((s) => { s.botMessages.push({ ...m, id: rid('msg'), at: now() }); });
 }
 
+/** The card of a person as plain text – handed to the bot that talks with the owner ABOUT that person. */
+function personCard(s: GraphState, id: string): string {
+  const n = nodeById(s, id)!, c = n.connectionContact ?? {}, day = (x?: string) => (x ? x.slice(0, 10) : '');
+  const knows = s.edges.filter((e) => !e.primary && (e.from === id || e.to === id)).map((e) => nodeById(s, e.from === id ? e.to : e.from)?.title).filter(Boolean).slice(0, 12);
+  const last = (n.connectionActivity ?? []).slice(-3).map((a) => `${a.kind} ${day(a.at)}`).join(', ');
+  const lines = [
+    `Name: ${n.title} (\`${id}\`)${n.isBot ? ' · hat einen eigenen Bot' : ''}${n.connectionSuggested ? ' · Vorschlag eines Legaten, noch nicht bestätigt' : ''}`,
+    `Pfad: ${[...ancestors(s, id)].map((x) => nodeById(s, x)?.title ?? x).join(' › ')}`,
+    n.connectionProfile ? `Profil: ${n.connectionProfile.headline}${n.connectionProfile.bio ? ' – ' + n.connectionProfile.bio.slice(0, 600) : ''}${n.connectionProfile.source ? ` (Quelle: ${n.connectionProfile.source})` : ''}` : 'Profil: noch nicht recherchiert',
+    n.connectionOrigin ? `Woher bekannt: ${n.connectionOrigin.text} (${n.connectionOrigin.certainty})` : '',
+    n.connectionNow ? `Macht gerade: ${n.connectionNow.text} (${day(n.connectionNow.at)})` : '',
+    n.connectionNeed ? `Braucht: ${n.connectionNeed.text} (${day(n.connectionNeed.at)})` : '',
+    n.connectionSkills?.length ? `Fähigkeiten: ${n.connectionSkills.map((k) => k.label).slice(0, 10).join(', ')}` : '',
+    n.connectionInterests?.length ? `Interessen: ${n.connectionInterests.slice(0, 10).join(', ')}` : '',
+    n.connectionCloseness ? `Nähe: ${n.connectionCloseness} von 5` : '',
+    last ? `Letzte Kontakte: ${last}` : 'Letzte Kontakte: keine festgehalten',
+    (n.connectionObservations ?? []).slice(-4).map((o) => `Beobachtung ${day(o.at)}: ${o.text.slice(0, 240)}`).join('\n'),
+    knows.length ? `Kennt: ${knows.join(', ')}` : '',
+    n.connectionVia ? `Bekannt über: ${nodeById(s, n.connectionVia)?.title ?? n.connectionVia}` : '',
+    `Erreichbar: ${[c.email && 'E-Mail', c.phone && 'Telefon/WhatsApp', c.linkedin && 'LinkedIn'].filter(Boolean).join(', ') || 'nichts hinterlegt'}`,
+    n.summary ? `Stand:\n${n.summary.slice(0, 1200)}` : '',
+  ];
+  return lines.filter(Boolean).join('\n');
+}
 function buildPrompt(s: GraphState, nodeId: string, from: string, text: string, about: string | null = null, history = true): string {
   const n = nodeById(s, nodeId)!;
   const sender = from === OWNER_ID ? OWNER() : from.startsWith('partner:') ? tr(`${from.slice(8)} aus einem anderen Mind (Partner, geteilter Ast – gib nur Auskunft zu diesem Ast, sende nichts nach außen)`, `${from.slice(8)} from another Mind (partner, shared branch – only give information about this branch, send nothing outside)`) : tr(`Bot „${nodeById(s, from)?.title}“ (\`${from}\`)`, `Bot "${nodeById(s, from)?.title}" (\`${from}\`)`);
   const ab = about && about !== nodeId ? nodeById(s, about) : null;
+  const person = !!ab && isContact(s, ab.id) && (ab.type === 'Person' || !!ab.connectionOrigin);   // many contacts still carry the old type, the origin card marks them
   const sec = n.agentProfile?.section ?? 1;
   const hist = history ? s.botMessages.filter((m) => (m.to === nodeId || m.from === nodeId) && (m.section ?? 1) === sec).slice(-8)
     .map((m) => `- ${m.from === OWNER_ID ? OWNER() : m.from === nodeId ? tr('Du', 'You') : m.from}${m.about ? ` (${tr('zu', 'about')} ${m.about})` : ''}: ${m.text.replace(/\s+/g, ' ').slice(0, 400)}`).join('\n') : '';
@@ -1132,7 +1449,7 @@ function buildPrompt(s: GraphState, nodeId: string, from: string, text: string, 
 
 Aktueller Knotenstand:
 ${nodeContext(s, nodeId)}
-${ab ? `\nDie Nachricht betrifft deinen Unterknoten „${ab.title}“ (\`${ab.id}\`), der keinen eigenen Bot hat – du bist zuständig. Änderungen dort mit \`--node ${ab.id}\`.\n${nodeContext(s, ab.id)}\n` : ''}${hist ? `\nBisheriges Gespräch (dieser Abschnitt):\n${hist}\n` : ''}
+${ab && person ? `\n${OWNER()} spricht mit dir ÜBER die Person „${ab.title}“. Du bist nicht ${ab.title} und sprichst nie in ihrem Namen; du bist sein Berater zu dieser Person. Antworte nur aus der Karte unten und aus dem, was in Mind steht; was dort fehlt, nennst du als unbekannt und erfindest nichts. Nachrichten an die Person schickt nur ${OWNER()} selbst.\n\nKarte:\n${personCard(s, ab.id)}\n` : ab ? `\nDie Nachricht betrifft deinen Unterknoten „${ab.title}“ (\`${ab.id}\`), der keinen eigenen Bot hat – du bist zuständig. Änderungen dort mit \`--node ${ab.id}\`.\n${nodeContext(s, ab.id)}\n` : ''}${hist ? `\nBisheriges Gespräch (dieser Abschnitt):\n${hist}\n` : ''}
 Nachricht von ${sender}:
 ${text}
 
@@ -1140,7 +1457,7 @@ Wenn die Nachricht mit dem Knotenstand oben beantwortbar ist, antworte direkt, o
 
 Current node status:
 ${nodeContext(s, nodeId)}
-${ab ? `\nThe message concerns your child node "${ab.title}" (\`${ab.id}\`), which has no bot of its own – you are responsible. Make changes there with \`--node ${ab.id}\`.\n${nodeContext(s, ab.id)}\n` : ''}${hist ? `\nConversation so far (this section):\n${hist}\n` : ''}
+${ab && person ? `\n${OWNER()} is talking with you ABOUT the person "${ab.title}". You are not ${ab.title} and never speak in their name; you advise him on this person. Answer only from the card below and from what Mind holds; name what is missing as unknown and invent nothing. Only ${OWNER()} sends messages to the person.\n\nCard:\n${personCard(s, ab.id)}\n` : ab ? `\nThe message concerns your child node "${ab.title}" (\`${ab.id}\`), which has no bot of its own – you are responsible. Make changes there with \`--node ${ab.id}\`.\n${nodeContext(s, ab.id)}\n` : ''}${hist ? `\nConversation so far (this section):\n${hist}\n` : ''}
 Message from ${sender}:
 ${text}
 
@@ -1258,7 +1575,27 @@ export async function localRun(model: string, prompt: string, env: NodeJS.Proces
   } finally { clearTimeout(timer); procs.get(rid0)?.delete(handle); }
 }
 
+async function apiCodeRun(model: string, cwd: string, prompt: string, env: NodeJS.ProcessEnv,
+  onStep: (t: string) => void, onSession: (id: string) => void) {
+  const [{readClaude}, {claudeCodeGateway}] = await Promise.all([import('./claude-chat.ts'), import('./claude-code-gateway.ts')]);
+  const apiKey = readClaude().apiKey;
+  if (!apiKey) throw new Error('Anthropic API-Schlüssel fehlt in den Mind-Einstellungen.');
+  if (cancelled.has(env.DG_RUNID ?? '')) throw new Error('Von dir abgebrochen.');
+  const gateway = await claudeCodeGateway(apiKey, (m, u) => meterRequest(env.DG_RUNID ?? '', 'gateway', m, u));
+  try {
+    const reply = await spawnRuntimeInner('claude', model, cwd, prompt,
+      {...env,...gateway.env,DG_CODE_API:'1'}, onStep, onSession);
+    if (!gateway.forwarded) throw new Error('Kein Aufruf über den Anthropic-API-Zugang bestätigt.');
+    return reply;
+  } finally { gateway.close(); }
+}
+
 function spawnRuntimeInner(rt: Runtime, model: string, cwd: string, prompt: string, env: NodeJS.ProcessEnv, onStep: (t: string) => void, onSession: (id: string) => void = () => {}): Promise<string> {
+  if (rt === 'claude-api') return apiCodeRun(model, cwd, prompt, env, onStep, onSession);
+  // Resolve the CLI's configured model for metering when the node has no explicit model.
+  let codexDefault = '';
+  if (rt === 'codex' && !model) { try { codexDefault = readFileSync(join(process.env.CODEX_HOME || join(homedir(),'.codex'),'config.toml'),'utf8').split(/^\s*\[/m)[0].match(/^\s*model\s*=\s*"([^"]+)"/m)?.[1] ?? ''; } catch {} }
+
   if (rt === 'local') return localRun(model, prompt, env, onStep, cwd);
   if (rt === 'chat') {
     return new Promise((resolve) => {
@@ -1291,11 +1628,13 @@ function spawnRuntimeInner(rt: Runtime, model: string, cwd: string, prompt: stri
       const selected: SourceConnector[] = env.DG_SOURCE_CONNECTORS ? JSON.parse(env.DG_SOURCE_CONNECTORS) : ['web', 'gmail', 'drive', 'calendar'];
       const webTools = selected.flatMap(k => sourceTools[k] ?? []);
       const excluded = (Object.keys(sourceTools) as SourceConnector[]).filter(k => !selected.includes(k)).flatMap(k => sourceTools[k]);
-      const deny = [...excluded, ...neverTools, ...(mailOk ? [] : outward), ...denies.flatMap((d) => [`Read(${rule(d)})`, `Edit(${rule(d)})`])];
+      const calOk = env.DG_CAL === '1';
+      const calWrite = ['mcp__claude_ai_Google_Calendar__create_event', 'mcp__claude_ai_Google_Calendar__update_event'];
+      const deny = [...excluded, ...neverTools, ...(mailOk ? [] : outward.filter((t) => !(calOk && calWrite.includes(t)))), ...denies.flatMap((d) => [`Read(${rule(d)})`, `Edit(${rule(d)})`])];
       // Bash runs in the sandbox: free within the realm (Python, Node, git, tests …), no writing outside, blocked folders not readable;
       // tool caches (uv, pip, matplotlib …) and /tmp stay writable so Python works for every bot (uv run, uv run --with, plots)
       const settings = { sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, network: { allowLocalBinding: true, allowedDomains: ['*'] }, filesystem: { denyRead: denies, allowWrite: PY_CACHE_DIRS() } } };
-      const tools = ['Bash', 'Read', 'Glob', 'Grep', ...webTools, ...(ro ? [] : writable.map((d) => `Edit(${rule(d)})`))];
+      const tools = ['Bash', 'Read', 'Glob', 'Grep', ...webTools, ...(calOk && selected.includes('calendar') ? calWrite : []), ...(ro ? [] : writable.map((d) => `Edit(${rule(d)})`))];
       argv = ['-p', prompt, '--output-format', 'stream-json', '--verbose',
         // lean: no global plugins/hooks/skills; the node's CLAUDE.md still applies
         '--setting-sources', 'project', '--disable-slash-commands', '--effort', effort,
@@ -1312,7 +1651,9 @@ function spawnRuntimeInner(rt: Runtime, model: string, cwd: string, prompt: stri
       cmd = process.execPath;
       argv = [join(BIN_DIR, 'testbot.mjs'), prompt];
     }
-    const p = spawn(cmd, argv, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    // the realm lists are only needed here; inherited by the bot's shell they can exceed ARG_MAX (E2BIG on every dg call)
+    const { DG_DENY: _deny, DG_REICH: _reich, ...childEnv } = env;
+    const p = spawn(cmd, argv, { cwd, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] });
     const rid0 = env.DG_RUNID ?? '';
     if (!procs.has(rid0)) procs.set(rid0, new Set());
     procs.get(rid0)!.add(p);
@@ -1323,13 +1664,15 @@ function spawnRuntimeInner(rt: Runtime, model: string, cwd: string, prompt: stri
       try { j = JSON.parse(line); } catch { return; }
       if (rt === 'claude') {
         if (j.session_id && (j.type === 'system' || j.type === 'result')) onSession(String(j.session_id));
-        if (j.type === 'result') { final = { text: String(j.result ?? ''), error: !!j.is_error }; return; }
+        if (j.type === 'result') { meterResult(rid0, env.DG_CODE_API ? 'api' : 'abo', String(model ?? ''), j.usage ?? {}, typeof j.total_cost_usd === 'number' ? j.total_cost_usd : null, j.session_id ? String(j.session_id) : null); final = { text: String(j.result ?? ''), error: !!j.is_error }; return; }
+        if (j.type === 'assistant' && j.message?.usage) meterMessage(rid0, env.DG_CODE_API ? 'api' : 'abo', String(j.message.model ?? ''), String(j.message.id ?? ''), j.message.usage);
         if (j.type === 'assistant') for (const c of j.message?.content ?? []) {
           if (c.type === 'thinking') onStep(tr('Denkt nach …', 'Thinking …'));
           else if (c.type === 'text' && c.text?.trim()) onStep(`💬 ${c.text.trim().replace(/\s+/g, ' ').slice(0, 160)}`);
           else if (c.type === 'tool_use') onStep(toolStep(c.name, c.input ?? {}));
         }
       } else if (rt === 'codex') {
+        if (j.type === 'turn.completed' && j.usage) meterCodex(rid0, 'abo', String(j.model || model || codexDefault || ''), j.usage);
         const errText = j.type === 'error' || j.type === 'turn.failed' ? String(j.message ?? j.error?.message ?? line) : '';
         if (errText && /usage limit|rate limit|not supported|requires a newer/i.test(errText)) { fatal = errText.slice(0, 400); p.kill('SIGTERM'); return; }
         const it = j.item ?? j.msg ?? {};
@@ -1387,6 +1730,7 @@ function remoteRun(a: { nodeId: string; text: string; from: string; threadId?: s
     .catch((e: Error) => { info.status = 'fehlgeschlagen'; info.error = e.message; })
     .finally(() => {
       info.endedAt = now();
+      logRun(info, a.via);
       // no answer within 30 min: it is recorded later, whenever the other Mind answers
       if (info.status === 'fertig' && !info.reply) { info.reply = tr(`Die Antwort von ${origin} kommt nach – sie erscheint hier, sobald sein Mind geantwortet hat.`, `The answer from ${origin} will follow – it appears here once their Mind has answered.`); return; }
       addMessage({ threadId: info.threadId, from: a.nodeId, to: a.from, text: info.reply ?? tr(`Fehler: ${info.error}`, `Error: ${info.error}`), edgeId: a.edgeId, runId: info.id, kind: info.status === 'fertig' ? 'antwort' : 'fehler', via: 'bot', runtime: info.model, about: a.nodeId });
@@ -1394,8 +1738,22 @@ function remoteRun(a: { nodeId: string; text: string; from: string; threadId?: s
   return wait ? done.then(() => info) : Promise.resolve(info);
 }
 
+/** Day log: one line per finished run, plus a cockpit snapshot at most once an hour. */
+let lastSnap = 0;
+function logRun(info: RunInfo, via?: string) {
+  logEvent({ type: 'run', runId: info.id, parentRunId: info.parentRunId ?? null, round: info.round ?? null, roundId: info.roundId ?? null, node: info.nodeId, from: info.from, runtime: info.runtime, model: info.model, status: info.status, ms: Date.parse(info.endedAt ?? now()) - Date.parse(info.startedAt), via, error: info.error?.slice(0, 160) });
+  meterFlush(info.id, info.status);
+  if (Date.now() - lastSnap > 3600_000) { lastSnap = Date.now(); cockpitSnap(); }
+}
+function cockpitSnap() {
+  try {
+    const s = normalize(readState() ?? starterState());
+    const ages = s.nodes.filter((n) => n.blocker).map((n) => Math.floor((Date.now() - Date.parse(n.blocker!.at)) / 86400_000)).sort((x, y) => x - y);
+    logEvent({ type: 'cockpit', n: ages.length, oldestDays: ages.at(-1) ?? 0, medianDays: ages[Math.floor(ages.length / 2)] ?? 0 });
+  } catch { /* never break a run */ }
+}
 export async function startRun(
-  a: { nodeId: string; text: string; from: string; threadId?: string | null; edgeId: string | null; depth: number; via: BotMessage['via']; about?: string | null; newSection?: boolean; update?: boolean; viaConnector?: boolean; brief?: boolean; partnerShare?: string | null },
+  a: { nodeId: string; text: string; from: string; threadId?: string | null; edgeId: string | null; depth: number; via: BotMessage['via']; about?: string | null; newSection?: boolean; update?: boolean; viaConnector?: boolean; brief?: boolean; partnerShare?: string | null; modelCap?: string; round?: { round: Round; roundId: string } | null },
   wait: boolean,
 ): Promise<RunInfo> {
   ensureBin();
@@ -1403,7 +1761,9 @@ export async function startRun(
   const node = nodeById(s, a.nodeId);
   if (!node) throw new Error(tr(`Knoten ${a.nodeId} fehlt`, `Node ${a.nodeId} is missing`));
   if (node.remote) return remoteRun(a, node.remote.origin, wait);
-  const configured = membersFor(s, a.nodeId);
+  // ping with a model cap: the Claude chair alone, on the capped model (other runtimes keep theirs)
+  const own = membersFor(s, a.nodeId);
+  const configured = a.modelCap && own[0].runtime === 'claude' ? [{ runtime: 'claude' as const, model: a.modelCap }] : own;
   const sources = sourceConnectors(node.agentProfile);
   const auto = configured.some(m => m.runtime === 'claude' && m.model === 'auto');
   const routingText = /^\s*ok[.!]?\s*$/i.test(a.text) ? node.okNext?.text ?? a.text : a.text;
@@ -1422,20 +1782,29 @@ export async function startRun(
     if (info.steps.length > 60) info.steps.splice(0, info.steps.length - 60);
   };
   runs.set(info.id, info);
+  {
+    const parentRunId = runCtx.getStore()?.parentRunId ?? null;
+    const r0 = a.round ?? (parentRunId && roundOf(parentRunId).round ? roundOf(parentRunId) : threadRound.get(info.threadId) ?? null);
+    info.parentRunId = parentRunId; info.round = r0?.round ?? null; info.roundId = r0?.roundId ?? null;
+    if (info.round) { threadRound.set(info.threadId, { round: info.round, roundId: info.roundId ?? null }); if (threadRound.size > 5000) threadRound.delete(threadRound.keys().next().value!); }
+    meterStart(info.id, { node: a.nodeId, runtime: chair.runtime, billing: billingOf(chair.runtime), round: info.round, roundId: info.roundId, parentRunId });
+  }
+  try {
   if (auto) step('')(`Auto → ${members.map(label).join(' + ')}${!claudeReady ? tr(' · Claude-Login fehlt', ' · Claude login missing') : ''}`);
   const dir = ensureNodeFolder(s, a.nodeId);
   const prof = node.agentProfile;
   const section = prof?.section ?? 1;
   // memory: continue the Claude session per bot (single model, Claude only) until the section gets long
   const SECTION_MAX = 25;
-  const resumable = !auto && members.length === 1 && chair.runtime === 'claude' && a.from === OWNER_ID;
+  const backup = members.length > 1 && prof?.team === 'backup';
+  const resumable = !auto && (members.length === 1 || backup) && (chair.runtime === 'claude' || chair.runtime === 'claude-api') && a.from === OWNER_ID;
   const session = resumable && prof?.session?.id ? prof.session : null;
   const rollover = !!session && session.runs + 1 >= SECTION_MAX;
   addMessage({ threadId: info.threadId, from: a.from, to: a.nodeId, text: a.text, edgeId: a.edgeId, runId: info.id, kind: 'frage', via: a.via, about: a.about ?? null, section });
   const env = (readonly: boolean) => ({
     ...cleanEnv(), PATH: `${BIN_DIR}:${process.env.PATH}`, DG_API: apiBase, DG_NODE: a.nodeId, DG_THREAD: info.threadId,
     DG_DEPTH: String(a.depth), DG_READONLY: readonly ? '1' : '0', DG_FROM: a.from, DG_EDGE: a.edgeId ?? '', DG_RUNID: info.id,
-    DG_EFFORT: node.agentProfile?.effort ?? 'low', DG_REICH: JSON.stringify(reich), DG_DENY: JSON.stringify(denies), DG_MANDATE: mandate ? OWNER_ID : '', DG_MAIL: mailAllowed ? '1' : '',
+    DG_EFFORT: node.agentProfile?.effort ?? 'low', DG_REICH: JSON.stringify(reich), DG_DENY: JSON.stringify(denies), DG_MANDATE: mandate ? OWNER_ID : '', DG_MAIL: mailAllowed ? '1' : '', DG_CAL: node.agentProfile?.calendarWrite ? '1' : '',
     DG_PARTNER: a.partnerShare ? '1' : '', DG_SHARE_ROOT: a.partnerShare ?? '', DG_SOURCE_CONNECTORS: JSON.stringify(sources),
   });
   // direct order from the owner: may change anything in the graph and work on the app code.
@@ -1464,11 +1833,12 @@ Save tokens: read only what you really need for this task. No precautionary sear
   // sending (mail, sharing Drive, invitations): permanently allowed or this run is an OK from the owner/chief
   const mailAllowed = node.agentProfile?.mailSend === 'immer' || (isOk && !a.viaConnector);
   const giver = a.from === OWNER_ID ? OWNER() : a.from.startsWith('partner:') ? a.from.slice(8) : tr(`deinem Chef „${nodeById(s, a.from)?.title ?? a.from}“`, `your chief "${nodeById(s, a.from)?.title ?? a.from}"`);
+  if (a.nodeId === 'regierung' && a.update && !a.brief) a = {...a,text:a.text + voxAuditPrompt()};
   const askText = a.brief ? tr(`Kurze Rückfrage von ${OWNER()} aus seinem Cockpit zu deinem „Bei OK“ („${node.okNext?.text ?? '–'}“):\n${a.text}\n\nAntworte knapp in 1–2 kurzen Sätzen, ohne Überschriften. Führe nichts aus, außer ${OWNER()} erlaubt es ausdrücklich in dieser Rückfrage. Ändert sich dadurch dein nächster Schritt, ende mit der neuen Zeile „Bei OK werde ich: …“.`, `Short follow-up question from ${OWNER()} in their cockpit about your "On OK" ("${node.okNext?.text ?? '–'}"):\n${a.text}\n\nAnswer briefly in 1–2 short sentences, without headings. Do not execute anything unless ${OWNER()} explicitly allows it in this follow-up. If your next step changes as a result, end with the new line "On OK I will: …".`) : isOk ? tr(`OK – Freigabe von ${giver}. Führe jetzt deine angekündigte nächste Handlung aus: „${node.okNext?.text ?? '(nicht festgelegt – wähle den nächsten sinnvollen Schritt deines Bereichs)'}“. Höre danach nicht auf: Arbeite die Folgeschritte, die sich daraus ergeben und keine Freigabe brauchen, gleich mit ab, bis das Arbeitspaket fertig ist oder du an eine echte Grenze kommst. Danach kurz berichten, was erledigt ist.`, `OK – approval from ${giver}. Now carry out your announced next action: "${node.okNext?.text ?? '(not set – choose the next sensible step of your area)'}". Do not stop there: also work through the follow-up steps that result from it and need no approval, until the work package is done or you hit a real boundary. Then briefly report what is done.`) : a.text;
   const subs = subBots(s, a.nodeId);
   const okInfo = subs.length ? tr(` Dein OK-Budget heute: ${okLeft(s, a.nodeId)} von ${okQuota(s, a.nodeId)}. Unter-Bots und ihr „Bei OK“: \`dg oks\`; Freigabe: \`dg ok <bot>\` (nur wenn es sich lohnt); Budget verteilen: \`dg budget <bot> <n>\`.`, ` Your OK budget today: ${okLeft(s, a.nodeId)} of ${okQuota(s, a.nodeId)}. Sub-bots and their "On OK": \`dg oks\`; approval: \`dg ok <bot>\` (only when worthwhile); distribute budget: \`dg budget <bot> <n>\`.`) : '';
   const mailNote = mailAllowed ? (node.agentProfile?.mailSend === 'immer' ? tr('E-Mails senden ist für dich dauerhaft erlaubt – sorgfältig, nur was zu deinem Auftrag gehört.', 'Sending e-mails is permanently allowed for you – carefully, only what belongs to your task.') : tr('Mit diesem OK darfst du genau die im „Bei OK“ angekündigten E-Mails/Einladungen senden – nichts anderes.', 'With this OK you may send exactly the e-mails/invitations announced in your "On OK" – nothing else.')) : tr(`E-Mails NIE senden (auch nicht antworten/weiterleiten/teilen/einladen): nur als Entwurf anlegen (create_draft) und als „Bei OK werde ich: Mail an … senden“ ankündigen – gesendet wird erst nach OK von ${OWNER()} oder deinem Chef.`, `NEVER send e-mails (also no replying/forwarding/sharing/inviting): only create a draft (create_draft) and announce it as "On OK I will: send mail to …" – it is sent only after an OK from ${OWNER()} or your chief.`);
-  const okRule = tr(`\n\nAbschluss jeder Antwort: eine eigene letzte Zeile „Bei OK werde ich: <nächste Handlung, max. 8 Wörter>“ – das nächste größere Arbeitspaket oder die nächste freigabepflichtige Handlung, die du ausführst, sobald ${OWNER()} oder dein Chef OK sagt. Kein Kleinschritt. Arbeitsweise: Arbeite selbstständig und am Stück. Alles in deinem Bereich, was sich rückgängig machen lässt, erledigst du sofort und ohne Rückfrage, auch mehrere Schritte hintereinander: lesen, recherchieren, prüfen, rechnen, Dateien in deinem Knotenordner anlegen und ändern, Entwürfe schreiben, deinen Knoten pflegen (Kurzlage, To-dos, offene Punkte, Entscheidungen). Kündige solche Schritte nicht als „Bei OK“ an und frage nicht wegen Kleinigkeiten – mach sie. Ein OK brauchst du nur für: Versand nach außen (Mails, Teilen, Einladungen, Posts), Geld, Zahlungen und Orders, Live-Systeme und Deploys, Löschen oder Überschreiben von Daten außerhalb deines Knotenordners, Änderungen außerhalb deines Bereichs und Richtungsentscheidungen, die ${OWNER()} treffen muss. Unsichere Annahmen hältst du als Annahme fest (\`dg decide --kind annahme\`) und arbeitest weiter, statt zu warten. Du hast Web (WebSearch/WebFetch) und dein Google-Konto (Gmail lesen/Entwürfe, Drive, Docs, Sheets, Kalender lesen). ${mailNote} Human Blocker: Kommst du nur mit ${OWNER()} weiter (Entscheidung, Zugang, Daten, Login, Zahlung …), setze \`dg block "<was ${OWNER()} tun muss>"\`; ist es erledigt, \`dg unblock\`. Blocker deiner Unter-Bots siehst du in \`dg oks\` – ${OWNER()} sieht alle gesammelt. Entscheidungen (Strategie, Parameter, Vorgehen – von dir oder ${OWNER()}) hältst du mit \`dg decide "<was>" "<warum, mit Beleg>"\` fest; revidierst du eine frühere, mit \`--kind korrektur --refers <id>\` (IDs: \`dg decisions\`). Änderst du etwas an deiner eigenen Arbeitsweise, deinen Regeln oder deinen Werkzeugen, hältst du es in diesem festen Format fest: \`dg decide "<was du geändert hast>" "Beobachtet: <Fehlverhalten>. Ursache: <deine Vermutung>. Erwartet: <was sich konkret ändern soll>."\` Die Erwartung formulierst du vorher und so, dass sie widerlegbar ist – nicht „wird besser“, sondern welcher Fall sich wie verhalten soll. Sobald du siehst, was tatsächlich passiert ist, trägst du es mit \`--kind korrektur --refers <id>\` nach, auch und gerade wenn die Erwartung nicht eingetreten ist: die verfehlte Erwartung sagt mehr als die bestätigte.${okInfo}`, `\n\nEnd of every answer: a separate last line "On OK I will: <next action, max. 8 words>" – the next larger work package or the next action that needs approval, which you carry out as soon as ${OWNER()} or your chief says OK. No small steps. Way of working: work independently and in one go. Everything in your area that can be undone you do immediately and without asking, also several steps in a row: reading, researching, checking, calculating, creating and changing files in your node folder, writing drafts, maintaining your node (short status, to-dos, open points, decisions). Do not announce such steps as "On OK" and do not ask about trivia – just do them. You need an OK only for: sending to the outside (mails, sharing, invitations, posts), money, payments and orders, live systems and deploys, deleting or overwriting data outside your node folder, changes outside your area and strategic decisions that ${OWNER()} has to make. You record uncertain assumptions as an assumption (\`dg decide --kind annahme\`) and keep working instead of waiting. You have web (WebSearch/WebFetch) and your Google account (read Gmail/drafts, Drive, Docs, Sheets, read calendar). ${mailNote} Human Blocker: if you can only continue with ${OWNER()} (decision, access, data, login, payment …), set \`dg block "<what ${OWNER()} needs to do>"\`; once it is done, \`dg unblock\`. You see the blockers of your sub-bots in \`dg oks\` – ${OWNER()} sees all of them collected. You record decisions (strategy, parameters, approach – by you or ${OWNER()}) with \`dg decide "<what>" "<why, with evidence>"\`; if you revise an earlier one, use \`--kind korrektur --refers <id>\` (IDs: \`dg decisions\`). If you change something about your own way of working, your rules or your tools, record it in this fixed format: \`dg decide "<what you changed>" "Observed: <misbehaviour>. Cause: <your hypothesis>. Expected: <what should concretely change>."\` You write the expectation beforehand and make it falsifiable – not "will be better", but which case should behave how. As soon as you see what actually happened, add it with \`--kind korrektur --refers <id>\`, especially when the expectation did not hold: the missed expectation says more than the confirmed one.${okInfo}`);
+  const okRule = tr(`\n\nAbschluss jeder Antwort: eine eigene letzte Zeile „Bei OK werde ich: <nächste Handlung, max. 8 Wörter>“ – das nächste größere Arbeitspaket oder die nächste freigabepflichtige Handlung, die du ausführst, sobald ${OWNER()} oder dein Chef OK sagt. Kein Kleinschritt. Arbeitsweise: Arbeite selbstständig und am Stück. Alles in deinem Bereich, was sich rückgängig machen lässt, erledigst du sofort und ohne Rückfrage, auch mehrere Schritte hintereinander: lesen, recherchieren, prüfen, rechnen, Dateien in deinem Knotenordner anlegen und ändern, Entwürfe schreiben, deinen Knoten pflegen (Kurzlage, To-dos, offene Punkte, Entscheidungen). Kündige solche Schritte nicht als „Bei OK“ an und frage nicht wegen Kleinigkeiten – mach sie. Ein OK brauchst du nur für: Versand nach außen (Mails, Teilen, Einladungen, Posts), Geld, Zahlungen und Orders, Live-Systeme und Deploys, Löschen oder Überschreiben von Daten außerhalb deines Knotenordners, Änderungen außerhalb deines Bereichs und Richtungsentscheidungen, die ${OWNER()} treffen muss. Unsichere Annahmen hältst du als Annahme fest (\`dg decide --kind annahme\`) und arbeitest weiter, statt zu warten. Du hast Web (WebSearch/WebFetch) und dein Google-Konto (Gmail lesen/Entwürfe, Drive, Docs, Sheets, Kalender lesen). ${mailNote} Human Blocker: ${OWNER()} gibt Impetus und Ideen, keine Detailentscheidungen. Was dein Chef entscheiden kann (Parameter, Vorgehen, Ordnung, Meinungsfragen), fragst du ihn (\`dg ask\` / \`dg request\`), nicht ${OWNER()}. Nur was ${OWNER()} vorbehalten ist (Geld und Konten, Privates, alles nach außen, Löschen, Bots anlegen oder stilllegen, persönliche Zugänge, technisch nur von ihm lösbar), setzt du als \`dg block "<Frage in einem Satz für Laien>" --empfehlung "<ein Satz>" --vorbehalt <art> --warum "<warum dein Chef es nicht kann>"\` (optional \`--zeige <datei>\`, die er in der Audienz sieht); ist es erledigt, \`dg unblock\`. Blocker deiner Unter-Bots siehst du in \`dg oks\` – ${OWNER()} sieht alle gesammelt. Entscheidungen (Strategie, Parameter, Vorgehen – von dir oder ${OWNER()}) hältst du mit \`dg decide "<was>" "<warum, mit Beleg>"\` fest; revidierst du eine frühere, mit \`--kind korrektur --refers <id>\` (IDs: \`dg decisions\`). Änderst du etwas an deiner eigenen Arbeitsweise, deinen Regeln oder deinen Werkzeugen, hältst du es in diesem festen Format fest: \`dg decide "<was du geändert hast>" "Beobachtet: <Fehlverhalten>. Ursache: <deine Vermutung>. Erwartet: <was sich konkret ändern soll>."\` Die Erwartung formulierst du vorher und so, dass sie widerlegbar ist – nicht „wird besser“, sondern welcher Fall sich wie verhalten soll. Sobald du siehst, was tatsächlich passiert ist, trägst du es mit \`--kind korrektur --refers <id>\` nach, auch und gerade wenn die Erwartung nicht eingetreten ist: die verfehlte Erwartung sagt mehr als die bestätigte.${okInfo}`, `\n\nEnd of every answer: a separate last line "On OK I will: <next action, max. 8 words>" – the next larger work package or the next action that needs approval, which you carry out as soon as ${OWNER()} or your chief says OK. No small steps. Way of working: work independently and in one go. Everything in your area that can be undone you do immediately and without asking, also several steps in a row: reading, researching, checking, calculating, creating and changing files in your node folder, writing drafts, maintaining your node (short status, to-dos, open points, decisions). Do not announce such steps as "On OK" and do not ask about trivia – just do them. You need an OK only for: sending to the outside (mails, sharing, invitations, posts), money, payments and orders, live systems and deploys, deleting or overwriting data outside your node folder, changes outside your area and strategic decisions that ${OWNER()} has to make. You record uncertain assumptions as an assumption (\`dg decide --kind annahme\`) and keep working instead of waiting. You have web (WebSearch/WebFetch) and your Google account (read Gmail/drafts, Drive, Docs, Sheets, read calendar). ${mailNote} Human Blocker: ${OWNER()} gives impetus and ideas, no detail decisions. What your chief can decide (parameters, approach, order, opinions) you ask your chief (\`dg ask\` / \`dg request\`), not ${OWNER()}. Only what is reserved to ${OWNER()} (money and accounts, private matters, anything outside, deleting, creating or retiring bots, personal access, technically only he can do it) you set as \`dg block "<question in one sentence for a layman>" --empfehlung "<one sentence>" --vorbehalt <kind> --warum "<why your chief cannot>"\` (optional \`--zeige <file>\`, shown to him in the audience); once done, \`dg unblock\`. You see the blockers of your sub-bots in \`dg oks\` – ${OWNER()} sees all of them collected. You record decisions (strategy, parameters, approach – by you or ${OWNER()}) with \`dg decide "<what>" "<why, with evidence>"\`; if you revise an earlier one, use \`--kind korrektur --refers <id>\` (IDs: \`dg decisions\`). If you change something about your own way of working, your rules or your tools, record it in this fixed format: \`dg decide "<what you changed>" "Observed: <misbehaviour>. Cause: <your hypothesis>. Expected: <what should concretely change>."\` You write the expectation beforehand and make it falsifiable – not "will be better", but which case should behave how. As soon as you see what actually happened, add it with \`--kind korrektur --refers <id>\`, especially when the expectation did not hold: the missed expectation says more than the confirmed one.${okInfo}`);
   // Long-term memory of the contact person (Zep): fetched before the answer; stored only what the bot assigns explicitly (dg zep talk/note)
   const mem = node.memory && zepEnabled() ? node.memory : null;
   let zepCtx = '';
@@ -1476,7 +1846,7 @@ Save tokens: read only what you really need for this task. No precautionary sear
   const memNote = mem ? tr(`\n\n## Gedächtnis zu ${mem.name} (Zep)
 Dieser Knoten steht für die Person ${mem.name}. Gibt dir ${OWNER()} ein Gespräch mit ${mem.name} (Text, Diktat oder Datei), dann: 1) speichere es wörtlich als \`gespraeche/<JJJJ-MM-TT>-<thema>.md\` in deinem Ordner, Zeilen im Format „${mem.name.split(' ')[0]}: …“ und „${OWNER()}: …“ (ordne jede Aussage dem richtigen Sprecher zu; bei Zusammenfassungen schreibe, wer was gesagt hat); 2) übertrage es mit \`dg zep talk <datei>\` ins Gedächtnis. Eigene Beobachtungen oder Infos über ${mem.name} aus anderen Quellen: \`dg zep note "<text>"\`. Gedächtnis abfragen: \`dg zep ask\`. Speichere keine Arbeitsaufträge von ${OWNER()} an dich als Gespräch.`, `\n\n## Memory of ${mem.name} (Zep)
 This node stands for the person ${mem.name}. When ${OWNER()} gives you a conversation with ${mem.name} (text, dictation or file): 1) save it verbatim as \`gespraeche/<YYYY-MM-DD>-<topic>.md\` in your folder, lines formatted "${mem.name.split(' ')[0]}: …" and "${OWNER()}: …" (assign every statement to the right speaker; for summaries, write who said what); 2) transfer it to the memory with \`dg zep talk <file>\`. Your own observations or information about ${mem.name} from other sources: \`dg zep note "<text>"\`. Query the memory: \`dg zep ask\`. Do not store ${OWNER()}'s work instructions to you as a conversation.`) : '';
-  const selectedIds = node.agentProfile?.sourceMode === 'selected' || node.agentProfile?.allowedSourceIds.length ? node.agentProfile.allowedSourceIds : node.sourceIds;
+  const selectedIds = node.agentProfile?.sourceMode === 'selected' || node.agentProfile?.allowedSourceIds?.length ? (node.agentProfile?.allowedSourceIds ?? []) : node.sourceIds;
   // Include only references attached to this node, never inject private data from other branches.
   const sourceRefs = !a.partnerShare ? selectedIds.filter(id => node.sourceIds.includes(id)).map(id => s.sources.find(x => x.id === id)).filter(x => x != null).map(x => `- ${x.title}${x.link ? ' · ' + x.link : ''}${x.path ? ' · ' + x.path : ''}`).join('\n') : '';
   const sourceNote = tr(`\n\nQuellenauswahl dieses Bots: ${sources.join(', ') || 'keine externen Connectoren'}. Verwende keine nicht ausgewählten Connectoren, auch nicht über Bash. ${sourceRefs ? 'Ausgewählte Knotenquellen:\n' + sourceRefs : 'Keine ausgewählten Knotenquellen zum Einfügen.'}`, `\n\nSource selection for this bot: ${sources.join(', ') || 'no external connectors'}. Do not use unselected connectors, including through Bash. ${sourceRefs ? 'Selected node sources:\n' + sourceRefs : 'No selected node sources to include.'}`);
@@ -1486,6 +1856,21 @@ This node stands for the person ${mem.name}. When ${OWNER()} gives you a convers
 
   const job = (async () => {
     if (members.length === 1) return spawnRuntime(chair.runtime, chair.model, dir, base, { ...env(false), DG_RUN: info.id, ...(session ? { DG_SESSION: session.id } : {}) }, step(''), (sid) => { newSession = sid; });
+    // backup team: the first model answers alone; the next one only steps in when it fails (e.g. usage limit, login missing)
+    if (backup) {
+      let lastErr: unknown = null;
+      for (const [i, m] of members.entries()) {
+        try {
+          usedLabel = i ? tr(`${label(m)} · Backup`, `${label(m)} · backup`) : label(m);
+          return await spawnRuntime(m.runtime, m.model, dir, base, { ...env(false), DG_RUN: i ? `${info.id}-b${i}` : info.id, ...(i === 0 && session ? { DG_SESSION: session.id } : {}) }, step(i ? `[Backup ${label(m)}] ` : ''), (sid) => { if (i === 0) newSession = sid; });
+        } catch (e) {
+          if (cancelled.has(info.id)) throw e;
+          lastErr = e;
+          if (i < members.length - 1) step('')(tr(`${label(m)} fällt aus (${(e as Error).message.slice(0, 120)}) – Backup ${label(members[i + 1])} übernimmt`, `${label(m)} failed (${(e as Error).message.slice(0, 120)}) – backup ${label(members[i + 1])} takes over`));
+        }
+      }
+      throw lastErr;
+    }
     // round 1: all models independently, read-only
     const proposalPrompt = `${base}\n\n` + tr(`Du bist eines von ${members.length} Modellen, die diese Nachricht unabhängig beantworten (Vorschlagsrunde). Du darfst nur lesen (dg show/tree/bots). Schreibe deine Antwort und, falls nötig, die konkreten Änderungen als dg-Befehle – führe sie NICHT aus.`, `You are one of ${members.length} models that answer this message independently (proposal round). You may only read (dg show/tree/bots). Write your answer and, if needed, the concrete changes as dg commands – do NOT execute them.`);
     const results = await Promise.allSettled(members.map((m, i) => spawnRuntime(m.runtime, m.model, dir, proposalPrompt, { ...env(true), DG_RUN: `${info.id}-v${i + 1}` }, step(`[${label(m)}] `))));
@@ -1515,6 +1900,7 @@ This node stands for the person ${mem.name}. When ${OWNER()} gives you a convers
     .catch((e: Error) => { info.status = 'fehlgeschlagen'; info.error = e.message; })
     .finally(() => {
       info.endedAt = now();
+      logRun(info, a.via);
       addMessage({
         threadId: info.threadId, from: a.nodeId, to: a.from, text: info.reply ?? tr(`Fehler: ${info.error}`, `Error: ${info.error}`), edgeId: a.edgeId, runId: info.id,
         kind: info.status === 'fertig' ? 'antwort' : 'fehler', via: 'bot', runtime: usedLabel, steps: info.steps.map((x) => x.text),
@@ -1530,6 +1916,10 @@ This node stands for the person ${mem.name}. When ${OWNER()} gives you a convers
     });
   if (wait) await done;
   return info;
+  } catch (e) {
+    if (info.status === "läuft") { info.status = "fehlgeschlagen"; info.error = String(e); info.endedAt = now(); logRun(info, a.via); }
+    return info;
+  }
 }
 
 // ───────── OK cascades, blocker query, autorun (triggered by the owner; at most 3 runs at once) ─────────
@@ -1558,18 +1948,19 @@ export function botsIn(s: GraphState, id: string, scope: 'self' | 'next' | 'zone
 export function okCascade(nodeId: string, scope: 'self' | 'next' | 'zone') {
   const s = normalize(readState() ?? starterState());
   const all = botsIn(s, nodeId, scope);
+  if (pingBusy()) return { started: [] as string[], skipped: all, reason: 'Vox läuft; separate Kaskade gesperrt.' };
   const go = all.filter((x) => nodeById(s, x)?.okNext && !busy(x));
   for (const x of go) enqueue(s, x, 'OK', 'text');
   pump();
   return { started: go, skipped: all.filter((x) => !go.includes(x)) };
 }
+/** Legacy refresh endpoint: read existing blockers only; no model calls. */
 export function blockerSweep(nodeId: string) {
   const s = normalize(readState() ?? starterState());
-  const all = botsIn(s, nodeId, 'zone').filter((x) => !busy(x));
-  const q = tr(`Blocker-Abfrage von ${OWNER()}: Wirst du gerade durch etwas blockiert, das nur ${OWNER()} lösen kann (Entscheidung, Zugang, Login, Daten, Zahlung, E-Mail …)? Dann \`dg block "<was ${OWNER()} konkret tun muss, max. 15 Wörter>"\`. Ist ein alter Blocker erledigt: \`dg unblock\`. Prüfe auch die Blocker deiner Unter-Bots (\`dg oks\`). Nichts anderes ändern. Antworte in einem Satz.`, `Blocker query from ${OWNER()}: Are you currently blocked by something only ${OWNER()} can resolve (decision, access, login, data, payment, e-mail …)? Then \`dg block "<what ${OWNER()} concretely needs to do, max. 15 words>"\`. If an old blocker is resolved: \`dg unblock\`. Also check the blockers of your sub-bots (\`dg oks\`). Change nothing else. Answer in one sentence.`);
-  for (const x of all) enqueue(s, x, q, 'vorlage');
-  pump();
-  return { started: all };
+  const root = nodeId || rootOf(s);
+  const scope = new Set([root, ...descendants(s, root)]);
+  const blockers = s.nodes.filter(n => scope.has(n.id) && n.blocker).map(n => ({ nodeId: n.id, title: n.title, blocker: n.blocker! }));
+  return { started: [] as string[], blockers, readOnly: true };
 }
 /** Chat bots (ChatGPT/Claude Desktop via inbox) do not occupy a queue slot – their question waits in the inbox. */
 function enqueue(s: GraphState, x: string, text: string, via: BotMessage['via']) {
@@ -1582,10 +1973,299 @@ function enqueue(s: GraphState, x: string, text: string, via: BotMessage['via'])
 export function fillOk(nodeId: string) {
   const s = normalize(readState() ?? starterState());
   const all = botsIn(s, nodeId, 'zone').filter((x) => !nodeById(s, x)?.okNext && !busy(x));
+  if (pingBusy()) return { started: [] as string[], reason: 'Vox läuft; separate Sammelabfrage gesperrt.' };
   const q = tr(`Kurzer Auftrag von ${OWNER()}: Lege dein „Bei OK“ fest. Prüfe dafür knapp deinen Stand (\`dg show\`, offene Punkte, Kurzlage) und wähle das nächste größere Arbeitspaket deines Bereichs oder die nächste Handlung, die wirklich eine Freigabe braucht (kein reiner Lese- oder Prüfschritt – solche erledigst du ohne OK). Ändere sonst nichts. Antworte in 1–2 Sätzen und ende mit der Zeile „Bei OK werde ich: <max. 8 Wörter>“.`, `Short task from ${OWNER()}: set your "On OK". To do so, briefly check your status (\`dg show\`, open points, short status) and choose the next larger work package of your area or the next action that really needs approval (not a pure reading or checking step – you do those without OK). Change nothing else. Answer in 1–2 sentences and end with the line "On OK I will: <max. 8 words>".`);
   for (const x of all) enqueue(s, x, q, 'vorlage');
   pump();
   return { started: all };
+}
+// ───────── Ping: the whole map updates in two passes ─────────
+// Out ("hin"): the outermost bots first, level by level inwards; siblings in parallel, a level waits for the one before.
+// Then the picture is with the owner ("lage"). Back ("zurück"): from the inside out, level by level, only where something changed.
+export type PingMark = 'ok' | 'unverändert' | 'fehler' | 'übersprungen';
+export interface PingLive {
+  id: string; root: string; phase: 'hin' | 'lage' | 'zurück' | 'fertig' | 'abgebrochen';
+  /** 'ping' = Vox (Census out, Edictum back); 'ultra' = Legatio (with contacts), 'deep' = Mandatum – both not built yet. */
+  kind: 'ping' | 'ultra' | 'deep';
+  startedAt: string; lageAt?: string; endedAt?: string; note?: string;
+  /** Levels in running order (out: deepest first, back: innermost first). */
+  levels: string[][]; level: number; depth: Record<string, number>;
+  running: string[]; done: Record<string, PingMark>; replies: Record<string, string>; stop?: boolean;
+  roundStartedAt?: string; skipReasons?: Record<string, string>; auditRuns?: Record<string, {runId:string; runtime:string; model:string; ms:number; error?:string}>;
+  /** Legatio: the contacts each legate is working on. */
+  targets?: Record<string, string[]>;
+}
+const GP = globalThis as unknown as { __mindPing?: PingLive | null };
+export const pingStatus = (): PingLive | null => {
+  if (GP.__mindPing) return GP.__mindPing;
+  const p = normalize(readState() ?? starterState()).ping;
+  const result = p && (p.phase === 'fertig' || p.phase === 'abgebrochen' || p.phase === 'zurück') ? p.edictum ?? p.census : p?.census;
+  return p ? { id: p.id, root: p.root, kind: 'ping', phase: p.phase, startedAt: p.startedAt, lageAt: p.lageAt, endedAt: p.endedAt, levels: result?.levels ?? [], level: result?.levels.length ?? 0, depth: result?.depth ?? {}, running: [], done: result?.done ?? {}, replies: result?.replies ?? {}, skipReasons:p.edictum?.skipReasons } : null;
+};
+/** Bots that take part: below `root`, runnable here (no mirrored nodes, no contacts, no chat bots whose question would wait in an inbox). */
+function pingBots(s: GraphState, root: string): { ids: string[]; depth: Record<string, number> } {
+  const r = rootOf(s);
+  const ids = (root === r ? s.nodes.map((n) => n.id) : [root, ...descendants(s, root)]).filter((x) => {
+    const n = nodeById(s, x);
+    return x !== r && !!n?.isBot && !n.remote && !n.legate && !isContact(s, x) && membersFor(s, x)[0].runtime !== 'chat';
+  });
+  const depth: Record<string, number> = {};
+  for (const x of ids) { let d = 0; for (let c = chefOfNode(s, x); c && c !== r && d < 20; c = chefOfNode(s, c)) d++; depth[x] = d; }
+  return { ids, depth };
+}
+const UNCHANGED = /^\s*UNVERÄNDERT|^\s*UNCHANGED/i;
+// only a Vox is stored: a Legatio has no way back and must not overwrite a Census that still waits for its Edictum
+const pingSave = (p: PingLive, extra: Partial<NonNullable<GraphState['ping']>> = {}) => p.kind !== 'ping' ? undefined : mutate((s) => { s.ping = { ...(s.ping?.id === p.id ? s.ping : {}), id: p.id, root: p.root, phase: p.phase, startedAt: p.startedAt, lageAt: p.lageAt, endedAt: p.endedAt, ...extra }; });
+async function pingLevels(p: PingLive, textFor: (id: string) => string | null, fromFor: (id: string) => string = () => OWNER_ID) {
+  p.roundStartedAt = now(); p.skipReasons = {}; p.auditRuns = {};
+  for (p.level = 0; p.level < p.levels.length; p.level++) {
+    const todo = [...p.levels[p.level]];
+    let failed = 0;
+    const worker = async () => {
+      for (let x = todo.shift(); x; x = todo.shift()) {
+        if (p.stop) return;
+        // A direct/manual job may overlap; never drop a delegated order merely because its bot is busy.
+        const deadline = Date.now() + 5 * 60_000;
+        while (busy(x) && !p.stop && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 750));
+        if (p.stop) return;
+        if (busy(x)) { p.skipReasons![x] = 'Nach 5 Minuten noch beschäftigt – Auftrag offen'; p.done[x] = 'fehler'; failed++; continue; }
+        const text = textFor(x);
+        if (text === null) { p.done[x] = 'übersprungen'; p.skipReasons![x] ??= 'Kein Auftrag in dieser Runde'; continue; }
+        p.running.push(x);
+        try {
+          const r = await startRun({ nodeId: x, text, from: fromFor(x), edgeId: null, depth: 0, via: 'vorlage', update: true, round: { round: p.kind === 'ultra' ? 'legatio' : p.phase === 'hin' ? 'census' : 'edictum', roundId: p.id }, modelCap: p.kind === 'ping' && p.phase === 'hin' ? normalize(readState() ?? starterState()).pingModel || undefined : undefined }, true);
+          p.auditRuns![x] = {runId:r.id,runtime:r.runtime,model:r.model,ms:Date.parse(r.endedAt ?? now())-Date.parse(r.startedAt),error:r.error?.slice(0,200)};
+          if (r.status === 'fertig' && r.reply) { p.replies[x] = r.reply; p.done[x] = UNCHANGED.test(r.reply) ? 'unverändert' : 'ok'; } else { p.done[x] = 'fehler'; failed++; }
+        } catch(e) { p.done[x] = 'fehler'; p.skipReasons![x] = String(e).slice(0,200); failed++; }
+        p.running = p.running.filter((y) => y !== x);
+      }
+    };
+    const n = p.levels[p.level].length;
+    await Promise.all([worker(), worker(), worker()]);
+    if (p.stop) { p.note = tr('gestoppt', 'stopped'); return false; }
+    // most of a level failing means an outage (login, limit) – going on would only burn runs
+    if (n >= 2 && failed > n / 2) { p.note = tr(`Ebene ${p.level + 1}: ${failed} von ${n} Läufen fehlgeschlagen – vermutlich Ausfall (Anmeldung, Limit).`, `Level ${p.level + 1}: ${failed} of ${n} runs failed – probably an outage (login, limit).`); return false; }
+  }
+  return true;
+}
+function voxAudit(p: PingLive, round: 'census'|'edictum'|'legatio', outcome: string) {
+  try {
+    const st = normalize(readState() ?? starterState());
+    if (!nodeById(st, 'regierung')) return;
+    const folder = join(nodeDir('regierung'), 'vox-audits'); mkdirSync(folder, {recursive:true});
+    const planned = p.levels.flat();
+    const orders = round === 'edictum' ? planned.flatMap(id => {
+      const chef = chefOfNode(st,id); const assigned = chef ? edictAssignment(p.replies[chef] ?? '',id) : '';
+      return assigned ? [{from:chef,to:id,status:p.done[id] ?? 'nicht erreicht',reason:p.skipReasons?.[id] ?? null}] : [];
+    }) : [];
+    const record = {id:p.id,round,outcome,from:p.roundStartedAt ?? p.startedAt,to:now(),planned:planned.length,marks:p.done,skipReasons:p.skipReasons ?? {},runs:p.auditRuns ?? {},notReached:planned.filter(id=>!p.done[id]),orders, note:p.note ?? null,costNote:'Kosten anhand Run-IDs mit Nutzungsprotokoll und Anbieterabrechnung abgleichen. CLI-Schätzungen nicht als Ausgaben buchen.'};
+    if (round === 'legatio') Object.assign(record, legatioContactResults(st, record.from, record.to, planned));
+    const path = join(folder, `${record.to.replace(/[:.]/g,'-')}_${round}_${p.id}.json`);
+    writeFileSync(path,JSON.stringify(record,null,2));
+  } catch(e) { console.warn('Vox audit:',String(e)); }
+}
+function legatioContactResults(st:GraphState,from:string,to:string,legates:string[]) {
+  const inside = (x:{at:string;by:string}|undefined) => !!x && x.at>=from && x.at<=to && legates.includes(x.by);
+  const people=st.nodes.filter(n=>n.type==='Person'&&!n.private&&!n.remote);
+  const contacts=people.filter(n=>inside(n.connectionSuggested)).map(n=>({id:n.id,name:n.title,skill:n.connectionSkills?.[0]?.label??'',via:n.connectionVia?nodeById(st,n.connectionVia)?.title??'':'',source:n.connectionSuggested?.source??'',at:n.connectionSuggested!.at}));
+  const researched=people.filter(n=>inside(n.connectionResearched)).length;
+  return {contacts,researched};
+}
+function legatioCosts(a:any) {
+  const runIds=new Set(Object.values(a.runs??{}).map((r:any)=>r.runId));const legates=Object.keys(a.marks??{});
+  const rows=readUsageRows(Date.parse(a.from),Date.parse(a.to)+1500).filter(r=>r.roundId===a.id||runIds.has(r.runId)||runIds.has(r.parentRunId)||r.legacy&&legates.includes(r.node)&&Date.parse(r.at)<=Date.parse(a.to));
+  const abo={low:0,high:0},api={low:0,high:0};let unknown=0,tokens=0,apiRecords=0;
+  for(const r of rows){const t=r.tok;tokens+=t.in+t.out+t.cacheRead+t.cw5m+t.cw1h+t.cwUnknown;const l=r.tokLong;if(l)tokens+=l.in+l.out+l.cacheRead+l.cw5m+l.cw1h+l.cwUnknown;const p=priceRow(r);if(r.billing==='api')apiRecords++;if(!p||r.billing==='unbekannt'){unknown++;continue;}const sum=r.billing==='abo'?abo:api;sum.low+=p.low;sum.high+=p.high;if(!r.complete)unknown++;}
+  return {abo,api,apiRecords,unknown,tokens,records:rows.length,legacy:rows.some(r=>r.legacy)};
+}
+/** Last real Legatio runs, from the persistent audit. Read-only and no model call. */
+export function legatioResults() {
+  const folder=join(nodeDir('regierung'),'vox-audits');if(!existsSync(folder))return [];
+  const st=normalize(readState()??starterState());
+  return readdirSync(folder).filter(f=>f.includes('_legatio_')&&f.endsWith('.json')).sort().reverse().slice(0,8).flatMap(f=>{
+    try {const a=JSON.parse(readFileSync(join(folder,f),'utf8'));const marks=Object.values(a.marks??{});const legates=Object.keys(a.marks??{});const contacts=Array.isArray(a.contacts)?{contacts:a.contacts,researched:a.researched??0}:legatioContactResults(st,a.from,a.to,legates);return [{id:a.id,from:a.from,to:a.to,outcome:a.outcome,planned:a.planned,success:marks.filter(x=>x==='ok'||x==='unverändert').length,failed:marks.filter(x=>x==='fehler').length,note:a.note??'',costs:legatioCosts(a),errors:Object.values(a.runs??{}).map((r:any)=>r.error).filter(Boolean).filter((x,i,arr)=>arr.indexOf(x)===i),...contacts}];}catch{return [];}
+  });
+}
+function voxAuditPrompt(): string {
+  const folder = join(nodeDir('regierung'),'vox-audits');
+  if (!existsSync(folder)) return '';
+  const reviewedPath = join(nodeDir('regierung'),'vox-audit-pruefung.md');
+  const reviewed = existsSync(reviewedPath) ? readFileSync(reviewedPath,'utf8') : '';
+  const pending = readdirSync(folder).filter(f=>f.endsWith('.json')&&!reviewed.includes(f)).sort().slice(0,8);
+  if (!pending.length) return '';
+  return '\n\n## Pflichtauftrag: Vox-Wirkungskontrolle (im selben Lauf, keine zusätzlichen KI-Läufe)\nLies diese noch ungeprüften Protokolle in deinem Knotenordner: '+pending.map(f=>'vox-audits/'+f).join(', ')+'. Prüfe jedes am Zweck: Census = belegte Lage und nächste Schritte von unten nach oben; Edictum = tatsächliche wirksame Arbeit und Aufträge von oben nach unten; Legatio = belegte neue Erkenntnisse/Kontakte. Miss erreichte Ergebnisse statt Dokumentenzahl, verlorene Aufträge, redundante Arbeit, Fehler, Aufwand und echte Kosten (Schätzung getrennt). Nutze vorhandene Berichte/Run-IDs, keine neue Rundum-Abfrage. Schlage höchstens drei konkrete Verbesserungen mit Beleg, erwarteter messbarer Wirkung und Nachprüfung im nächsten Durchlauf vor. Trage jeden geprüften exakten Dateinamen mit Befund in vox-audit-pruefung.md ein (anhängen), und melde die wichtigsten Befunde dem Imperator. Keine zusätzlichen Botläufe, keine Regel- oder Codeänderung ohne geltende Freigabe.';
+}
+const pingEnd = (p: PingLive, phase: PingLive['phase']) => { const round = p.kind === 'ultra' ? 'legatio' : p.phase === 'zurück' ? 'edictum' : 'census'; p.phase = phase; p.running = []; if (phase !== 'lage') p.endedAt = now(); voxAudit(p,round,phase); pingSave(p,round==='edictum'?{edictum:{levels:p.levels,depth:p.depth,done:p.done,replies:p.replies,skipReasons:p.skipReasons}}:{}); };
+const pingBusy = () => { const p = GP.__mindPing; return !!p && (p.phase === 'hin' || p.phase === 'zurück'); };
+export function pingStart(rootId?: string): { ok: boolean; text: string } {
+  if (pingBusy()) return { ok: false, text: tr('Ein Vox läuft schon.', 'A ping is already running.') };
+  const s = normalize(readState() ?? starterState());
+  const root = rootId && nodeById(s, rootId) ? rootId : rootOf(s);
+  const { ids, depth } = pingBots(s, root);
+  if (!ids.length) return { ok: false, text: tr('Keine Bots in diesem Bereich.', 'No bots in this area.') };
+  const max = Math.max(...ids.map((x) => depth[x]));
+  const levels: string[][] = [];
+  for (let d = max; d >= 0; d--) { const l = ids.filter((x) => depth[x] === d); if (l.length) levels.push(l); }
+  const p: PingLive = GP.__mindPing = { id: rid('ping'), root, kind: 'ping', phase: 'hin', startedAt: now(), levels, level: 0, depth, running: [], done: {}, replies: {} };
+  pingSave(p);
+  const add = tr(`\n\n## Vox · Census (Hinweg)\nDas ist ein Vox von ${OWNER()}: Dies ist die Denkrunde, von außen nach innen: prüfe Ziel, belegte Ergebnisse, nächste Schritte und Blocker; führe keine neuen Fachaufträge aus. Deine Unter-Bots sind gerade fertig geworden – lies ihren Stand (\`dg oks\`, \`dg show <knoten>\`), stoße sie nicht an (kein \`dg update\`, kein \`dg ask\`). Melden mehrere von ihnen dasselbe Anliegen an ${OWNER()}, führe es bei dir zu einem Blocker zusammen und lass ihre aufheben (\`dg unblock --node …\`). Blocker, die nicht mehr stimmen, hebst du auf. ${OWNER()} liest die Lage erst, wenn alle fertig sind; seine Entscheidungen kommen auf dem Rückweg.`, `\n\n## Ping, way out\nThis is a ping from ${OWNER()}: the whole map updates from the outside in. Your sub-bots have just finished – read their status (\`dg oks\`, \`dg show <node>\`), do not trigger them (no \`dg update\`, no \`dg ask\`). If several of them raise the same matter for ${OWNER()}, merge it into one blocker at your node and have theirs cleared (\`dg unblock --node …\`). Clear blockers that no longer hold. ${OWNER()} reads the picture only when everyone has finished; their decisions come on the way back.`);
+  void (async () => {
+    const ok = await pingLevels(p, (x) => updatePromptFor(normalize(readState() ?? starterState()), x) + add);
+    if (!ok) return pingEnd(p, 'abgebrochen');
+    const s1 = normalize(readState() ?? starterState());
+    p.lageAt = now();
+    p.phase = 'lage'; p.running = []; voxAudit(p,'census','lage');
+    pingSave(p, { census: { levels: p.levels, depth: p.depth, done: p.done, replies: p.replies }, rules: s1.globalInstruction ?? '', blockers: Object.fromEntries(s1.nodes.filter((n) => n.blocker).map((n) => [n.id, n.blocker!.text])) });
+    const marks = Object.values(p.done);
+    mutate((st) => touch(st, OWNER_ID, 'bot', tr(`Vox: Census ist da – ${marks.filter((m) => m === 'ok').length} aktualisiert, ${marks.filter((m) => m === 'unverändert').length} unverändert, ${marks.filter((m) => m === 'fehler').length} Fehler. Nach deinen Entscheidungen: Edictum starten.`, `Ping: the picture is in – ${marks.filter((m) => m === 'ok').length} updated, ${marks.filter((m) => m === 'unverändert').length} unchanged, ${marks.filter((m) => m === 'fehler').length} errors. After your decisions: start the way back.`)));
+  })();
+  return { ok: true, text: tr(`Vox · Census gestartet: ${ids.length} Bots in ${levels.length} Ebenen, außen zuerst.`, `Ping started: ${ids.length} bots in ${levels.length} levels, outermost first.`) };
+}
+/** Edictum: work round, top down. Managers run even without new owner input;
+ * subordinate specialists run only when their chief assigns an explicit task. */
+export function pingBack(): { ok: boolean; text: string } {
+  if (pingBusy()) return { ok: false, text: tr('Ein Vox läuft schon.', 'A ping is already running.') };
+  const s = normalize(readState() ?? starterState());
+  const saved = s.ping;
+  if (!saved || saved.phase !== 'lage' || !saved.lageAt) return { ok: false, text: tr('Kein Census wartet auf das Edictum – erst `dg vox census` starten.', 'No Census is awaiting Edictum.') };
+  const lageAt = saved.lageAt;
+  const { ids, depth } = pingBots(s, saved.root);
+  if (ids.some(busy)) return { ok: false, text: tr('In diesem Bereich laufen noch Bot-Aufträge. Edictum erst nach deren Abschluss.', 'Bot tasks are still running in this area. Finish them before Edictum.') };
+  const eligible = new Set(ids), r = rootOf(s);
+  const max = Math.max(0, ...ids.map((x) => depth[x]));
+  const levels: string[][] = [];
+  for (let d = 0; d <= max; d++) { const l = ids.filter((x) => depth[x] === d); if (l.length) levels.push(l); }
+  const p: PingLive = GP.__mindPing = { id: saved.id, root: saved.root, kind: 'ping', phase: 'zurück', startedAt: saved.startedAt, lageAt, levels, level: 0, depth, running: [], done: {}, replies: {} };
+  pingSave(p);
+  const textFor = (x: string): string | null => {
+    const st = normalize(readState() ?? starterState());
+    const n = nodeById(st, x); if (!n?.isBot) { p.skipReasons![x] = 'Nicht mehr aktiver Bot'; return null; }
+    const chef = chefOfNode(st, x);
+    const hasChief = !!chef && eligible.has(chef);
+    // A failed/skipped manager must not silently unleash the branch below it.
+    if (hasChief && !['ok', 'unverändert'].includes(p.done[chef!] ?? '')) { p.skipReasons![x] = 'Chef nicht erfolgreich gelaufen: ' + chef; return null; }
+    const subs = subBots(st, x).filter(id => eligible.has(id));
+    const assignment = hasChief ? edictAssignment(p.replies[chef!] ?? '', x) : '';
+    if (hasChief && !subs.length && !assignment) { p.skipReasons![x] = 'Kein Auftrag vom Chef'; return null; }
+    // The supervisor decides which specialist runs; honor their existing daily delegation budget.
+    if (hasChief && assignment) {
+      if (okLeft(st, chef!) < 1) { p.skipReasons![x] = 'Auftrag offen: OK-Budget des Chefs erschöpft'; return null; }
+      mutate(ss => {
+        const cn = nodeById(ss, chef!)!;
+        const day = okDay();
+        cn.okUsed = { day, n: (cn.okUsed?.day === day ? cn.okUsed.n : 0) + 1 };
+      });
+    }
+    const why: string[] = [];
+    if ((st.globalInstruction ?? '') !== (saved.rules ?? '')) why.push('Grundregeln geändert.');
+    const chain = [...ancestors(st, x), x].filter(a => (nodeById(st, a)?.instruction?.at ?? '') > lageAt);
+    if (chain.length) why.push('Arbeitsanweisung geändert: ' + chain.join(', '));
+    const before = saved.blockers?.[x];
+    if (before && !n.blocker) why.push('Dein Blocker wurde aufgehoben: ' + before);
+    else if (before && n.blocker && n.blocker.text !== before) why.push('Dein Blocker wurde geändert.');
+    const next = n.okNext?.text?.trim() || '';
+    const roster = subs.map(id => { const child = nodeById(st, id)!; return '- ' + id + ': ' + child.title + ' | Bei OK: ' + (child.okNext?.text ?? 'nicht festgelegt') + (child.blocker ? ' | Blocker: ' + child.blocker.text : ''); }).join('\n');
+    return [
+      'Vox · Edictum (Handeln). Dies ist eine freigegebene Arbeitsrunde von oben nach unten, auch ohne neue Anweisung vom Nutzer.',
+      'Setze jetzt den nächsten sinnvollen, wirksamen Schritt deines Bereichs in Richtung seiner Ziele um. Nicht nur planen, sondern ein konkretes Ergebnis liefern und belegen. Wenn kein sinnvoller Schritt möglich ist, melde dies kurz und erfinde keine Arbeit.',
+      'Dein vorbereiteter nächster Schritt: ' + (next || 'nicht festgelegt – wähle eine sinnvolle, zulässige Handlung.'),
+      assignment ? 'Konkreter Auftrag deines Chefs: ' + assignment : '',
+      why.length ? 'Neue Vorgaben seit dem Census:\n' + why.join('\n') : '',
+      'Bestehende Rechte, Budgets und die Vorbehalte des Nutzers gelten weiter. Edictum allein ist keine Freigabe für Zahlungen, Orders, Versand, Löschen, Live-Systeme oder andere ausdrücklich vorbehaltene Handlungen. Arbeite an zulässigen Teilen weiter und melde echte Blocker.',
+      subs.length ? 'Entscheide als Chef, welche direkten Unter-Bots wirklich arbeiten sollen. Du hast noch ' + Math.max(0, okLeft(st, x)) + ' OKs. Schreibe für jeden beauftragten Bot genau eine eigene Zeile: AUFTRAG <exakte ID>: <konkretes Ziel und Handlung>. Keine Auftragszeile für untätige Bots. Untergeordnete Manager koordinieren ihre Bereiche auch ohne besonderen Auftrag. Die Maschine startet die ausgewählten Bots erst auf der nächsten Ebene; rufe sie nicht selbst mit dg ok, dg ask, dg update oder dg vox auf. Direkte Unter-Bots:\n' + roster : 'Führe den eigenen Auftrag aus; starte keine weiteren Bots.',
+      'Berichte kurz: tatsächliches Ergebnis mit Beleg, Fortschritt zum Ziel, verbleibender Blocker, nächster Schritt. Halte den Knoten aktuell.'
+    ].filter(Boolean).join('\n\n');
+  };
+  void (async () => {
+    const ok = await pingLevels(p, textFor, x => {
+      const chef = chefOfNode(s, x);
+      return chef && eligible.has(chef) ? chef : OWNER_ID;
+    });
+    pingEnd(p, ok ? 'fertig' : 'abgebrochen');
+  })();
+  return { ok: true, text: tr('Vox · Edictum – Handeln gestartet: ' + levels.length + ' Ebenen, Chefs zuerst; Spezialisten nur mit Auftrag.', 'Edictum started: managers first; specialists only with an assignment.') };
+}
+/** Only explicit, individually addressed orders travel to a specialist. */
+export function edictAssignment(reply: string, id: string): string {
+  for (const line of reply.split(/\r?\n/)) {
+    const m = line.match(/^\s*(?:[-*]\s*)?AUFTRAG\s+([\w-]+)\s*:\s*(.+?)\s*$/i);
+    if (m && m[1] === id) return m[2].slice(0, 1200);
+  }
+  return '';
+}
+/** Has the local reader read this page for this legate? Looks into the legate's saved reading results (lesen/*.md, one "## <url>" per page). */
+function readByLegate(actor: string, url: string): boolean {
+  const dir = join(nodeDir(actor), 'lesen'); if (!existsSync(dir)) return false;
+  const key = (u: string) => u.trim().replace(/[#?].*$/, '').replace(/\/+$/, '').toLowerCase();
+  const want = key(url);
+  return readdirSync(dir).filter((f) => f.endsWith('.md')).some((f) => readFileSync(join(dir, f), 'utf8').split('\n').some((l) => l.startsWith('## ') && key(l.slice(3)) === want));
+}
+// ───────── Legatio: the legates (cheap bots under Network) research contacts and look for new ones. No way back. ─────────
+const norm = (x: string) => x.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').trim();
+/** People in the network (data points, not bots). */
+export function networkPeople(s: GraphState) { return s.nodes.filter((n) => n.type === 'Person' && !n.isBot && !n.remote && isContact(s, n.id)); }
+/** Not yet researched: no profile and no legate has been there. */
+const unresearched = (s: GraphState) => networkPeople(s).filter((n) => !n.connectionProfile && !n.connectionResearched && !n.private);
+export function legatioStart(): { ok: boolean; text: string } {
+  if (pingBusy()) return { ok: false, text: tr('Ein Vox läuft schon.', 'A ping is already running.') };
+  const s = normalize(readState() ?? starterState());
+  const legates = s.nodes.filter((n) => n.legate && n.isBot).map((n) => n.id);
+  if (!legates.length) return { ok: false, text: tr('Keine Legaten angelegt (dg legat <bot> an).', 'No legates set up (dg legat <bot> on).') };
+  const open = unresearched(s); const people = networkPeople(s).length;
+  // the pile of unknowns should shrink while the network still grows: research first, always look for at least one new contact;
+  // once fewer than 10 % are unresearched, most of the work goes into finding new ones
+  const few = people > 0 && open.length / people < 0.1;
+  const per = few ? 2 : 5; const targets: Record<string, string[]> = {};
+  // suggestions (found by legates, unconfirmed) come last; oldest first otherwise
+  const pile = [...open].sort((a, b) => Number(!!a.connectionSuggested) - Number(!!b.connectionSuggested) || a.createdAt.localeCompare(b.createdAt));
+  for (const l of legates) targets[l] = pile.splice(0, per).map((n) => n.id);
+  const p: PingLive = GP.__mindPing = { id: rid('legatio'), root: rootOf(s), kind: 'ultra', phase: 'hin', startedAt: now(), levels: [legates], level: 0, depth: Object.fromEntries(legates.map((l) => [l, 0])), running: [], done: {}, replies: {}, targets };
+  pingSave(p);
+  const textFor = (x: string) => {
+    const st = normalize(readState() ?? starterState());
+    const mine = (targets[x] ?? []).map((id) => nodeById(st, id)).filter((n): n is NonNullable<typeof n> => !!n);
+    const list = mine.map((n) => `- \`${n.id}\` – ${n.title}${n.connectionOrigin?.text ? ` (${n.connectionOrigin.text.slice(0, 140)})` : ''}${n.connectionSkills?.[0]?.label ? ` · ${n.connectionSkills[0].label}` : ''}`).join('\n');
+    return tr(`Legatio. Du bist Legat: Du arbeitest an ${OWNER()}s Kontakten, damit er weiß, wen er kennt und wofür.
+
+Deine Kontakte in diesem Lauf (noch nicht recherchiert):
+${list || '- (keine offen – nutze den Lauf ganz für neue Kontakte)'}
+
+1. Recherchiere jeden davon nur aus öffentlichen Quellen: Wer ist das heute, was macht die Person, wo, womit könnte sie ${OWNER()} nützen oder er ihr? So gehst du vor – du suchst, der Leser liest im eingestellten Legatio-Modus:
+   a) Such mit WebSearch je Kontakt und sammle je Kontakt 2–3 Adressen, die wirklich zu dieser Person passen könnten. Nur Adressen aus deiner Suche, keine geratenen.
+   b) Gib ALLE Adressen dieses Laufs in EINEM Auftrag an den Leser: \`dg lies "Wer ist die Person, was macht sie heute, mit wem arbeitet sie?" <adresse> <adresse> …\` (höchstens 15 – mehr schafft der Leser im Zeitlimit deines Laufs nicht).
+   c) Warte auf das Ergebnis: \`dg lies warte <id>\` – so oft wiederholen, bis „fertig“ kommt. Das dauert grob eine Minute je Seite; das ist gewollt, warte geduldig.
+   d) Erst danach hältst du Funde fest. Ein Fund braucht als Quelle eine Seite, die der Leser gelesen hat – das Werkzeug prüft das. Suchtreffer allein reichen nicht.
+2. Halte je Kontakt genau einen Fund fest: \`dg kontakt-fund <kontakt-id> "<was du belegt gefunden hast, höchstens 400 Zeichen>" --quelle <adresse>\`. Findest du nichts Belegbares oder ist unklar, ob es dieselbe Person ist: \`dg kontakt-fund <kontakt-id> "nichts Belegtes gefunden" --quelle -\`. Rate nicht, verwechsle keine Namensvettern. „nichts Belegtes“ gilt nur, wenn der Leser die Seiten gelesen und nichts Passendes gefunden hat.
+3. Suche neue Kontakte hinter deinen Kontakten: Menschen, die ${OWNER()} noch nicht kennt und die mit deinen Kontakten nachweislich arbeiten oder verbunden sind (Mitgründer, Kollegen, Partner) – genau dafür bist du da: sein Netz wächst über die Menschen, die er schon kennt. Mindestens 1, höchstens 5 in diesem Lauf, je mit Quelle: \`dg kontakt-neu "<Vor- und Nachname>" --via <kontakt-id> --quelle <adresse> --skill "<Beruf/Rolle>" --notiz "<woher die Verbindung, ein Satz>"\`. Das Werkzeug weist Doppelte ab; neue Kontakte sind Vorschläge, bis ${OWNER()} sie bestätigt.
+Grenzen: nur öffentlich Zugängliches, nichts Privates (Adresse, Familie, Gesundheit), niemanden anschreiben, nichts an anderen Knoten ändern.
+Antworte in höchstens fünf Zeilen: je Kontakt ein Halbsatz, dazu die neuen Namen.`, `Legatio. You are a legate: you work on ${OWNER()}'s contacts so that they know whom they know and what for.
+
+Your contacts in this run (not researched yet):
+${list || '- (none open – use the run entirely for new contacts)'}
+
+1. Research each of them from public sources only: who is this today, what do they do, where, how could they be useful to ${OWNER()} or the other way round? You search, the configured reader reads: collect 2–3 addresses per contact with WebSearch, hand ALL of them to the reader in ONE job (\`dg lies "<question>" <address> …\`, at most 15), wait with \`dg lies warte <id>\` until it is finished (about a minute per page – be patient), and only then record findings. A finding's source must be a page the reader has read; the tool checks this.
+2. Record exactly one finding per contact: \`dg kontakt-fund <contact-id> "<what you found with evidence, at most 400 characters>" --quelle <address>\`. If you find nothing provable or it is unclear whether it is the same person: \`dg kontakt-fund <contact-id> "nichts Belegtes gefunden" --quelle -\`. Do not guess, do not confuse namesakes.
+3. Look for new contacts behind your contacts: people they demonstrably work with or are connected to and who could be interesting for ${OWNER()}. At least 1, at most 5 in this run, each with a source: \`dg kontakt-neu "<first and last name>" --via <contact-id> --quelle <address> --skill "<profession/role>" --notiz "<where the connection comes from, one sentence>"\`. The tool rejects duplicates; new contacts are suggestions until ${OWNER()} confirms them.
+Limits: only what is publicly accessible, nothing private (address, family, health), write to nobody, change nothing at other nodes.
+Answer in at most five lines: half a sentence per contact, plus the new names.`);
+  };
+  void (async () => { const ok = await pingLevels(p, textFor); pingEnd(p, ok ? 'fertig' : 'abgebrochen'); })();
+  return { ok: true, text: tr(`Legatio gestartet: ${legates.length} Legaten, je ${per} Kontakte; ${open.length} von ${people} Kontakten sind noch nicht recherchiert.`, `Legatio started: ${legates.length} legates, ${per} contacts each; ${open.length} of ${people} contacts are not researched yet.`) };
+}
+export function pingStop(): { ok: boolean; text: string } {
+  const p = GP.__mindPing;
+  if (!p || !pingBusy()) return { ok: false, text: tr('Es läuft kein Vox.', 'No ping is running.') };
+  p.stop = true;
+  return { ok: true, text: tr('Vox stoppt nach den laufenden Bots.', 'Ping stops after the running bots.') };
+}
+export function pingText(): string {
+  const p = pingStatus();
+  if (!p) return tr('Noch kein Vox.', 'No ping yet.');
+  const c = (m: PingMark) => Object.values(p.done).filter((x) => x === m).length;
+  const cap = normalize(readState() ?? starterState()).pingModel;
+  const ph = { hin: 'Census läuft', lage: 'Census ist da, wartet auf Edictum', 'zurück': 'Edictum läuft', fertig: 'fertig', abgebrochen: 'abgebrochen' }[p.phase];
+  if (p.kind === 'ultra') return tr(`Legatio ${p.id}: ${p.phase === 'hin' ? 'läuft' : p.phase}${p.running.length ? ` · läuft: ${p.running.join(', ')}` : ''} · fertig ${c('ok') + c('unverändert')}, Fehler ${c('fehler')}${p.note ? ` · ${p.note}` : ''}`, `Legatio ${p.id}: ${p.phase}`);
+  return tr(`Vox ${p.id}: ${ph}${cap ? ` · Modell ${cap}` : ''}${p.levels.length ? ` · Ebene ${Math.min(p.level + 1, p.levels.length)}/${p.levels.length}` : ''}${p.running.length ? ` · läuft: ${p.running.join(', ')}` : ''} · aktualisiert ${c('ok')}, unverändert ${c('unverändert')}, übersprungen ${c('übersprungen')}, Fehler ${c('fehler')}${p.note ? ` · ${p.note}` : ''}`, `Ping ${p.id}: ${p.phase}${p.levels.length ? ` · level ${Math.min(p.level + 1, p.levels.length)}/${p.levels.length}` : ''}${p.running.length ? ` · running: ${p.running.join(', ')}` : ''} · updated ${c('ok')}, unchanged ${c('unverändert')}, skipped ${c('übersprungen')}, errors ${c('fehler')}${p.note ? ` · ${p.note}` : ''}`);
 }
 /** Text overview for chats/connector: blockers, On-OK list, autorun. */
 export function cockpitText(): string {
@@ -1612,7 +2292,7 @@ export function setAuto(on: boolean, nodeId?: string, idleHours?: number) {
   const tick = () => {
     if (!auto.on) return;
     if (auto.idleHours > 0 && Date.now() - auto.lastActive > auto.idleHours * 3_600_000) { auto.on = false; auto.stopReason = tr(`nach ${auto.idleHours} h ohne Aktivität gestoppt`, `stopped after ${auto.idleHours} h without activity`); if (auto.timer) clearInterval(auto.timer); auto.timer = null; return; }
-    if (queued() > 0) return;
+    if (queued() > 0 || pingBusy()) return;
     fillOk(auto.nodeId);
     const r = okCascade(auto.nodeId, 'zone');
     auto.oks += r.started.length;

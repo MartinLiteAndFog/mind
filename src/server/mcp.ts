@@ -95,7 +95,7 @@ const dg = async (cmd: string, args: string[] = [], node: string | null = null) 
 type Tool = { name: string; description: string; inputSchema: Record<string, unknown>; run: (a: any) => Promise<string> };
 const str = (d: string) => ({ type: 'string', description: d });
 /** Built per request so tr() sees the current language (normalize() sets it when the state is read). */
-const buildTools = (): Tool[] => [
+const buildTools = (localVoice = false): Tool[] => [
   { name: 'mind_tree', description: tr(`Ganzer Themenbaum von ${OWNER()}s Mind mit Knoten-IDs und Bots.`, `Whole topic tree of ${OWNER()}'s Mind with node ids and bots.`), inputSchema: { type: 'object', properties: {} }, run: () => dg('tree') },
   { name: 'mind_show', description: tr('Stand eines Knotens: Zusammenfassung, Kurzlage, offene Punkte, Unterknoten, Läufe, letzte Gespräche.', 'State of a node: summary, short status, open items, child nodes, runs, latest conversations.'), inputSchema: { type: 'object', properties: { node: str(tr('Knoten-ID, z. B. strategien', 'Node id, e.g. strategies')) }, required: ['node'] }, run: (a) => dg('show', [a.node]) },
   { name: 'mind_brief', description: tr('Einstieg für einen Bot-Chat: Stand des Knotens plus Grundregeln und Arbeitsanweisungen (Chefs und eigene). Zu Beginn jedes Bot-Chats aufrufen.', 'Entry point for a bot chat: the node\'s state plus ground rules and work instructions (its bosses\' and its own). Call at the start of every bot chat.'), inputSchema: { type: 'object', properties: { node: str(tr('Knoten-ID des Bots', 'Node id of the bot')) }, required: ['node'] },
@@ -133,21 +133,21 @@ const buildTools = (): Tool[] => [
   { name: 'mind_ask_bot', description: tr('Einem Bot in Mind eine Frage/einen Auftrag geben (läuft im Hintergrund; Antwort später mit mind_messages lesen).', 'Give a bot in Mind a question/task (runs in the background; read the answer later with mind_messages).'), inputSchema: { type: 'object', properties: { bot: str(tr('Bot-Knoten-ID', 'Bot node id')), text: str(tr('Frage oder Auftrag', 'Question or task')) }, required: ['bot', 'text'] },
     run: async (a) => {
       if (!nodeById(S(), a.bot)?.isBot) return tr(`${a.bot} ist kein Bot.`, `${a.bot} is not a bot.`);
-      const r = await startRun({ nodeId: a.bot, text: a.text, from: OWNER_ID, edgeId: null, depth: 0, via: 'text', viaConnector: true }, false);
+      const r = await startRun({ nodeId: a.bot, text: a.text, from: OWNER_ID, edgeId: null, depth: 0, via: 'text', viaConnector: !localVoice }, false);
       return tr(`Auftrag an ${a.bot} gestartet (${r.id}). Antwort in ein paar Sekunden bis Minuten über mind_messages.`, `Task started for ${a.bot} (${r.id}). Answer in a few seconds to minutes via mind_messages.`);
     } },
 ];
 
 const instructions = () => tr(`Mind ist ${OWNER()}s Themenbaum mit Bots je Knoten (Quant, Strategien, Apps …). Lies zuerst mind_tree bzw. mind_show. Ändere nur, was ${OWNER()} verlangt; keine erfundenen Zahlen. Kurzlage im Format "+Befund → To-do". Änderst du etwas an Bots, Regeln oder Arbeitsweise, halte es mit mind_decide fest im Format "Beobachtet: … Ursache: … Erwartet: …" – die Erwartung vorher und widerlegbar, das Ergebnis später als Korrektur nachtragen.`, `Mind is ${OWNER()}'s topic tree with a bot per node (quant, strategies, apps …). Read mind_tree or mind_show first. Only change what ${OWNER()} asks for; no invented numbers. Short status in the format "+finding → to-do". If you change anything about bots, rules or the way of working, record it with mind_decide in the format "Observed: … Cause: … Expected: …" – the expectation written beforehand and falsifiable, the outcome added later as a correction.`);
 
-export async function handleMcp(msg: any): Promise<any | null> {
-  if (Array.isArray(msg)) { const out = (await Promise.all(msg.map(handleMcp))).filter(Boolean); return out.length ? out : null; }
+export async function handleMcp(msg: any, localVoice = false): Promise<any | null> {
+  if (Array.isArray(msg)) { const out = (await Promise.all(msg.map((m) => handleMcp(m, localVoice)))).filter(Boolean); return out.length ? out : null; }
   const { id, method, params } = msg ?? {};
   const ok = (result: unknown) => ({ jsonrpc: '2.0', id, result });
   if (id === undefined || id === null) return null; // notification
   try {
     S(); // reading the state sets the current language/owner for tr()/OWNER()
-    const TOOLS = buildTools();
+    const TOOLS = buildTools(localVoice);
     switch (method) {
       case 'initialize': return ok({ protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'Mind', version: '1.0.0' }, instructions: instructions() });
       case 'ping': return ok({});

@@ -1,3 +1,5 @@
+import { ANTHROPIC_MODELS } from '../core/anthropic-models.ts';
+import type { BotMember } from '../core/model.ts';
 import {stepSwarm,sharkPaceFactor,type SwarmPoint} from './belt-swarm.ts';
 import { installVoiceChat } from './voice-chat.ts';
 import {ensureNetwork,addLocalContact,localPeople,peerAnchor,approvedPeople} from '../core/network-sharing.ts';
@@ -945,7 +947,7 @@ function renderConnections(s:GraphState,eg:Element,ng:Element) {
       el('text',{class:'connection-name',x:left?-rad-5:rad+5,y:4,'text-anchor':left?'end':'start',transform:'rotate('+(ang*180/Math.PI+(left?180:0))+')'},g).textContent=n.title.length>28?n.title.slice(0,27).trimEnd()+'…':n.title;
       continue;
     }
-    const n=nodeById(s,id)!; const own=id===r,degree=indirectDistances.get(id),friend=!own&&p.depth<=3&&!degree,marked=!friend&&(!!degree||!!n.connectionHighlight||!!n.connectionVia);
+    const n=nodeById(s,id)!; const own=id===r,degree=indirectDistances.get(id),friend=!own&&p.depth<=3&&!degree,marked=!friend&&(!!degree||!!n.connectionHighlight);
     const g=el('g',{class:'node connection-person '+(own?'owner':marked?'indirect':friend?'friend':'other')+(!own&&!marked?' proximity-'+p.depth:'')+(connectionHits.has(id)?' match':'')+(n.isBot&&!own?' contact-bot':'')+(sel?.kind==='node'&&sel.id===id?' on':''),'data-node':id,...(degree?{'data-indirect-degree':degree}:!own&&!marked?{'data-proximity':p.depth}:{}),transform:'translate('+p.x+','+p.y+')'},ng);
     const rad=own?48:degree?6:marked?7:friend?(p.depth===1?10.4:p.depth===2?8.8:7.2):4;
     const skill=primarySkill(n),color=skillColor(skill.sector,skill.position);
@@ -973,7 +975,7 @@ function renderConnections(s:GraphState,eg:Element,ng:Element) {
     if(!own&&sel?.kind==='node'&&sel.id===id&&!n.remote){
       // One click from the person itself: mail, WhatsApp, SMS, call as a ring around the selected contact.
       const ring=el('g',{class:'zs reach-ring',transform:'rotate('+(-cameraAngle()*180/Math.PI)+')'},g),c=n.connectionContact??{};
-      ([['mail','✉','E-Mail',c.email],['whatsapp','◔','WhatsApp',c.phone],['sms','▭','SMS',c.phone],['call','✆',tr('Anrufen','Call'),c.phone]] as [string,string,string,string|undefined][]).forEach(([kind,icon,label,value],i)=>{
+      ([['mail','✉','E-Mail',c.email],['whatsapp','◔','WhatsApp',c.phone],['sms','▭','SMS',c.phone],['call','✆',tr('Anrufen','Call'),c.phone],['linkedin','in','LinkedIn',c.linkedin]] as [string,string,string,string|undefined][]).forEach(([kind,icon,label,value],i)=>{
         const a=(-150+i*40)*Math.PI/180,b=el('g',{class:'reach-btn'+(value?'':' empty'),'data-reach':kind,'data-reach-id':id,transform:'translate('+34*Math.cos(a)+','+34*Math.sin(a)+')'},ring);
         el('circle',{r:11},b);el('text',{y:4,'text-anchor':'middle'},b).textContent=icon;el('title',{},b).textContent=label+(value?' · '+value:' – '+tr('noch nichts hinterlegt','nothing stored yet'));
       });
@@ -1271,7 +1273,7 @@ function drawActs(s: GraphState) {
   const isRoot = sel.id === r;
   const hasSubs = s.nodes.some((x) => x.isBot && x.id !== sel!.id && ancestors(s, x.id).includes(sel!.id));
   const items: [string, string, string][] = isRoot
-    ? [['sweep', '▶ Sweep', tr('Alle Bots führen ihr „Bei OK“ aus (ganze Karte)', 'All bots run their "On OK" (whole map)')], ['next', 'OK ›', tr('OK an die oberste Bot-Ebene', 'OK to the top bot level')], ['blockers', `⚑ ${tr('Blocker', 'Blockers')}${s.nodes.some((x) => x.blocker) ? ` ${s.nodes.filter((x) => x.blocker).length}` : ''}`, tr('Wo wirst du gebraucht? Cockpit öffnen und Blocker neu einholen', 'Where are you needed? Open cockpit and re-collect blockers')], ['auto', autoSt?.on ? '■ Auto' : '∞ Auto', autoSt?.on ? tr('Autorun stoppen', 'Stop autorun') : tr('Autorun: gibt laufend OKs, bis du stoppst', 'Autorun: keeps giving OKs until you stop')], ['cockpit', '☰', 'Cockpit']]
+    ? [['sweep', '▶ Sweep', tr('Alle Bots führen ihr „Bei OK“ aus (ganze Karte)', 'All bots run their "On OK" (whole map)')], ['next', 'OK ›', tr('OK an die oberste Bot-Ebene', 'OK to the top bot level')], ['blockers', `⚑ ${tr('Blocker', 'Blockers')}${s.nodes.some((x) => x.blocker) ? ` ${s.nodes.filter((x) => x.blocker).length}` : ''}`, tr('Wo wirst du gebraucht? Vorliegende Blocker im Cockpit anzeigen (kein KI-Lauf)', 'Where are you needed? Show existing blockers (no AI run)')], ['ping', '◎ Vox', tr('Vox: alle Bots aktualisieren sich von außen nach innen; nach deinen Entscheidungen läuft es von innen nach außen zurück', 'Ping: all bots update from the outside in; after your decisions it runs back from the inside out')], ['auto', autoSt?.on ? '■ Auto' : '∞ Auto', autoSt?.on ? tr('Autorun stoppen', 'Stop autorun') : tr('Autorun: gibt laufend OKs, bis du stoppst', 'Autorun: keeps giving OKs until you stop')], ['cockpit', '☰', 'Cockpit']]
     : [...(n.isBot && hasSubs ? [['next', 'OK ›', tr('OK an die nächste Ebene: Unter-Bots führen ihr „Bei OK“ aus', 'OK to the next level: sub-bots run their "On OK"')], ['zone', 'OK »', tr('OK-Kaskade: alle Bots in dieser Zone bis in die letzten Äste', 'OK cascade: all bots in this zone down to the last branches')]] as [string, string, string][] : []),
       ['addchild', tr('+ Unterknoten', '+ Sub-node'), tr('Neuen Unterknoten anlegen', 'Create a new sub-node')], ['remove', tr('Entfernen', 'Remove'), tr('Diesen Ast entfernen (mit Unterknoten, kommt in den Papierkorb)', 'Remove this branch (with sub-nodes, goes to the trash)')]];
   if (!items.length) return;
@@ -1490,7 +1492,7 @@ function promptChip(p: BranchPrompt) {
   return `<span class="chip ${p.kind === 'dauerhaft' ? 'standing' : ''}" title="${esc(p.createdAt.slice(0, 16).replace('T', ' '))}${p.via === 'stimme' ? tr(' · per Stimme', ' · by voice') : ''}">${esc(p.text.length > 48 ? p.text.slice(0, 46) + '…' : p.text)}${esc(status)}${p.kind === 'dauerhaft' ? ` <b data-run="${p.id}" title="${tr('jetzt ausführen', 'run now')}">▶</b>` : ''} <b data-del="${p.id}" title="${tr('entfernen', 'remove')}">×</b></span>`;
 }
 
-type RT = 'claude' | 'codex' | 'test' | 'chat' | 'local';
+type RT = BotMember['runtime'];
 interface Opt { group: string; runtime: RT; model: string; label: string; open?: { app?: string; url?: string } }
 // A: Who works? "Works on its own on your Mac" (immediately, no chat needed) or "In chat" (waits until you pick up the task in the chat).
 // B: Provider/place is in the name. C: Pace (fast/thorough) is chosen separately below.
@@ -1511,6 +1513,7 @@ const OPTIONS = (): Opt[] => {
     { group: G2, runtime: 'chat', model: 'claude.ai', label: tr('claude.ai im Browser', 'claude.ai in the browser'), open: { url: 'https://claude.ai/new' } },
     { group: G2, runtime: 'chat', model: 'chatgpt.com', label: tr('chatgpt.com im Browser', 'chatgpt.com in the browser'), open: { url: 'https://chatgpt.com/' } },
     { group: tr('Ohne KI', 'Without AI'), runtime: 'test', model: '', label: tr('Test-Bot', 'Test bot') },
+    ...ANTHROPIC_MODELS.map(m=>({group:tr('Claude Code · Anthropic API-Guthaben','Claude Code · Anthropic API credits'), runtime:'claude-api' as const, model:m.id, label:`Claude ${m.label} (API)`})),
   ];
 };
 let modelMenu: false | 'set' | 'add' = false;
@@ -2002,7 +2005,7 @@ function personProfileHtml(n:GraphNode){
  '<div class="person-now" data-a="now-edit" title="'+tr('Klick: Stand ändern','Click: change the status')+'">'+(now?esc(now.text)+'<small>'+esc(day(now.at))+'</small>':'<span class="open">'+esc(headline)+'</span><small>'+tr('Stand von heute noch offen','today\'s status still open')+'</small>')+'</div>'+
  '<div class="person-need'+(need?' has':'')+'" data-a="need-edit" title="'+tr('Klick: Bedarf ändern','Click: change the need')+'"><b>'+tr('Braucht','Needs')+'</b> '+(need?esc(need.text)+'<small>'+esc(day(need.at))+'</small>':requests.length?esc(requests.at(-1)!.text):'<span class="open">'+tr('nichts bekannt','nothing known')+'</span>')+'</div>'+
  '<div class="person-knows"><b>'+tr('Kennt','Knows')+'</b> '+(related.length?related.slice(0,8).map(know).join('')+(related.length>8?'<details><summary>+'+(related.length-8)+'</summary>'+related.slice(8).map(know).join('')+'</details>':''):'<span class="open">'+tr('noch keine bestätigte Verbindung','no confirmed connection yet')+'</span>')+'</div>'+
- '<div class="person-reach">'+[['mail','E-Mail','✉',contact.email??''],['whatsapp','WhatsApp','◔',contact.phone??''],['sms','SMS','▭',contact.phone??''],['call',tr('Anrufen','Call'),'✆',contact.phone??'']].map(reach).join('')+'<span class="ic" data-a="reach-edit" title="'+tr('E-Mail und Nummer ändern','Change email and number')+'">✎</span></div>'+
+ '<div class="person-reach">'+[['mail','E-Mail','✉',contact.email??''],['whatsapp','WhatsApp','◔',contact.phone??''],['sms','SMS','▭',contact.phone??''],['call',tr('Anrufen','Call'),'✆',contact.phone??''],['linkedin','LinkedIn','in',contact.linkedin??'']].map(reach).join('')+'<span class="ic" data-a="reach-edit" title="'+tr('E-Mail und Nummer ändern','Change email and number')+'">✎</span></div>'+
  '<div class="body person-body">'+
  '<details class="person-section person-story"><summary>'+tr('Geschichte & Profil','History & profile')+'</summary>'+
  (past.length?'<section class="person-section"><h4>'+tr('Frühere Stände','Earlier statuses')+'</h4>'+past.slice().reverse().map(h=>'<p class="person-past"><small>'+esc(day(h.at))+'</small> '+esc(h.text)+'</p>').join('')+'</section>':'')+
@@ -2023,6 +2026,19 @@ function personProfileHtml(n:GraphNode){
 async function reachPerson(id:string,kind:string,edit=false){
   const n=nodeById(S(),id);if(!n)return;
   const c=n.connectionContact??{},mail=kind==='mail';
+  if(kind==='linkedin'){
+    // LinkedIn: the profile address is stored once, then one click opens it.
+    let link=c.linkedin;
+    if(edit||!link){
+      const v=prompt(tr(`LinkedIn-Profil von ${n.title} (Adresse):`,`LinkedIn profile of ${n.title} (address):`),link??'')?.trim();
+      if(v===undefined)return;
+      const full=v&&!/^https?:\/\//.test(v)?'https://'+v:v;
+      if(full&&!/^https:\/\/([a-z]+\.)?linkedin\.com\//.test(full)){note(tr('Das ist keine LinkedIn-Adresse.','That is not a LinkedIn address.'));return;}
+      n.connectionContact={...c,linkedin:full||undefined};await store.saveNow();renderPop();draw();
+      link=full;if(edit||!full)return;
+    }
+    window.open(link,'_blank','noopener');return;
+  }
   let value=mail?c.email:c.phone;
   if(edit||!value){
     const v=prompt(mail?tr(`E-Mail-Adresse von ${n.title}:`,`Email address of ${n.title}:`):tr(`Mobilnummer von ${n.title} (mit Ländervorwahl, z. B. +49 …):`,`Mobile number of ${n.title} (with country code, e.g. +49 …):`),value??'')?.trim();
@@ -2181,7 +2197,16 @@ async function doAct(a: string, id: string) {
     if (removeBranch(s, id, OWNER_ID)) { sel = null; commit(); note(tr(`„${title}“ entfernt – wiederherstellbar unter Regeln → Papierkorb.`, `"${title}" removed – restorable under Rules → Trash.`)); }
     return;
   }
-  if (a === 'blockers') { openCockpit(); await postJ('/api/blockers/refresh', { nodeId: root(s) }); note(tr('Blocker werden eingeholt – alle Bots prüfen kurz, ob sie dich brauchen.', 'Collecting blockers – all bots briefly check whether they need you.')); return; }
+  if (a === 'blockers') { openCockpit(); return; }
+  if (a === 'ping') {
+    const st = await (await fetch('/api/ping')).json().catch(() => null) as { phase: string | null } | null;
+    const ph = st?.phase ?? null;
+    if (ph === 'hin' || ph === 'zurück') { if (confirm(tr('Ein Vox läuft gerade. Stoppen?', 'A ping is running. Stop it?'))) { await postJ('/api/ping', { action: 'stop' }); note(tr('Vox stoppt nach den laufenden Bots.', 'Ping stops after the running bots.')); } return; }
+    if (ph === 'lage' && confirm(tr('Der Census liegt bei dir.\n\nOK = Edictum – Handeln starten (Chefs entscheiden und verteilen Arbeit von oben nach unten).\nAbbrechen = stattdessen einen neuen Census starten.', 'The picture from the last ping is with you.\n\nOK = start Edictum – work (managers decide and delegate from the top down).\nCancel = start a new ping instead.'))) { const r = await postJ('/api/ping', { action: 'back' }); note(r?.text ?? tr('Edictum gestartet.', 'Way back started.')); return; }
+    if (!confirm(tr('Vox · Census starten? Alle Bots aktualisieren sich, außen zuerst, Ebene für Ebene.', 'Start a ping? All bots update, outermost first, level by level.'))) return;
+    const r = await postJ('/api/ping', { action: 'start', nodeId: root(s) }); note(r?.text ?? tr('Census gestartet.', 'Ping started.'));
+    return;
+  }
   if (a === 'auto') {
     if (autoSt?.on) { autoSt = await postJ('/api/auto', { on: false }, 'PUT'); note(tr(`Autorun gestoppt – ${autoSt?.oks ?? 0} OKs gegeben.`, `Autorun stopped – ${autoSt?.oks ?? 0} OKs given.`)); }
     else {
@@ -3281,7 +3306,7 @@ $('pop').addEventListener('click', async (ev) => {
   } else if (a === 'reach' && sel.kind === 'node') {
     await reachPerson(sel.id, t.closest('[data-kind]')!.getAttribute('data-kind')!);
   } else if (a === 'reach-edit' && sel.kind === 'node') {
-    await reachPerson(sel.id, 'mail', true); await reachPerson(sel.id, 'call', true);
+    await reachPerson(sel.id, 'mail', true); await reachPerson(sel.id, 'call', true); await reachPerson(sel.id, 'linkedin', true);
   } else if ((a === 'now-edit' || a === 'need-edit') && sel.kind === 'node') {
     const n = nodeById(s, sel.id)!; const isNow = a === 'now-edit';
     const v = prompt(isNow ? tr(`Was macht ${n.title} gerade?`, `What is ${n.title} doing right now?`) : tr(`Was braucht ${n.title} gerade? (leer = nichts)`, `What does ${n.title} need right now? (empty = nothing)`), (isNow ? n.connectionNow?.text : n.connectionNeed?.text) ?? '')?.trim();

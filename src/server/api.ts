@@ -1,21 +1,25 @@
+import {readerMode, setReaderMode} from './page-reader.ts';
+import { usageLast24Hours, usageReport } from './daylog.ts';
+import { runCtx } from './usage-meter.ts';
+import { reconcileDay, recordBilling, listBilling } from './billing.ts';
 import {extractContactNote} from '../core/connection-ai.ts';
 // Mind server: local API and connector. Used by the Vite dev server (vite.config.ts) and the standalone server (standalone.ts).
 import { OWNER_ID, OWNER_ALIASES, tr } from '../core/i18n.ts';
 import { migrateOwner, normalize } from '../core/io.ts';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { readFileSync, existsSync, statSync, renameSync } from 'node:fs';
+import { readFileSync, existsSync, statSync, renameSync, realpathSync } from 'node:fs';
 import { readState, writeState, storeSourceFile, safeDataPath, writeTask, listReports, DATA_DIR, APP_DIR } from './store.ts';
 import { cleanupUndoStatus, restoreCleanup } from './cleanup-recovery.ts';
 import { readPreview, startPreview, applyPreview, startNightly, cleanupRunning } from './cleanup.ts';
 import { normalize as normalizeState } from '../core/io.ts';
 import { starterState as starterOf } from '../core/seed.ts';
 import { ownerWebLink, configureNetworkShare, startHub, hubStatus, setHub, contacts, syncShares, writeRemote, writeRemoteFile, fetchRemoteFile } from './hub.ts';
-import { NODES_DIR, startRun, dgCommand, runs, setApiBase, ensureBin, ensureTestBot, restoreInbox, chatPending, cancelRun, newSection, updateBot, discardPending, listNodeFiles, readNodeFile, nodeFilePath, okCascade, blockerSweep, fillOk, queued, autoStatus, setAuto, autoActive } from './bots.ts';
+import { NODES_DIR, startRun, dgCommand, runs, setApiBase, ensureBin, ensureTestBot, restoreInbox, chatPending, cancelRun, newSection, updateBot, discardPending, listNodeFiles, readNodeFile, nodeFilePath, nodeDir, mutate, okCascade, blockerSweep, fillOk, pingStart, pingBack, pingStop, pingStatus, legatioStart, legatioResults, queued, autoStatus, setAuto, autoActive } from './bots.ts';
 import { spawn, execFileSync } from 'node:child_process';
-import { synth, publicTts, saveTts, readTts } from './tts.ts';
-import { publicClaude, saveClaude, streamChat, transcribe, uiResult, startWhisper } from './claude-chat.ts';
-startWhisper(); // load the local speech model once, so the first sentence is fast
+import { recordSegment, type Segment } from './audienz.ts';
+import { synth, synthMac, publicTts, saveTts, readTts } from './tts.ts';
+import { publicClaude, saveClaude, streamChat, transcribe, uiResult } from './claude-chat.ts';
 import { isResearchNode, askWhy, researchStatus } from './research.ts';
 import { handleMcp, connectorToken, rotateToken, tunnelStatus, setConnector, startTunnel, restartTunnel, setFixedTunnel } from './mcp.ts';
 
@@ -87,6 +91,30 @@ export const handler = async (req: IncomingMessage, res: ServerResponse, next: (
       return send(res,200,{url:await ownerWebLink()});
     }
     if (url.pathname === '/api/health') return send(res, 200, { ok: true, dataDir: DATA_DIR });
+    if (url.pathname === '/api/legatio/reader-mode') {
+      if (req.method === 'GET') return send(res, 200, {mode:readerMode()});
+      if (req.method === 'PUT') {
+        const b = JSON.parse((await body(req)).toString('utf8'));
+        if (b.mode !== 'day' && b.mode !== 'night') return send(res,400,{error:'Ungültiger Lesemodus'});
+        return send(res,200,setReaderMode(b.mode));
+      }
+    }
+    if (url.pathname === '/api/usage/24h' && req.method === 'GET') return send(res, 200, usageLast24Hours());
+    if (url.pathname === '/api/usage' && req.method === 'GET') {
+      const to = Date.parse(url.searchParams.get('to') ?? '') || Date.now() + 1;
+      const from = Date.parse(url.searchParams.get('from') ?? '') || to - 7 * 86400_000;
+      const by = (['bot', 'model', 'run', 'round', 'billing', 'runtime'] as const).find((x) => x === url.searchParams.get('by')) ?? 'model';
+      return send(res, 200, usageReport({ from, to, by }));
+    }
+    if (url.pathname === '/api/usage/reconcile' && req.method === 'GET') {
+      try { return send(res, 200, await reconcileDay(url.searchParams.get('day') ?? new Date(Date.now() - 86400_000).toISOString().slice(0, 10))); }
+      catch (e) { return send(res, 400, { error: (e as Error).message }); }
+    }
+    if (url.pathname === '/api/usage/billing' && req.method === 'GET') return send(res, 200, listBilling());
+    if (url.pathname === '/api/usage/billing' && req.method === 'POST') {
+      try { const b = JSON.parse((await body(req)).toString('utf8')); return send(res, 200, recordBilling({ provider: b.provider === 'openai' ? 'openai' : 'anthropic', day: String(b.day ?? ''), amountUsd: Number(b.amountUsd), source: 'manuell', note: b.note ? String(b.note).slice(0, 200) : undefined })); }
+      catch (e) { return send(res, 400, { error: (e as Error).message }); }
+    }
     if (url.pathname === '/api/state' && req.method === 'GET') {
       const st = readState();
       return st ? send(res, 200, st) : send(res, 404, { error: t('kein Stand', 'no state') });
@@ -169,10 +197,19 @@ export const handler = async (req: IncomingMessage, res: ServerResponse, next: (
     if (url.pathname === '/api/tts/settings' && req.method === 'GET') return send(res, 200, await publicTts());
     if (url.pathname === '/api/tts/settings' && req.method === 'PUT') return send(res, 200, await saveTts(JSON.parse((await body(req)).toString('utf8'))));
     if (url.pathname === '/api/tts' && req.method === 'POST') {
-      const { text, fast, nodeId, voice } = JSON.parse((await body(req)).toString('utf8'));
+      const { text, fast, nodeId, voice, provider } = JSON.parse((await body(req)).toString('utf8'));
       t('', ''); // sets the language for the voice instruction
       // `voice` previews a voice before it is saved; otherwise the speaking bot's own voice, if it has one.
-      const r = await synth(String(text ?? ''), !!fast, typeof voice === 'string' && voice ? voice : readTts().botVoices?.[String(nodeId ?? '')]);
+      if (provider === 'system') {
+        try {
+          const wav = await synthMac(String(text ?? ''));
+          res.statusCode = 200; res.setHeader('Content-Type', 'audio/wav'); return res.end(wav);
+        } catch { return send(res, 502, {error:'Mac-Stimme konnte nicht erzeugt werden.'}); }
+      }
+      const selectedVoice = typeof voice === 'string' && voice ? voice : undefined;
+      const botVoice = readTts().botVoices?.[String(nodeId ?? '')];
+      const override = provider === 'openai' || provider === 'elevenlabs' ? {provider, voice:selectedVoice} : undefined;
+      const r = await synth(String(text ?? ''), !!fast, override ? botVoice : selectedVoice ?? botVoice, override);
       if (!r) return send(res, 204, '', 'text/plain');
       if ('error' in r) return send(res, 502, r);
       res.statusCode = 200; res.setHeader('Content-Type', 'audio/mpeg'); return res.end(r.mp3);
@@ -190,13 +227,25 @@ export const handler = async (req: IncomingMessage, res: ServerResponse, next: (
     if (url.pathname === '/api/node-files') return send(res, 200, listNodeFiles(url.searchParams.get('id') ?? ''));
     if (url.pathname === '/api/node-raw') {
       // Serve a file raw (PDF/image/HTML) – for viewing and downloading in the node window.
-      const fp = nodeFilePath(url.searchParams.get('id') ?? '', url.searchParams.get('path') ?? '');
+      const nid = url.searchParams.get('id') ?? '', rel = url.searchParams.get('path') ?? '';
+      const fp = /(^|\/)\./.test(rel) ? null : nodeFilePath(nid, rel);
       if (!fp || !existsSync(fp) || statSync(fp).isDirectory()) return send(res, 404, { error: t('Datei nicht gefunden', 'File not found') });
+      // a link inside the node folder must not lead out of it
+      { const real = realpathSync(fp), base = realpathSync(nodeDir(nid)); if (!real.startsWith(base + '/')) return send(res, 404, { error: t('Datei nicht gefunden', 'File not found') }); }
       const ext = (fp.split('.').pop() ?? '').toLowerCase();
       const types: Record<string, string> = { pdf: 'application/pdf', html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', md: 'text/plain; charset=utf-8', txt: 'text/plain; charset=utf-8', csv: 'text/csv; charset=utf-8', json: 'application/json' };
       const name = fp.split('/').pop()!;
       res.writeHead(200, { 'content-type': types[ext] ?? 'application/octet-stream', 'content-disposition': `${url.searchParams.get('dl') ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name)}`, 'cache-control': 'no-store' });
       return res.end(readFileSync(fp));
+    }
+    if (url.pathname === '/api/audienz' && req.method === 'POST') {
+      // the audience leaves a planet (or the Optio): protocol for the antechamber, a quiet note at the node, no run
+      const b = JSON.parse((await body(req)).toString('utf8')) as { segment?: Partial<Segment>; first?: boolean };
+      const g = b.segment ?? {}, st = normalizeState(readState() ?? starterOf()), has = (id: unknown) => typeof id === 'string' && st.nodes.some((n) => n.id === id);
+      if ((g.nodeId !== null && !has(g.nodeId)) || !has(g.bot) || typeof g.since !== 'string' || isNaN(Date.parse(g.since)) || !['weiter', 'zurück', 'ende'].includes(String(g.how))) return send(res, 400, { error: t('Abschnitt unvollständig', 'segment incomplete') });
+      const seg: Segment = { nodeId: g.nodeId ?? null, bot: g.bot as string, matter: typeof g.matter === 'string' ? g.matter.slice(0, 1200) : undefined, since: new Date(g.since).toISOString(), until: new Date().toISOString(), how: g.how as Segment['how'] };
+      const r = mutate((s) => recordSegment(s, seg, NODES_DIR, { first: !!b.first }));
+      return send(res, 200, { ok: true, file: r.file ? r.file.slice(DATA_DIR.length + 1) : null, answers: r.answers });
     }
     if (url.pathname === '/api/node-file') { const r = readNodeFile(url.searchParams.get('id') ?? '', url.searchParams.get('path') ?? ''); return r.ok ? send(res, 200, r.text, 'text/plain; charset=utf-8') : send(res, 400, { error: r.text }); }
     if (url.pathname === '/api/chat/discard' && req.method === 'POST') { const b = JSON.parse((await body(req)).toString('utf8')); return send(res, 200, { discarded: discardPending(b) }); }
@@ -226,11 +275,16 @@ export const handler = async (req: IncomingMessage, res: ServerResponse, next: (
     if (url.pathname === '/api/ok' && req.method === 'POST') { const b = JSON.parse((await body(req)).toString('utf8')); return send(res, 200, okCascade(b.nodeId, ['self', 'next', 'zone'].includes(b.scope) ? b.scope : 'self')); }
     if (url.pathname === '/api/ok-fill' && req.method === 'POST') { const b = JSON.parse((await body(req)).toString('utf8')); return send(res, 200, fillOk(b.nodeId)); }
     if (url.pathname === '/api/blockers/refresh' && req.method === 'POST') { const b = JSON.parse((await body(req)).toString('utf8')); return send(res, 200, blockerSweep(b.nodeId)); }
+    if (url.pathname === '/api/legatio/results' && req.method === 'GET') return send(res, 200, legatioResults());
+    if (url.pathname === '/api/ping' && req.method === 'GET') return send(res, 200, { ...(pingStatus() ?? { phase: null }), legatio: true });
+    if (url.pathname === '/api/ping' && req.method === 'POST') { const b = JSON.parse((await body(req)).toString('utf8')); const r = b.action === 'back' ? pingBack() : b.action === 'stop' ? pingStop() : b.kind === 'ultra' ? legatioStart() : pingStart(b.nodeId); return send(res, r.ok ? 200 : 409, { ...r, ping: pingStatus() }); }
     if (url.pathname === '/api/auto' && req.method === 'GET') return send(res, 200, { ...autoStatus(), queued: queued() });
     if (url.pathname === '/api/auto' && req.method === 'PUT') { const b = JSON.parse((await body(req)).toString('utf8')); return send(res, 200, setAuto(!!b.on, b.nodeId, b.idleHours)); }
     if (url.pathname === '/api/active' && req.method === 'POST') { autoActive(); return send(res, 200, { ok: true }); }
     if (url.pathname === '/api/dg' && req.method === 'POST') {
-      const r = await dgCommand(JSON.parse((await body(req)).toString('utf8')));
+      const cmdBody = JSON.parse((await body(req)).toString('utf8'));
+      // the issuing run (if a bot called dg): follow-up runs inherit its run id and Vox/Legatio round for the usage log
+      const r = await runCtx.run({ parentRunId: typeof cmdBody.parentRun === 'string' ? cmdBody.parentRun : null }, () => dgCommand(cmdBody));
       return send(res, r.code, r.text, 'text/plain; charset=utf-8');
     }
     return send(res, 404, { error: t('unbekannter Endpunkt', 'unknown endpoint') });

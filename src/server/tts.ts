@@ -3,14 +3,22 @@
 import { tr } from '../core/i18n.ts';
 import { readFileSync, writeFileSync, existsSync, chmodSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
+import { meterOneShot } from './usage-meter.ts';
+import { audioDuration } from './audio-duration.ts';
 
 const SECRETS = join(DATA_DIR, 'secrets.json');
 const CACHE = join(DATA_DIR, 'tts-cache');
 
+export type TtsProvider = 'system' | 'openai' | 'elevenlabs';
+
 export interface TtsSettings {
-  provider: 'system' | 'openai' | 'elevenlabs';
+  provider: TtsProvider;
   readAloud: 'aus' | 'stimme' | 'immer'; // default: aus (off)
   voice: string; // OpenAI: nova, shimmer, …; ElevenLabs: voice id
   openaiKey?: string;
@@ -85,11 +93,18 @@ export function saveTts(patch: Partial<TtsSettings>) {
 }
 
 /** Returns MP3 or null (then the browser speaks with the system voice). */
-export async function synth(text: string, _fast = false, botVoice?: string): Promise<{ mp3: Buffer } | { error: string } | null> {
+export async function synth(text: string, _fast = false, botVoice?: string, override?: {provider: TtsProvider; voice?: string}): Promise<{ mp3: Buffer } | { error: string } | null> {
   const t = readTts();
+  if (override) {
+    const defaultVoice = t.provider === override.provider ? t.voice : '';
+    t.provider = override.provider;
+    t.voice = override.voice || defaultVoice;
+  }
   if (t.provider === 'system') return null;
   // A bot's own voice is an ElevenLabs voice id, so it only applies with that provider.
-  if (t.provider === 'elevenlabs' && botVoice && VOICE_ID.test(botVoice)) t.voice = botVoice;
+  if (t.provider === 'elevenlabs' && !override?.voice && botVoice && VOICE_ID.test(botVoice)) t.voice = botVoice;
+  if (t.provider === 'openai' && !OPENAI_VOICES.includes(t.voice)) t.voice = 'nova';
+  if (t.provider === 'elevenlabs' && !VOICE_ID.test(t.voice)) t.voice = ELEVEN_VOICES[0][0];
   const clean = text.replace(/[*`#_>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 1500);
   if (!clean) return null;
   mkdirSync(CACHE, { recursive: true });
@@ -123,6 +138,23 @@ export async function synth(text: string, _fast = false, botVoice?: string): Pro
   }
   if (!r.ok) return { error: `${t.provider}: ${r.status} ${(await r.text()).slice(0, 200)}` };
   const mp3 = Buffer.from(await r.arrayBuffer());
+  // Store measured units, not an invented charge. ElevenLabs list value is separate from plan credits.
+  meterOneShot({ runId: 'tts-' + createHash('sha256').update(key + Date.now()).digest('hex').slice(0, 12), node: 'vorlesen', provider: t.provider === 'openai' ? 'openai' : 'elevenlabs', runtime: 'tts',
+    model: t.provider === 'openai' ? 'gpt-4o-mini-tts' : ELEVEN_MODEL, billing: t.provider === 'openai' ? 'api' : 'abo', status: 'fertig', source: 'tts', requests: 1,
+    tok: { in: 0, out: 0, cacheRead: 0, cw5m: 0, cw1h: 0, cwUnknown: 0, webSearches: 0 }, tierKnown: true, complete: true, chars: clean.length, seconds:audioDuration(mp3) });
   writeFileSync(file, mp3);
   return { mp3 };
+}
+
+/** Synthesizes on the Mac that runs Mind. The client can pause it like any other audio. */
+export async function synthMac(text: string): Promise<Buffer> {
+  if (process.platform !== 'darwin') throw new Error('Die Mac-Stimme braucht einen Mind-Server auf macOS.');
+  const folder = await mkdtemp(join(tmpdir(), 'mind-voice-'));
+  const input = join(folder, 'text.txt'), wav = join(folder, 'audio.wav');
+  const exec = promisify(execFile);
+  try {
+    await writeFile(input, text.slice(0, 1500));
+    await exec('/usr/bin/say', ['-v', 'Anna', '--file-format=WAVE', '--data-format=LEI16@22050', '-f', input, '-o', wav], {timeout: 10000});
+    return await readFile(wav);
+  } finally { await rm(folder, {recursive:true, force:true}); }
 }
