@@ -1,0 +1,43 @@
+{
+ "name": "signal_head",
+ "kind": "furniture",
+ "description": "Signalgeber 3x30 cm mit Schuten",
+ "lods": [
+  {
+   "total": 736
+  },
+  {
+   "total": 448
+  },
+  {
+   "total": 150
+  }
+ ],
+ "pivot": "housing centre; lenses face +Z",
+ "lights": [
+  "signal_red",
+  "signal_amber",
+  "signal_green"
+ ],
+ "boundsM": {
+  "min": [
+   -0.18,
+   -0.57,
+   -0.12
+  ],
+  "max": [
+   0.18,
+   0.59,
+   0.37
+  ]
+ },
+ "materials": [
+  "signal_amber",
+  "signal_black",
+  "signal_green",
+  "signal_red",
+  "signal_yellow"
+ ],
+ "file": "signal_head.glb",
+ "bytes": 56940
+}

@@ -1,0 +1,36 @@
+{
+ "name": "bollard",
+ "kind": "furniture",
+ "description": "Stahlpoller mit Reflexring",
+ "lods": [
+  {
+   "total": 254
+  },
+  {
+   "total": 126
+  },
+  {
+   "total": 82
+  }
+ ],
+ "lights": [],
+ "boundsM": {
+  "min": [
+   -0.14,
+   0.0,
+   -0.14
+  ],
+  "max": [
+   0.14,
+   1.0,
+   0.14
+  ]
+ },
+ "materials": [
+  "pole_dark",
+  "sign_white"
+ ],
+ "pivot": "ground, base centre; front faces +Z",
+ "file": "bollard.glb",
+ "bytes": 16976
+}

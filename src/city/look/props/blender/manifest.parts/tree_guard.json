@@ -1,0 +1,36 @@
+{
+ "name": "tree_guard",
+ "kind": "furniture",
+ "description": "Baumschutzgitter 1,2 x 2,4 m mit Erdfl\u00e4che",
+ "lods": [
+  {
+   "total": 636
+  },
+  {
+   "total": 324
+  },
+  {
+   "total": 132
+  }
+ ],
+ "lights": [],
+ "boundsM": {
+  "min": [
+   -0.6225,
+   0.0,
+   -1.226
+  ],
+  "max": [
+   0.6225,
+   0.49,
+   1.226
+  ]
+ },
+ "materials": [
+  "basket_green",
+  "soil"
+ ],
+ "pivot": "ground, base centre; front faces +Z",
+ "file": "tree_guard.glb",
+ "bytes": 60412
+}

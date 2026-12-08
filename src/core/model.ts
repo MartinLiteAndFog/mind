@@ -34,7 +34,7 @@ export interface GraphNode {
   connectionNeed?: {text:string;at:ISO;by?:string};
   connectionNowHistory?: {text:string;at:ISO;by?:string}[];
   /** Ways to reach the person with one click; entered by the owner, never by bots. */
-  connectionContact?: {email?:string;phone?:string;linkedin?:string};
+  connectionContact?: {email?:string;emails?:string[];phone?:string;linkedin?:string};
   connectionCloseness?: 1|2|3|4|5; // personal proximity, independent of skill sector
   /** Legatio: when a legate last researched this contact. */
   connectionResearched?: {at:ISO;by:string};
@@ -57,6 +57,8 @@ export interface GraphNode {
   /** Legate: a worker bot under Network that researches contacts and looks for new ones during a Legatio. */
   legate?: boolean;
   government?: boolean;
+  /** Explicit goal-based mandate; never grants permissions. */
+  mission?: { goal:string; intent:string; context:string; autonomy:0|1|2|3|4; budget:string; limits:string; reporting:string; success:string; by:string; at:string };
   /** the antechamber: checks once, with a strong model, what weaker bots want to put before the owner */
   cockpitGate?: boolean;
   /** work instruction before the last emergency change by the government (for undoing) */

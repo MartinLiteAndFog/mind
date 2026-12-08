@@ -1,3 +1,4 @@
+import { CHANCELLOR_ID, CHANCELLOR_NAMES } from '../core/chancellor.ts';
 // Universe model: turns the Mind state into celestial bodies on orbits. Read-only – nothing here writes to the state.
 //
 // Spatial order (same as the 2D overview, plane 4): owner in the centre · work main branches as stars close to him ·
@@ -86,6 +87,7 @@ function matchScore(q: string, t: string): number {
 export function findBody(u: Universe, query: string, systems = false): number {
   const q = norm(query);
   if (!q) return -1;
+  if (CHANCELLOR_NAMES.some(name => name.toLowerCase() === q) && u.byId.has(CHANCELLOR_ID)) return u.byId.get(CHANCELLOR_ID)!;
   const direct = u.byId.get(query.trim());
   if (direct !== undefined) return direct;
   let best = -1, bestScore = 0.5;

@@ -8553,147 +8553,172 @@ fn bhHeat(h_15: f32) -> vec3<f32> {
     return mix(vec3<f32>(0.92f, 0.12f, 0.012f), vec3<f32>(1f, 0.88f, 0.62f), vec3(clamp(_e75, 0f, 1f)));
 }
 
-fn bhFlow(r_19: f32, angle: f32, v_6: f32, t_19: f32, speed_4: f32, seed_2: f32, frequency: f32) -> f32 {
+fn bhOmega(r_19: f32) -> f32 {
     var r_20: f32;
+
+    r_20 = r_19;
+    let _e68 = r_20;
+    return pow((1.15f / max(_e68, 1.15f)), 1.5f);
+}
+
+fn bhFlowEpoch(r_21: f32, angle: f32, v_6: f32, age: f32, epoch: f32, speed_4: f32, seed_2: f32, frequency: f32) -> f32 {
+    var r_22: f32;
     var angle_1: f32;
     var v_7: f32;
-    var t_20: f32;
+    var age_1: f32;
+    var epoch_1: f32;
     var speed_5: f32;
     var seed_3: f32;
     var frequency_1: f32;
-    var turn: f32;
-    var shear: f32;
     var a_28: f32;
     var dir_6: vec2<f32>;
-    var ripple: f32;
+    var id_3: f32;
+    var warp: f32;
+    var breaks: f32;
     var q_27: vec3<f32>;
     var large: f32;
-    var bend: f32;
-    var eddyCoord: vec3<f32>;
-    var e1_3: f32;
-    var e2_6: f32;
-    var twist: f32;
-    var cs_1: f32;
-    var sn: f32;
-    var curl: vec2<f32>;
-    var height: f32;
-    var fq: vec3<f32>;
+    var eddy: f32;
+    var eddy2_: f32;
     var fold: f32;
     var thread: f32;
     var filament: f32;
 
-    r_20 = r_19;
+    r_22 = r_21;
     angle_1 = angle;
     v_7 = v_6;
-    t_20 = t_19;
+    age_1 = age;
+    epoch_1 = epoch;
     speed_5 = speed_4;
     seed_3 = seed_2;
     frequency_1 = frequency;
+    let _e81 = angle_1;
+    let _e82 = r_22;
+    let _e83 = bhOmega(_e82);
+    let _e84 = speed_5;
+    let _e86 = age_1;
+    let _e92 = r_22;
+    a_28 = ((_e81 - ((_e83 * _e84) * (_e86 + 1.6f))) + (0.48f * log(max(_e92, 1f))));
+    let _e99 = a_28;
+    let _e101 = a_28;
+    dir_6 = vec2<f32>(cos(_e99), sin(_e101));
+    let _e105 = seed_3;
+    let _e106 = epoch_1;
+    id_3 = (_e105 + ((_e106 - (floor((_e106 / 64f)) * 64f)) * 3.71f));
+    let _e116 = dir_6;
+    let _e118 = (_e116 * 3.1f);
+    let _e119 = r_22;
+    let _e125 = id_3;
+    let _e132 = noise3_((vec3<f32>(_e118.x, _e118.y, (_e119 * 0.9f)) + vec3<f32>((_e125 * 0.7f), 2.1f, 5.3f)));
+    warp = (_e132 - 0.5f);
+    let _e136 = dir_6;
+    let _e138 = (_e136 * 6.2f);
+    let _e139 = r_22;
+    let _e145 = id_3;
+    let _e152 = noise3_((vec3<f32>(_e138.x, _e138.y, (_e139 * 1.35f)) + vec3<f32>((_e145 * 0.23f), 9.3f, 1.8f)));
+    breaks = (_e152 - 0.5f);
+    let _e156 = dir_6;
+    let _e159 = r_22;
+    let _e162 = (_e156 * (4.4f + (0.24f * _e159)));
+    let _e163 = r_22;
+    let _e164 = warp;
+    let _e168 = breaks;
+    let _e174 = frequency_1;
+    let _e179 = id_3;
+    let _e180 = id_3;
+    let _e183 = id_3;
+    q_27 = (vec3<f32>(_e162.x, _e162.y, ((((_e163 + (_e164 * 0.95f)) + (_e168 * 0.32f)) * 1.95f) * _e174)) + vec3<f32>(_e179, (_e180 * 0.43f), (_e183 * 0.81f)));
+    let _e189 = q_27;
+    let _e192 = noise3_((_e189 * 0.57f));
+    large = _e192;
+    let _e194 = q_27;
+    let _e199 = v_7;
+    let _e204 = noise3_(((_e194 * 0.91f) + vec3<f32>(5.2f, 1.9f, (_e199 * 0.31f))));
+    eddy = _e204;
+    let _e206 = q_27;
+    let _e211 = v_7;
+    let _e217 = noise3_(((_e206 * 0.83f) + vec3<f32>(1.8f, 9.3f, (-(_e211) * 0.24f))));
+    eddy2_ = _e217;
+    let _e219 = q_27;
+    let _e221 = q_27;
+    let _e223 = eddy;
+    let _e226 = eddy2_;
+    let _e232 = (_e221.xy + (vec2<f32>((_e223 - 0.5f), (_e226 - 0.5f)) * 0.63f));
+    q_27.x = _e232.x;
+    q_27.y = _e232.y;
+    let _e238 = q_27;
+    let _e240 = eddy;
+    let _e245 = eddy2_;
+    q_27.z = (_e238.z + (((_e240 - 0.5f) * 0.84f) + ((_e245 - 0.5f) * 0.42f)));
+    let _e252 = q_27;
+    let _e253 = v_7;
+    let _e256 = v_7;
+    let _e259 = v_7;
+    let _e264 = noise3_((_e252 + vec3<f32>((_e253 * 0.13f), (_e256 * 0.16f), (_e259 * 0.78f))));
+    fold = _e264;
+    let _e266 = q_27;
+    let _e269 = v_7;
+    let _e272 = v_7;
+    let _e275 = v_7;
+    let _e280 = noise3_(((_e266 * 1.72f) + vec3<f32>((_e269 * 0.21f), (_e272 * 0.31f), (_e275 * 1.65f))));
+    thread = _e280;
+    let _e284 = thread;
+    filament = pow(max(0f, (1f - (abs((_e284 - 0.54f)) * 2.1f))), 4f);
+    let _e297 = large;
+    let _e300 = fold;
+    let _e304 = thread;
+    let _e308 = filament;
+    return smoothstep(0.25f, 0.75f, ((((_e297 * 0.24f) + (_e300 * 0.43f)) + (_e304 * 0.22f)) + (_e308 * 0.11f)));
+}
+
+fn bhFlow(r_23: f32, angle_2: f32, v_8: f32, t_19: f32, speed_6: f32, seed_4: f32, frequency_2: f32) -> f32 {
+    var r_24: f32;
+    var angle_3: f32;
+    var v_9: f32;
+    var t_20: f32;
+    var speed_7: f32;
+    var seed_5: f32;
+    var frequency_3: f32;
+    var cycle: f32;
+    var epoch_2: f32;
+    var f_16: f32;
+    var w_25: f32;
+
+    r_24 = r_23;
+    angle_3 = angle_2;
+    v_9 = v_8;
+    t_20 = t_19;
+    speed_7 = speed_6;
+    seed_5 = seed_4;
+    frequency_3 = frequency_2;
     let _e79 = t_20;
-    let _e80 = speed_5;
-    turn = ((_e79 * _e80) * 0.38f);
-    let _e85 = t_20;
-    let _e88 = speed_5;
-    let _e90 = seed_3;
-    let _e95 = t_20;
-    let _e98 = seed_3;
-    shear = ((sin((((_e85 * 0.095f) * _e88) + _e90)) * 1.25f) + (sin(((_e95 * 0.047f) + (_e98 * 0.7f))) * 0.45f));
-    let _e107 = angle_1;
-    let _e108 = turn;
-    let _e110 = shear;
-    let _e111 = r_20;
-    let _e119 = r_20;
-    a_28 = (((_e107 - _e108) - (_e110 / pow(max(_e111, 1f), 1.18f))) - (0.25f * _e119));
-    let _e123 = a_28;
-    let _e125 = a_28;
-    dir_6 = vec2<f32>(cos(_e123), sin(_e125));
-    let _e130 = a_28;
-    let _e133 = r_20;
-    let _e137 = t_20;
-    let _e141 = seed_3;
-    let _e146 = a_28;
-    let _e149 = r_20;
-    let _e153 = t_20;
-    let _e157 = seed_3;
-    ripple = ((0.25f * sin(((((_e130 * 2f) + (_e133 * 0.65f)) + (_e137 * 0.12f)) + _e141))) + (0.16f * sin(((((_e146 * 3f) - (_e149 * 0.83f)) - (_e153 * 0.085f)) + (_e157 * 0.31f)))));
-    let _e165 = dir_6;
-    let _e168 = r_20;
-    let _e171 = (_e165 * (1.55f + (0.22f * _e168)));
-    let _e172 = r_20;
-    let _e173 = ripple;
-    let _e175 = frequency_1;
-    let _e177 = t_20;
-    let _e180 = speed_5;
-    let _e186 = seed_3;
-    let _e187 = seed_3;
-    let _e190 = seed_3;
-    q_27 = (vec3<f32>(_e171.x, _e171.y, (((_e172 + _e173) * _e175) + ((_e177 * 0.075f) * _e180))) + vec3<f32>(_e186, (_e187 * 0.43f), (_e190 * 0.81f)));
-    let _e196 = q_27;
-    let _e199 = noise3_((_e196 * 0.72f));
-    large = _e199;
-    let _e201 = large;
-    bend = ((_e201 - 0.5f) * 0.82f);
-    let _e207 = q_27;
-    let _e210 = (_e207.xy * 1.75f);
-    let _e211 = q_27;
-    let _e218 = v_7;
-    let _e222 = v_7;
-    eddyCoord = (vec3<f32>(_e210.x, _e210.y, (_e211.z * 1.4f)) + vec3<f32>((_e218 * 0.19f), 0f, (_e222 * 0.55f)));
-    let _e228 = eddyCoord;
-    let _e230 = seed_3;
-    let _e231 = t_20;
-    let _e236 = noise3_((_e228 + vec3<f32>(2.7f, _e230, (_e231 * 0.11f))));
-    e1_3 = _e236;
-    let _e238 = eddyCoord;
-    let _e240 = seed_3;
-    let _e242 = t_20;
-    let _e248 = noise3_((_e238 + vec3<f32>(13.7f, -(_e240), (-(_e242) * 0.13f))));
-    e2_6 = _e248;
-    let _e250 = e1_3;
-    twist = ((_e250 - 0.5f) * 1.25f);
-    let _e256 = twist;
-    cs_1 = cos(_e256);
-    let _e259 = twist;
-    sn = sin(_e259);
-    let _e262 = cs_1;
-    let _e263 = sn;
-    let _e264 = sn;
-    let _e266 = cs_1;
-    let _e270 = e2_6;
-    let _e275 = e1_3;
-    curl = (mat2x2<f32>(vec2<f32>(_e262, _e263), vec2<f32>(-(_e264), _e266)) * vec2<f32>(((_e270 - 0.5f) * 0.65f), ((_e275 - 0.5f) * 0.85f)));
-    let _e283 = v_7;
-    let _e284 = bend;
-    let _e286 = curl;
-    height = ((_e283 + _e284) + _e286.x);
-    let _e290 = q_27;
-    let _e293 = (_e290.xy * 1.12f);
-    let _e294 = q_27;
-    let _e301 = height;
-    let _e308 = curl;
-    let _e312 = curl;
-    let _e317 = curl;
-    fq = ((vec3<f32>(_e293.x, _e293.y, (_e294.z * 1.18f)) + (_e301 * vec3<f32>(0.19f, 0.24f, 2.1f))) + vec3<f32>((_e308.y * 0.7f), (-(_e312.x) * 0.9f), (_e317.y * 0.8f)));
-    let _e324 = fq;
-    let _e325 = noise3_(_e324);
-    fold = _e325;
-    let _e327 = q_27;
-    let _e330 = (_e327.xy * 2.15f);
-    let _e331 = q_27;
-    let _e338 = height;
-    let _e339 = fold;
-    let _e349 = curl;
-    let _e351 = (_e349 * 2.4f);
-    let _e353 = e2_6;
-    let _e359 = noise3_(((vec3<f32>(_e330.x, _e330.y, (_e331.z * 2.4f)) + ((_e338 + (_e339 * 0.35f)) * vec3<f32>(0.28f, 0.41f, 5.3f))) + vec3<f32>(_e351.x, _e351.y, (0.7f * _e353))));
-    thread = _e359;
-    let _e363 = thread;
-    filament = pow(max(0f, (1f - (abs((_e363 - 0.52f)) * 2.1f))), 5f);
-    let _e376 = large;
-    let _e379 = fold;
-    let _e383 = thread;
-    let _e387 = filament;
-    return smoothstep(0.23f, 0.76f, ((((_e376 * 0.3f) + (_e379 * 0.35f)) + (_e383 * 0.24f)) + (_e387 * 0.11f)));
+    let _e82 = seed_5;
+    cycle = ((_e79 / 3.6f) + (_e82 * 0.037f));
+    let _e87 = cycle;
+    epoch_2 = floor(_e87);
+    let _e90 = cycle;
+    f_16 = fract(_e90);
+    let _e95 = f_16;
+    w_25 = smoothstep(0f, 1f, _e95);
+    let _e98 = r_24;
+    let _e99 = angle_3;
+    let _e100 = v_9;
+    let _e101 = f_16;
+    let _e106 = epoch_2;
+    let _e109 = speed_7;
+    let _e110 = seed_5;
+    let _e111 = frequency_3;
+    let _e112 = bhFlowEpoch(_e98, _e99, _e100, ((_e101 + 1f) * 3.6f), (_e106 - 1f), _e109, _e110, _e111);
+    let _e113 = r_24;
+    let _e114 = angle_3;
+    let _e115 = v_9;
+    let _e116 = f_16;
+    let _e119 = epoch_2;
+    let _e120 = speed_7;
+    let _e121 = seed_5;
+    let _e122 = frequency_3;
+    let _e123 = bhFlowEpoch(_e113, _e114, _e115, (_e116 * 3.6f), _e119, _e120, _e121, _e122);
+    let _e124 = w_25;
+    return mix(_e112, _e123, _e124);
 }
 
 fn bhGas(p_48: vec3<f32>, t_21: f32, detail: f32) -> vec4<f32> {
@@ -8701,16 +8726,16 @@ fn bhGas(p_48: vec3<f32>, t_21: f32, detail: f32) -> vec4<f32> {
     var t_22: f32;
     var detail_1: f32;
     var physicalR: f32;
-    var r_21: f32;
+    var r_25: f32;
     var h0_: f32;
     var a_29: f32;
     var inlet: f32;
-    var warp: f32;
+    var warp_1: f32;
     var outlet: f32;
     var radial: f32;
     var h_17: f32;
     var y_1: f32;
-    var v_8: f32;
+    var v_10: f32;
     var envelope: f32;
     var fieldPhase: f32;
     var field: f32;
@@ -8723,17 +8748,33 @@ fn bhGas(p_48: vec3<f32>, t_21: f32, detail: f32) -> vec4<f32> {
     var hot_1: f32;
     var dust_3: f32;
     var rho: f32;
-    var innerHeat: f32;
+    var whiteHeat: f32;
+    var heatContrast: f32;
+    var shock: f32;
+    var hotness: f32;
+    var copper: vec3<f32> = vec3<f32>(0.92f, 0.43f, 0.17f);
+    var amber: vec3<f32> = vec3<f32>(1f, 0.69f, 0.33f);
+    var ivory: vec3<f32> = vec3<f32>(1f, 0.985f, 0.95f);
     var warmCol: vec3<f32>;
     var hotCol: vec3<f32>;
+    var dustCol: vec3<f32>;
     var emiss: vec3<f32>;
-    var phase: f32;
+    var luminous: f32;
+    var epoch_3: f32;
+    var ef: f32;
+    var ca_1: f32;
     var grain: vec3<f32>;
-    var spark_1: f32;
-    var fineLOD: f32;
-    var micro: f32 = 0f;
-    var fineGrain: vec3<f32>;
-    var knots: f32;
+    var oldA: f32;
+    var oldGrain: vec3<f32>;
+    var c0_3: f32;
+    var c1_5: f32;
+    var clump: f32;
+    var raised: f32;
+    var body: f32;
+    var wake: f32;
+    var rim_4: f32;
+    var glow_1: f32;
+    var compression: f32;
 
     p_49 = p_48;
     t_22 = t_21;
@@ -8741,515 +8782,698 @@ fn bhGas(p_48: vec3<f32>, t_21: f32, detail: f32) -> vec4<f32> {
     let _e71 = p_49;
     physicalR = length(_e71.xz);
     let _e76 = physicalR;
-    r_21 = (1.02f + ((_e76 - 1.145f) * 1.13f));
-    let _e83 = r_21;
-    let _e86 = r_21;
-    if ((_e83 <= 1.02f) || (_e86 >= 5.91f)) {
+    r_25 = (1.02f + ((_e76 - 1.145f) * 1.13f));
+    let _e83 = r_25;
+    let _e86 = r_25;
+    if ((_e83 <= 1.02f) || (_e86 >= 4.25f)) {
         return vec4(0f);
     }
-    let _e95 = r_21;
-    h0_ = (0.075f + (0.47f * exp((-(max(0f, (_e95 - 1f))) * 0.56f))));
-    let _e106 = p_49;
-    let _e111 = h0_;
-    if (abs(_e106.y) > (0.0375f + (2.6f * _e111))) {
+    let _e95 = r_25;
+    let _e106 = r_25;
+    h0_ = ((0.075f + (0.04f * exp((-(max(0f, (_e95 - 1f))) * 1.1f)))) + (0.009f * _e106));
+    let _e110 = p_49;
+    let _e115 = h0_;
+    if (abs(_e110.y) > (0.0375f + (2.6f * _e115))) {
         return vec4(0f);
     }
-    let _e117 = p_49;
-    let _e119 = p_49;
-    a_29 = atan2(_e117.z, (_e119.x + 0.00001f));
-    let _e127 = r_21;
-    inlet = smoothstep(1.02f, 1.36f, _e127);
-    let _e130 = p_49;
-    let _e135 = p_49;
-    let _e143 = noise3_((vec3<f32>((_e130.x * 0.45f), 0f, (_e135.z * 0.45f)) + vec3(7.1f)));
-    warp = (_e143 - 0.5f);
-    let _e149 = warp;
-    let _e154 = warp;
-    let _e158 = r_21;
-    let _e165 = r_21;
-    outlet = ((1f - smoothstep((2.85f + (_e149 * 0.5f)), (5.65f + (_e154 * 0.5f)), _e158)) * mix(1f, 0.38f, smoothstep(2.65f, 4.7f, _e165)));
-    let _e170 = inlet;
-    let _e171 = outlet;
-    let _e174 = r_21;
-    radial = ((_e170 * _e171) * pow(max(1f, (_e174 / 1.35f)), -0.48f));
-    let _e183 = h0_;
-    let _e186 = warp;
-    h_17 = (_e183 * (0.9f + (0.2f * _e186)));
-    let _e191 = p_49;
-    let _e194 = warp;
-    y_1 = (_e191.y - (0.075f * _e194));
-    let _e198 = y_1;
-    let _e199 = h_17;
-    v_8 = (_e198 / _e199);
-    let _e204 = v_8;
-    let _e206 = v_8;
-    envelope = exp(((-0.88f * _e204) * _e206));
-    let _e210 = radial;
-    let _e211 = envelope;
-    if ((_e210 * _e211) < 0.003f) {
+    let _e121 = p_49;
+    let _e123 = p_49;
+    a_29 = atan2(_e121.z, (_e123.x + 0.00001f));
+    let _e131 = r_25;
+    inlet = smoothstep(1.02f, 1.36f, _e131);
+    let _e134 = p_49;
+    let _e139 = p_49;
+    let _e147 = noise3_((vec3<f32>((_e134.x * 0.45f), 0f, (_e139.z * 0.45f)) + vec3(7.1f)));
+    warp_1 = (_e147 - 0.5f);
+    let _e153 = warp_1;
+    let _e158 = warp_1;
+    let _e162 = r_25;
+    outlet = (1f - smoothstep((3.12f + (_e153 * 0.3f)), (4.1f + (_e158 * 0.3f)), _e162));
+    let _e166 = inlet;
+    let _e167 = outlet;
+    let _e170 = r_25;
+    radial = ((_e166 * _e167) * pow(max(1f, (_e170 / 1.35f)), -0.48f));
+    let _e179 = h0_;
+    let _e182 = warp_1;
+    h_17 = (_e179 * (0.9f + (0.2f * _e182)));
+    let _e187 = p_49;
+    let _e190 = warp_1;
+    y_1 = (_e187.y - (0.022f * _e190));
+    let _e194 = y_1;
+    let _e195 = h_17;
+    v_10 = (_e194 / _e195);
+    let _e200 = v_10;
+    let _e202 = v_10;
+    envelope = exp(((-0.88f * _e200) * _e202));
+    let _e206 = radial;
+    let _e207 = envelope;
+    if ((_e206 * _e207) < 0.003f) {
         return vec4(0f);
     }
-    let _e217 = a_29;
-    let _e218 = t_22;
-    fieldPhase = (_e217 - (_e218 * 0.38f));
-    let _e223 = fieldPhase;
-    let _e227 = fieldPhase;
-    let _e231 = r_21;
-    let _e234 = t_22;
-    let _e244 = noise3_((vec3<f32>((cos(_e223) * 2.2f), (sin(_e227) * 2.2f), ((_e231 * 0.78f) + (_e234 * 0.045f))) + vec3<f32>(3.1f, 9.7f, 1.6f)));
-    field = _e244;
-    let _e246 = field;
-    fieldBend = ((_e246 - 0.5f) * 0.46f);
-    let _e252 = r_21;
+    let _e213 = a_29;
+    let _e214 = r_25;
+    let _e215 = bhOmega(_e214);
+    let _e216 = t_22;
+    fieldPhase = (_e213 - (_e215 * _e216));
+    let _e220 = fieldPhase;
+    let _e224 = fieldPhase;
+    let _e228 = r_25;
+    let _e231 = t_22;
+    let _e241 = noise3_((vec3<f32>((cos(_e220) * 2.2f), (sin(_e224) * 2.2f), ((_e228 * 0.78f) + (_e231 * 0.045f))) + vec3<f32>(3.1f, 9.7f, 1.6f)));
+    field = _e241;
+    let _e243 = field;
+    fieldBend = ((_e243 - 0.5f) * 0.12f);
+    let _e249 = r_25;
+    let _e250 = fieldBend;
+    let _e252 = a_29;
     let _e253 = fieldBend;
-    let _e255 = a_29;
-    let _e256 = fieldBend;
-    let _e260 = v_8;
-    let _e261 = t_22;
-    let _e265 = bhFlow((_e252 + _e253), (_e255 + (_e256 * 0.16f)), _e260, _e261, 1f, 7.3f, 1.15f);
-    warm_1 = _e265;
-    let _e267 = r_21;
+    let _e257 = v_10;
+    let _e258 = t_22;
+    let _e262 = bhFlow((_e249 + _e250), (_e252 + (_e253 * 0.16f)), _e257, _e258, 1f, 7.3f, 1.15f);
+    warm_1 = _e262;
+    let _e264 = r_25;
+    let _e265 = fieldBend;
+    let _e267 = a_29;
     let _e268 = fieldBend;
-    let _e270 = a_29;
-    let _e271 = fieldBend;
-    let _e275 = v_8;
-    let _e276 = t_22;
-    let _e280 = bhFlow((_e267 + _e268), (_e270 + (_e271 * 0.16f)), _e275, _e276, 1.27f, 19.1f, 1.8f);
-    bright_1 = _e280;
-    let _e282 = r_21;
+    let _e272 = v_10;
+    let _e273 = t_22;
+    let _e277 = bhFlow((_e264 + _e265), (_e267 + (_e268 * 0.16f)), _e272, _e273, 1.06f, 19.1f, 1.25f);
+    bright_1 = _e277;
+    let _e279 = r_25;
+    let _e280 = fieldBend;
+    let _e282 = a_29;
     let _e283 = fieldBend;
-    let _e285 = a_29;
-    let _e286 = fieldBend;
-    let _e290 = v_8;
-    let _e291 = t_22;
-    let _e295 = bhFlow((_e282 + _e283), (_e285 + (_e286 * 0.16f)), _e290, _e291, 0.74f, 33.6f, 0.95f);
-    dark_2 = _e295;
-    let _e298 = r_21;
-    coreHeat = exp((-(max(0f, (_e298 - 1.18f))) * 1.12f));
-    let _e307 = radial;
-    let _e308 = envelope;
-    let _e312 = warm_1;
-    let _e314 = warm_1;
-    let _e320 = coreHeat;
-    let _e326 = field;
-    base_2 = ((((_e307 * _e308) * (0.055f + ((1.7f * _e312) * _e314))) * (1f + (1.7f * _e320))) * mix(0.7f, 1.3f, _e326));
-    let _e330 = radial;
-    let _e333 = v_8;
-    let _e343 = bright_1;
-    let _e349 = detail_1;
-    hot_1 = (((_e330 * exp((-1.65f * pow((_e333 - 0.14f), 2f)))) * (0.018f + (1.48f * pow(_e343, 3f)))) * _e349);
-    let _e352 = radial;
-    let _e355 = v_8;
-    let _e365 = dark_2;
-    let _e367 = dark_2;
-    let _e371 = detail_1;
-    dust_3 = (((_e352 * exp((-0.77f * pow((_e355 + 0.22f), 2f)))) * (0.04f + ((0.83f * _e365) * _e367))) * _e371);
-    let _e374 = base_2;
-    let _e375 = hot_1;
-    let _e377 = dust_3;
-    rho = ((_e374 + _e375) + _e377);
-    let _e381 = r_21;
-    innerHeat = exp((-(max(0f, (_e381 - 1.1f))) * 0.4f));
-    let _e392 = warm_1;
-    let _e396 = innerHeat;
-    let _e399 = bhHeat(((0.24f + (0.38f * _e392)) + (0.22f * _e396)));
-    let _e404 = coreHeat;
-    warmCol = mix(_e399, vec3<f32>(1f, 0.985f, 0.94f), vec3(_e404));
-    let _e416 = bright_1;
-    let _e423 = coreHeat;
-    hotCol = mix(mix(vec3<f32>(1f, 0.48f, 0.13f), vec3<f32>(1f, 0.93f, 0.78f), vec3(_e416)), vec3<f32>(1f, 0.995f, 0.975f), vec3(_e423));
-    let _e427 = base_2;
-    let _e428 = warmCol;
-    let _e432 = warm_1;
-    let _e436 = coreHeat;
-    let _e440 = hot_1;
-    let _e441 = hotCol;
-    let _e445 = coreHeat;
-    let _e450 = dust_3;
-    let _e458 = dark_2;
-    emiss = ((((_e427 * _e428) * ((0.88f + (0.48f * _e432)) + (0.42f * _e436))) + ((_e440 * _e441) * (1.15f + (0.62f * _e445)))) + ((_e450 * vec3<f32>(0.46f, 0.12f, 0.024f)) * (0.26f + (0.4f * _e458))));
-    let _e464 = coreHeat;
-    let _e467 = detail_1;
-    if ((_e464 > 0.15f) && (_e467 > 0.25f)) {
+    let _e287 = v_10;
+    let _e288 = t_22;
+    let _e292 = bhFlow((_e279 + _e280), (_e282 + (_e283 * 0.16f)), _e287, _e288, 0.94f, 33.6f, 0.85f);
+    dark_2 = _e292;
+    let _e295 = r_25;
+    coreHeat = exp((-(max(0f, (_e295 - 1.18f))) * 1.02f));
+    let _e304 = radial;
+    let _e305 = envelope;
+    let _e309 = warm_1;
+    let _e311 = warm_1;
+    let _e317 = coreHeat;
+    let _e323 = field;
+    base_2 = ((((_e304 * _e305) * (0.055f + ((1.7f * _e309) * _e311))) * (1f + (1.7f * _e317))) * mix(0.6f, 1.4f, _e323));
+    let _e327 = radial;
+    let _e330 = v_10;
+    let _e340 = bright_1;
+    let _e346 = detail_1;
+    hot_1 = (((_e327 * exp((-1.65f * pow((_e330 - 0.14f), 2f)))) * (0.018f + (1.48f * pow(_e340, 3f)))) * _e346);
+    let _e349 = radial;
+    let _e352 = v_10;
+    let _e362 = dark_2;
+    let _e364 = dark_2;
+    let _e368 = detail_1;
+    dust_3 = (((_e349 * exp((-0.77f * pow((_e352 + 0.22f), 2f)))) * (0.04f + ((0.83f * _e362) * _e364))) * _e368);
+    let _e371 = base_2;
+    let _e372 = hot_1;
+    let _e374 = dust_3;
+    rho = ((_e371 + _e372) + _e374);
+    let _e380 = r_25;
+    whiteHeat = (1f - smoothstep(1.7f, 4.15f, _e380));
+    let _e385 = bright_1;
+    let _e388 = warm_1;
+    let _e392 = dark_2;
+    let _e396 = field;
+    heatContrast = clamp(((((0.52f * _e385) + (0.38f * _e388)) - (0.3f * _e392)) + (0.12f * _e396)), 0f, 1f);
+    let _e405 = heatContrast;
+    shock = smoothstep(0.4f, 0.76f, _e405);
+    let _e410 = whiteHeat;
+    let _e414 = shock;
+    hotness = clamp(((0.12f + (0.42f * _e410)) + (0.64f * _e414)), 0f, 1f);
+    let _e436 = copper;
+    let _e437 = amber;
+    let _e440 = hotness;
+    let _e444 = ivory;
+    let _e447 = hotness;
+    warmCol = mix(mix(_e436, _e437, vec3(smoothstep(0.05f, 0.48f, _e440))), _e444, vec3(smoothstep(0.4f, 0.88f, _e447)));
+    let _e456 = ivory;
+    let _e459 = whiteHeat;
+    let _e463 = shock;
+    hotCol = mix(vec3<f32>(1f, 0.62f, 0.27f), _e456, vec3(clamp(((0.24f + (0.36f * _e459)) + (0.52f * _e463)), 0f, 1f)));
+    let _e480 = whiteHeat;
+    dustCol = mix(vec3<f32>(0.35f, 0.105f, 0.045f), vec3<f32>(0.66f, 0.37f, 0.18f), vec3(_e480));
+    let _e484 = base_2;
+    let _e485 = warmCol;
+    let _e489 = warm_1;
+    let _e493 = coreHeat;
+    let _e497 = shock;
+    let _e501 = hot_1;
+    let _e502 = hotCol;
+    let _e506 = coreHeat;
+    let _e510 = shock;
+    let _e515 = dust_3;
+    let _e516 = dustCol;
+    let _e520 = dark_2;
+    emiss = ((((_e484 * _e485) * (((0.62f + (0.65f * _e489)) + (0.42f * _e493)) + (0.38f * _e497))) + ((_e501 * _e502) * ((0.95f + (0.85f * _e506)) + (0.62f * _e510)))) + ((_e515 * _e516) * (0.28f + (0.24f * _e520))));
+    let _e526 = radial;
+    let _e529 = v_10;
+    let _e531 = v_10;
+    let _e536 = coreHeat;
+    let _e539 = whiteHeat;
+    let _e545 = warm_1;
+    let _e547 = warm_1;
+    let _e551 = shock;
+    let _e553 = shock;
+    luminous = (((_e526 * exp(((-1.5f * _e529) * _e531))) * ((0.65f * _e536) + (0.35f * _e539))) * ((0.045f + ((0.32f * _e545) * _e547)) + ((1.25f * _e551) * _e553)));
+    let _e558 = emiss;
+    let _e559 = luminous;
+    let _e560 = ivory;
+    emiss = (_e558 + ((_e559 * _e560) * 1.25f));
+    let _e565 = detail_1;
+    if (_e565 > 0.15f) {
         {
-            let _e471 = a_29;
-            let _e472 = t_22;
-            let _e477 = t_22;
-            let _e482 = r_21;
-            phase = ((_e471 - (_e472 * 0.54f)) - ((1.1f * sin((_e477 * 0.12f))) / pow(max(_e482, 1f), 1.18f)));
-            let _e490 = phase;
-            let _e494 = phase;
-            let _e498 = r_21;
-            let _e501 = v_8;
-            let _e505 = t_22;
-            grain = vec3<f32>((cos(_e490) * 17f), (sin(_e494) * 17f), (((_e498 * 15f) + (_e501 * 3f)) + (_e505 * 0.82f)));
-            let _e513 = grain;
-            let _e514 = noise3_(_e513);
-            spark_1 = pow(smoothstep(0.48f, 0.83f, _e514), 2f);
-            let _e521 = vPx_1;
-            fineLOD = smoothstep(40f, 95f, _e521);
-            let _e526 = fineLOD;
-            if (_e526 > 0.001f) {
-                {
-                    let _e529 = grain;
-                    fineGrain = ((_e529 * 1.85f) + vec3<f32>(5.2f, 12.7f, 3.8f));
-                    let _e540 = fineGrain;
-                    let _e541 = noise3_(_e540);
-                    let _e545 = fineLOD;
-                    micro = (pow(smoothstep(0.54f, 0.87f, _e541), 2.5f) * _e545);
-                }
-            }
-            let _e547 = spark_1;
-            let _e550 = micro;
-            let _e554 = coreHeat;
-            let _e556 = coreHeat;
-            let _e558 = envelope;
-            let _e560 = radial;
-            let _e562 = detail_1;
-            knots = ((((((((_e547 * 1.1f) + (_e550 * 0.68f)) * _e554) * _e556) * _e558) * _e560) * _e562) * 1.85f);
-            let _e567 = emiss;
-            let _e572 = knots;
-            emiss = (_e567 + (vec3<f32>(1f, 0.995f, 0.975f) * _e572));
+            let _e568 = t_22;
+            epoch_3 = floor((_e568 / 3.6f));
+            let _e573 = t_22;
+            ef = fract((_e573 / 3.6f));
+            let _e578 = a_29;
+            let _e579 = r_25;
+            let _e580 = bhOmega(_e579);
+            let _e581 = ef;
+            ca_1 = (_e578 - ((_e580 * _e581) * 3.6f));
+            let _e587 = ca_1;
+            let _e591 = ca_1;
+            let _e595 = r_25;
+            grain = vec3<f32>((cos(_e587) * 7.5f), (sin(_e591) * 7.5f), (_e595 * 6.8f));
+            let _e600 = ca_1;
+            let _e601 = r_25;
+            let _e602 = bhOmega(_e601);
+            oldA = (_e600 - (_e602 * 3.6f));
+            let _e607 = oldA;
+            let _e611 = oldA;
+            let _e615 = r_25;
+            oldGrain = vec3<f32>((cos(_e607) * 7.5f), (sin(_e611) * 7.5f), (_e615 * 6.8f));
+            let _e620 = oldGrain;
+            let _e621 = epoch_3;
+            let _e623 = (_e621 - 1f);
+            let _e635 = noise3_((_e620 + vec3<f32>(((_e623 - (floor((_e623 / 64f)) * 64f)) * 2.13f), 5.1f, 9.3f)));
+            c0_3 = _e635;
+            let _e637 = grain;
+            let _e638 = epoch_3;
+            let _e650 = noise3_((_e637 + vec3<f32>(((_e638 - (floor((_e638 / 64f)) * 64f)) * 2.13f), 5.1f, 9.3f)));
+            c1_5 = _e650;
+            let _e654 = c0_3;
+            let _e658 = c1_5;
+            let _e662 = ef;
+            clump = mix(smoothstep(0.57f, 0.79f, _e654), smoothstep(0.57f, 0.79f, _e658), smoothstep(0f, 1f, _e662));
+            let _e666 = v_10;
+            raised = exp(-(pow(((abs(_e666) - 0.74f) / 0.52f), 2f)));
+            let _e677 = clump;
+            let _e678 = raised;
+            let _e680 = radial;
+            let _e682 = detail_1;
+            body = (((_e677 * _e678) * _e680) * _e682);
+            let _e685 = grain;
+            let _e686 = ca_1;
+            let _e689 = ca_1;
+            let _e701 = noise3_(((_e685 + (vec3<f32>(-(sin(_e686)), cos(_e689), 0f) * 0.68f)) + vec3<f32>(1.3f, 4.8f, 2.1f)));
+            wake = _e701;
+            let _e704 = clump;
+            let _e707 = clump;
+            rim_4 = ((4f * _e704) * (1f - _e707));
+            let _e713 = wake;
+            let _e717 = raised;
+            let _e719 = radial;
+            let _e721 = detail_1;
+            let _e723 = rim_4;
+            glow_1 = ((((pow(smoothstep(0.38f, 0.72f, _e713), 1.6f) * _e717) * _e719) * _e721) * _e723);
+            let _e726 = rho;
+            let _e727 = body;
+            rho = (_e726 + (_e727 * 2.7f));
+            let _e731 = emiss;
+            let _e732 = body;
+            let _e740 = whiteHeat;
+            emiss = (_e731 + ((_e732 * vec3<f32>(0.48f, 0.22f, 0.085f)) * (0.24f + (0.34f * _e740))));
+            let _e745 = emiss;
+            let _e746 = glow_1;
+            let _e756 = coreHeat;
+            let _e766 = coreHeat;
+            emiss = (_e745 + ((_e746 * mix(vec3<f32>(1f, 0.67f, 0.31f), vec3<f32>(1f, 0.985f, 0.95f), vec3(clamp((0.45f + _e756), 0f, 1f)))) * (0.78f + (1.45f * _e766))));
         }
     }
-    let _e575 = rho;
-    let _e576 = emiss;
-    let _e577 = rho;
-    let _e581 = (_e576 / vec3(max(_e577, 0.0001f)));
-    return vec4<f32>(_e575, _e581.x, _e581.y, _e581.z);
+    let _e773 = coreHeat;
+    compression = (1.45f + (1.25f * _e773));
+    let _e777 = rho;
+    let _e778 = compression;
+    let _e780 = emiss;
+    let _e781 = rho;
+    let _e785 = (_e780 / vec3(max(_e781, 0.0001f)));
+    return vec4<f32>((_e777 * _e778), _e785.x, _e785.y, _e785.z);
 }
 
 fn blackHole(p_50: vec2<f32>, d_31: f32) -> vec4<f32> {
     var p_51: vec2<f32>;
     var d_32: f32;
+    var plane: vec3<f32>;
+    var ray: vec3<f32>;
+    var closest: vec3<f32>;
     var aa_8: f32;
     var shadow_1: f32;
     var inc: f32;
     var side_1: f32;
-    var angle_2: f32;
+    var local_43: vec3<f32>;
+    var rightAxis: vec3<f32>;
+    var upAxis: vec3<f32>;
+    var horizontalNear: vec3<f32>;
+    var q_28: vec2<f32>;
+    var angle_4: f32;
     var t_23: f32;
     var detail_2: f32;
     var ring_3: f32;
     var c_30: vec3<f32>;
-    var r_22: f32;
+    var r_26: f32;
     var a_30: f32;
-    var tilt_3: f32;
-    var q_28: vec2<f32>;
     var zmax: f32;
     var nearZ: f32;
     var farZ: f32;
+    var aZ: f32;
+    var bZ: f32;
     var cloud_1: vec3<f32> = vec3(0f);
     var transmission: f32 = 1f;
-    var local_43: f32;
-    var steps: i32;
-    var ds: f32;
     var jitter: f32;
-    var i_25: i32 = 0i;
+    var pass_: i32 = 0i;
+    var local_44: f32;
+    var hi: f32;
+    var local_45: f32;
+    var lo_1: f32;
+    var ds: f32;
+    var i_25: i32;
     var z_3: f32;
     var gp: vec3<f32>;
     var gas: vec4<f32>;
     var opacity: f32;
     var boost_1: f32;
-    var bend_1: f32;
-    var inner_1: f32;
-    var outer: f32;
+    var xLens: f32;
+    var yLens: f32;
+    var tiltFade: f32;
+    var innerArg: f32;
+    var innerY: f32;
+    var outerY: f32;
     var ar: f32;
+    var edgeFade: f32;
+    var seam: f32;
     var profile: f32;
+    var bend: f32;
     var folded: vec3<f32> = vec3(0f);
     var tr_1: f32 = 1f;
-    var r_23: f32;
+    var foldedDir: vec3<f32>;
+    var worldAngle: f32;
+    var r_27: f32;
     var j_1: i32 = 0i;
     var z_4: f32;
     var gas_1: vec4<f32>;
     var a_31: f32;
-    var limbHeat: f32;
     var structure: f32;
     var lanes: f32;
     var hemisphere: f32;
     var alpha: f32;
     var fade_1: f32;
+    var peak: f32;
+    var local_46: f32;
+    var mapped: f32;
 
     p_51 = p_50;
     d_32 = d_31;
-    let _e70 = vPx_1;
-    aa_8 = clamp((0.85f / max(_e70, 1f)), 0.002f, 0.28f);
-    let _e80 = aa_8;
-    let _e83 = aa_8;
-    let _e85 = d_32;
-    shadow_1 = (1f - smoothstep((1.105f - _e80), (1.12f + _e83), _e85));
-    let _e89 = d_32;
-    if (_e89 > 6.15f) {
+    let _e69 = vPal1_1;
+    let _e70 = p_51;
+    let _e73 = vPal2_1;
+    let _e74 = p_51;
+    plane = ((_e69 * _e70.x) + (_e73 * _e74.y));
+    let _e79 = vL_1;
+    let _e80 = plane;
+    ray = normalize((_e79 - _e80));
+    let _e84 = plane;
+    let _e85 = ray;
+    let _e86 = plane;
+    let _e87 = ray;
+    closest = (_e84 - (_e85 * dot(_e86, _e87)));
+    let _e92 = closest;
+    d_32 = length(_e92);
+    let _e95 = vPx_1;
+    aa_8 = clamp((0.85f / max(_e95, 1f)), 0.002f, 0.28f);
+    let _e105 = aa_8;
+    let _e108 = aa_8;
+    let _e110 = d_32;
+    shadow_1 = (1f - smoothstep((1.105f - _e105), (1.12f + _e108), _e110));
+    let _e114 = d_32;
+    if (_e114 > 6.15f) {
         return vec4(0f);
     }
-    let _e94 = vLook_1;
-    inc = clamp(_e94.y, 0.055f, 1f);
-    let _e102 = inc;
-    let _e103 = inc;
-    side_1 = sqrt(max(0f, (1f - (_e102 * _e103))));
-    let _e109 = p_51;
-    let _e111 = p_51;
-    angle_2 = atan2(_e109.y, (_e111.x + 0.00001f));
-    let _e117 = params;
-    t_23 = (_e117.field_uTime.x * 0.054f);
-    let _e125 = vPx_1;
-    detail_2 = smoothstep(7f, 30f, _e125);
-    let _e128 = d_32;
-    let _e132 = aa_8;
-    let _e136 = bhBand((_e128 - 1.146f), max(0.012f, (_e132 * 0.55f)));
-    ring_3 = _e136;
-    let _e142 = ring_3;
-    c_30 = ((vec3<f32>(1f, 0.97f, 0.9f) * _e142) * 0.7f);
-    let _e147 = detail_2;
-    if (_e147 < 0.001f) {
+    let _e119 = ray;
+    inc = abs(_e119.y);
+    let _e123 = ray;
+    side_1 = length(_e123.xz);
+    let _e127 = side_1;
+    if (_e127 > 0.0001f) {
+        let _e130 = ray;
+        let _e133 = ray;
+        let _e137 = side_1;
+        local_43 = (vec3<f32>(_e130.z, 0f, -(_e133.x)) / vec3(_e137));
+    } else {
+        let _e140 = vPal1_1;
+        let _e143 = vPal1_1;
+        local_43 = normalize(vec3<f32>(_e140.x, 0f, _e143.z));
+    }
+    let _e148 = local_43;
+    rightAxis = _e148;
+    let _e150 = ray;
+    let _e151 = rightAxis;
+    upAxis = cross(_e150, _e151);
+    let _e154 = rightAxis;
+    let _e158 = rightAxis;
+    horizontalNear = vec3<f32>(-(_e154.z), 0f, _e158.x);
+    let _e162 = closest;
+    let _e163 = rightAxis;
+    let _e165 = closest;
+    let _e166 = upAxis;
+    q_28 = vec2<f32>(dot(_e162, _e163), dot(_e165, _e166));
+    let _e170 = q_28;
+    let _e172 = q_28;
+    angle_4 = atan2(_e170.y, (_e172.x + 0.00001f));
+    let _e178 = params;
+    t_23 = (_e178.field_uTime.x * 0.32f);
+    let _e186 = vPx_1;
+    detail_2 = smoothstep(7f, 30f, _e186);
+    let _e189 = d_32;
+    let _e193 = aa_8;
+    let _e197 = bhBand((_e189 - 1.146f), max(0.012f, (_e193 * 0.55f)));
+    ring_3 = _e197;
+    let _e203 = ring_3;
+    c_30 = ((vec3<f32>(1f, 0.97f, 0.9f) * _e203) * 0.7f);
+    let _e208 = detail_2;
+    if (_e208 < 0.001f) {
         {
-            let _e150 = p_51;
-            let _e152 = p_51;
-            let _e154 = inc;
-            r_22 = length(vec2<f32>(_e150.x, (_e152.y / max(_e154, 0.13f))));
-            let _e163 = r_22;
-            let _e168 = r_22;
-            a_30 = ((smoothstep(1.18f, 1.52f, _e163) * (1f - smoothstep(2f, 4.3f, _e168))) * 0.6f);
-            let _e175 = c_30;
-            let _e177 = bhHeat(0.6f);
-            let _e178 = a_30;
-            let _e180 = (_e175 + (_e177 * _e178));
-            let _e181 = shadow_1;
-            let _e182 = a_30;
-            return vec4<f32>(_e180.x, _e180.y, _e180.z, max(_e181, (_e182 * 0.5f)));
+            let _e211 = q_28;
+            let _e213 = q_28;
+            let _e215 = inc;
+            r_26 = length(vec2<f32>(_e211.x, (_e213.y / max(_e215, 0.13f))));
+            let _e224 = r_26;
+            let _e229 = r_26;
+            a_30 = ((smoothstep(1.18f, 1.52f, _e224) * (1f - smoothstep(2f, 4.3f, _e229))) * 0.6f);
+            let _e236 = c_30;
+            let _e238 = bhHeat(0.6f);
+            let _e239 = a_30;
+            let _e241 = (_e236 + (_e238 * _e239));
+            let _e242 = shadow_1;
+            let _e243 = a_30;
+            return vec4<f32>(_e241.x, _e241.y, _e241.z, max(_e242, (_e243 * 0.5f)));
         }
     }
-    let _e192 = inc;
-    tilt_3 = (0.105f * (1f - _e192));
-    let _e196 = tilt_3;
-    let _e198 = tilt_3;
-    let _e200 = tilt_3;
-    let _e203 = tilt_3;
-    let _e208 = p_51;
-    q_28 = (mat2x2<f32>(vec2<f32>(cos(_e196), sin(_e198)), vec2<f32>(-(sin(_e200)), cos(_e203))) * _e208);
-    let _e211 = shadow_1;
-    let _e214 = q_28;
-    if ((_e211 > 0.999f) && (_e214.y >= -0.1f)) {
-        return vec4<f32>(0f, 0f, 0f, 1f);
-    }
-    let _e229 = d_32;
-    let _e230 = d_32;
-    zmax = sqrt(max(0f, (36f - (_e229 * _e230))));
-    let _e236 = zmax;
-    let _e238 = q_28;
-    let _e240 = side_1;
-    let _e243 = inc;
-    nearZ = min(_e236, ((1.02f - (_e238.y * _e240)) / _e243));
-    let _e247 = zmax;
-    let _e251 = q_28;
-    let _e253 = side_1;
-    let _e256 = inc;
-    farZ = max(-(_e247), ((-1.02f - (_e251.y * _e253)) / _e256));
-    let _e260 = d_32;
-    if (_e260 < 1.12f) {
-        let _e263 = farZ;
-        let _e268 = d_32;
-        let _e269 = d_32;
-        farZ = max(_e263, sqrt(max(0f, (1.2544f - (_e268 * _e269)))));
-    }
-    let _e280 = nearZ;
-    let _e281 = farZ;
-    if (_e280 > _e281) {
+    let _e255 = d_32;
+    let _e256 = d_32;
+    zmax = sqrt(max(0f, (36f - (_e255 * _e256))));
+    let _e262 = zmax;
+    let _e263 = vL_1;
+    let _e264 = closest;
+    let _e266 = ray;
+    nearZ = min(_e262, dot((_e263 - _e264), _e266));
+    let _e270 = zmax;
+    farZ = -(_e270);
+    let _e273 = inc;
+    if (_e273 > 0.00001f) {
         {
-            let _e284 = inc;
-            if (_e284 < 0.25f) {
-                local_43 = 44f;
+            let _e278 = closest;
+            let _e281 = ray;
+            aZ = ((-0.4f - _e278.y) / _e281.y);
+            let _e286 = closest;
+            let _e289 = ray;
+            bZ = ((0.4f - _e286.y) / _e289.y);
+            let _e293 = nearZ;
+            let _e294 = aZ;
+            let _e295 = bZ;
+            nearZ = min(_e293, max(_e294, _e295));
+            let _e298 = farZ;
+            let _e299 = aZ;
+            let _e300 = bZ;
+            farZ = max(_e298, min(_e299, _e300));
+        }
+    } else {
+        let _e303 = closest;
+        if (abs(_e303.y) > 0.4f) {
+            {
+                let _e308 = farZ;
+                nearZ = _e308;
+            }
+        }
+    }
+    let _e316 = q_28;
+    let _e325 = noise2_(((_e316 * vec2<f32>(2.1f, 0.72f)) + vec2<f32>(13.1f, 6.2f)));
+    jitter = (0.25f + (0.5f * _e325));
+    loop {
+        let _e331 = pass_;
+        if !((_e331 < 2i)) {
+            break;
+        }
+        {
+            let _e338 = pass_;
+            if (_e338 == 0i) {
+                let _e341 = nearZ;
+                local_44 = _e341;
             } else {
-                local_43 = 32f;
+                let _e342 = nearZ;
+                local_44 = min(_e342, 0f);
             }
-            let _e290 = local_43;
-            let _e291 = detail_2;
-            steps = i32(mix(20f, _e290, _e291));
-            let _e295 = nearZ;
-            let _e296 = farZ;
-            let _e298 = steps;
-            ds = ((_e295 - _e296) / f32(_e298));
-            let _e304 = q_28;
-            let _e313 = noise2_(((_e304 * vec2<f32>(2.1f, 0.72f)) + vec2<f32>(13.1f, 6.2f)));
-            jitter = (0.25f + (0.5f * _e313));
+            let _e346 = local_44;
+            hi = _e346;
+            let _e348 = pass_;
+            if (_e348 == 0i) {
+                let _e351 = farZ;
+                local_45 = max(_e351, 0f);
+            } else {
+                let _e354 = farZ;
+                local_45 = _e354;
+            }
+            let _e356 = local_45;
+            lo_1 = _e356;
+            let _e358 = hi;
+            let _e359 = lo_1;
+            if (_e358 <= _e359) {
+                {
+                    let _e361 = pass_;
+                    if (_e361 == 0i) {
+                        let _e364 = transmission;
+                        let _e366 = shadow_1;
+                        transmission = (_e364 * (1f - _e366));
+                    }
+                    continue;
+                }
+            }
+            let _e369 = hi;
+            let _e370 = lo_1;
+            ds = ((_e369 - _e370) / 28f);
+            i_25 = 0i;
             loop {
-                let _e319 = i_25;
-                if !((_e319 < 44i)) {
+                let _e377 = i_25;
+                if !((_e377 < 28i)) {
                     break;
                 }
                 {
-                    let _e326 = i_25;
-                    let _e327 = steps;
-                    if (_e326 >= _e327) {
-                        break;
-                    }
-                    let _e329 = nearZ;
-                    let _e330 = i_25;
-                    let _e332 = jitter;
-                    let _e334 = ds;
-                    z_3 = (_e329 - ((f32(_e330) + _e332) * _e334));
-                    let _e338 = q_28;
-                    let _e340 = q_28;
-                    let _e342 = side_1;
-                    let _e344 = z_3;
-                    let _e345 = inc;
-                    let _e348 = q_28;
-                    let _e350 = inc;
-                    let _e352 = z_3;
-                    let _e353 = side_1;
-                    gp = vec3<f32>(_e338.x, ((_e340.y * _e342) + (_e344 * _e345)), ((_e348.y * _e350) - (_e352 * _e353)));
-                    let _e358 = gp;
-                    let _e359 = t_23;
-                    let _e360 = detail_2;
-                    let _e361 = bhGas(_e358, _e359, _e360);
-                    gas = _e361;
-                    let _e364 = gas;
-                    let _e367 = ds;
-                    opacity = (1f - exp(((-(_e364.x) * _e367) * 1.95f)));
-                    let _e376 = gp;
-                    let _e380 = gp;
-                    let _e385 = side_1;
-                    boost_1 = (0.82f + (((0.18f * _e376.x) / max(1f, length(_e380.xz))) * _e385));
-                    let _e389 = cloud_1;
-                    let _e390 = transmission;
-                    let _e391 = opacity;
-                    let _e393 = gas;
-                    let _e396 = boost_1;
-                    cloud_1 = (_e389 + (((_e390 * _e391) * _e393.yzw) * _e396));
-                    let _e399 = transmission;
-                    let _e401 = opacity;
-                    transmission = (_e399 * (1f - _e401));
-                    let _e404 = transmission;
-                    if (_e404 < 0.015f) {
+                    let _e384 = hi;
+                    let _e385 = i_25;
+                    let _e387 = jitter;
+                    let _e389 = ds;
+                    z_3 = (_e384 - ((f32(_e385) + _e387) * _e389));
+                    let _e393 = closest;
+                    let _e394 = z_3;
+                    let _e395 = ray;
+                    gp = (_e393 + (_e394 * _e395));
+                    let _e399 = gp;
+                    let _e400 = t_23;
+                    let _e401 = detail_2;
+                    let _e402 = bhGas(_e399, _e400, _e401);
+                    gas = _e402;
+                    let _e405 = gas;
+                    let _e408 = ds;
+                    opacity = (1f - exp(((-(_e405.x) * _e408) * 1.95f)));
+                    let _e417 = gp;
+                    let _e418 = rightAxis;
+                    let _e422 = gp;
+                    let _e427 = side_1;
+                    boost_1 = (0.82f + (((0.18f * dot(_e417, _e418)) / max(1f, length(_e422.xz))) * _e427));
+                    let _e431 = cloud_1;
+                    let _e432 = transmission;
+                    let _e433 = opacity;
+                    let _e435 = gas;
+                    let _e438 = boost_1;
+                    cloud_1 = (_e431 + (((_e432 * _e433) * _e435.yzw) * _e438));
+                    let _e441 = transmission;
+                    let _e443 = opacity;
+                    transmission = (_e441 * (1f - _e443));
+                    let _e446 = transmission;
+                    if (_e446 < 0.015f) {
                         break;
                     }
                 }
                 continuing {
-                    let _e323 = i_25;
-                    i_25 = (_e323 + 1i);
+                    let _e381 = i_25;
+                    i_25 = (_e381 + 1i);
                 }
             }
+            let _e449 = pass_;
+            if (_e449 == 0i) {
+                let _e452 = transmission;
+                let _e454 = shadow_1;
+                transmission = (_e452 * (1f - _e454));
+            }
+            let _e457 = transmission;
+            if (_e457 < 0.015f) {
+                break;
+            }
+        }
+        continuing {
+            let _e335 = pass_;
+            pass_ = (_e335 + 1i);
         }
     }
-    let _e408 = inc;
-    let _e410 = angle_2;
-    bend_1 = ((1f - _e408) * pow(abs(sin(_e410)), 1.6f));
-    let _e419 = bend_1;
-    inner_1 = (1.165f + (0.045f * _e419));
-    let _e425 = bend_1;
-    outer = (1.42f + (0.98f * _e425));
-    let _e429 = d_32;
-    let _e430 = inner_1;
-    let _e432 = outer;
-    let _e433 = inner_1;
-    ar = ((_e429 - _e430) / max((_e432 - _e433), 0.09f));
-    let _e439 = aa_8;
-    let _e442 = ar;
-    let _e447 = ar;
-    profile = (smoothstep(-(_e439), 0.09f, _e442) * (1f - smoothstep(0.45f, 1.16f, _e447)));
-    let _e457 = profile;
-    let _e460 = bend_1;
-    if ((_e457 > 0.001f) && (_e460 > 0.001f)) {
+    let _e460 = q_28;
+    xLens = abs(_e460.x);
+    let _e464 = q_28;
+    yLens = abs(_e464.y);
+    let _e471 = inc;
+    tiltFade = (1f - smoothstep(0.43f, 0.94f, _e471));
+    let _e478 = xLens;
+    let _e479 = xLens;
+    innerArg = (1.3225f - (_e478 * _e479));
+    let _e484 = innerArg;
+    let _e485 = innerArg;
+    let _e486 = innerArg;
+    innerY = sqrt((0.5f * (_e484 + sqrt(((_e485 * _e486) + 0.0025f)))));
+    let _e497 = inc;
+    let _e500 = xLens;
+    outerY = ((1.74f - (0.18f * _e497)) * exp(-(pow((_e500 / 1.47f), 2.55f))));
+    let _e509 = yLens;
+    let _e510 = innerY;
+    let _e512 = outerY;
+    let _e513 = innerY;
+    ar = ((_e509 - _e510) / max((_e512 - _e513), 0.085f));
+    let _e522 = xLens;
+    edgeFade = (1f - smoothstep(1.85f, 2.65f, _e522));
+    let _e528 = yLens;
+    seam = smoothstep(0.025f, 0.13f, _e528);
+    let _e532 = aa_8;
+    let _e535 = aa_8;
+    let _e537 = d_32;
+    let _e542 = ar;
+    let _e548 = ar;
+    let _e552 = edgeFade;
+    let _e554 = seam;
+    profile = ((((smoothstep((1.135f - _e532), (1.19f + _e535), _e537) * smoothstep(-0.15f, 0.035f, _e542)) * (1f - smoothstep(0.67f, 1.03f, _e548))) * _e552) * _e554);
+    let _e557 = tiltFade;
+    bend = _e557;
+    let _e564 = profile;
+    let _e567 = bend;
+    if ((_e564 > 0.001f) && (_e567 > 0.001f)) {
         {
-            let _e466 = ar;
-            r_23 = (1.36f + (max(0f, _e466) * 2.65f));
-            let _e472 = r_23;
-            let _e474 = angle_2;
-            let _e476 = angle_2;
-            let _e481 = ar;
-            let _e484 = t_23;
-            let _e489 = noise2_(((vec2<f32>(cos(_e474), sin(_e476)) * 6f) + vec2<f32>((_e481 * 3f), (_e484 * 0.08f))));
-            r_23 = (_e472 + (0.075f * _e489));
+            let _e571 = rightAxis;
+            let _e572 = angle_4;
+            let _e575 = horizontalNear;
+            let _e576 = angle_4;
+            foldedDir = ((_e571 * cos(_e572)) - (_e575 * abs(sin(_e576))));
+            let _e582 = foldedDir;
+            let _e584 = foldedDir;
+            worldAngle = atan2(_e582.z, (_e584.x + 0.00001f));
+            let _e592 = ar;
+            let _e600 = xLens;
+            r_27 = ((1.36f + (max(0f, _e592) * 2.25f)) + (0.38f * smoothstep(0.9f, 2.4f, _e600)));
+            let _e605 = r_27;
+            let _e607 = foldedDir;
+            let _e611 = ar;
+            let _e614 = t_23;
+            let _e619 = noise2_(((_e607.xz * 6f) + vec2<f32>((_e611 * 3f), (_e614 * 0.08f))));
+            r_27 = (_e605 + (0.075f * _e619));
             loop {
-                let _e494 = j_1;
-                if !((_e494 < 5i)) {
+                let _e624 = j_1;
+                if !((_e624 < 5i)) {
                     break;
                 }
                 {
-                    let _e501 = j_1;
-                    z_4 = ((f32(_e501) - 2f) * 0.13f);
-                    let _e508 = angle_2;
-                    let _e512 = r_23;
-                    let _e514 = z_4;
-                    let _e515 = angle_2;
-                    let _e519 = r_23;
-                    let _e522 = t_23;
-                    let _e523 = detail_2;
-                    let _e524 = bhGas(vec3<f32>((cos((_e508 + 3.14159f)) * _e512), _e514, (sin((_e515 + 3.14159f)) * _e519)), _e522, _e523);
-                    gas_1 = _e524;
-                    let _e527 = gas_1;
-                    a_31 = (1f - exp((-(_e527.x) * 0.67f)));
-                    let _e535 = folded;
-                    let _e536 = tr_1;
-                    let _e537 = a_31;
-                    let _e539 = gas_1;
-                    folded = (_e535 + ((_e536 * _e537) * _e539.yzw));
-                    let _e543 = tr_1;
-                    let _e545 = a_31;
-                    tr_1 = (_e543 * (1f - _e545));
+                    let _e631 = j_1;
+                    z_4 = ((f32(_e631) - 2f) * 0.044f);
+                    let _e638 = foldedDir;
+                    let _e639 = r_27;
+                    let _e642 = z_4;
+                    let _e646 = t_23;
+                    let _e647 = detail_2;
+                    let _e648 = bhGas(((_e638 * _e639) + vec3<f32>(0f, _e642, 0f)), _e646, _e647);
+                    gas_1 = _e648;
+                    let _e651 = gas_1;
+                    a_31 = (1f - exp((-(_e651.x) * 0.32f)));
+                    let _e659 = folded;
+                    let _e660 = tr_1;
+                    let _e661 = a_31;
+                    let _e663 = gas_1;
+                    folded = (_e659 + ((_e660 * _e661) * _e663.yzw));
+                    let _e667 = tr_1;
+                    let _e669 = a_31;
+                    tr_1 = (_e667 * (1f - _e669));
                 }
                 continuing {
-                    let _e498 = j_1;
-                    j_1 = (_e498 + 1i);
+                    let _e628 = j_1;
+                    j_1 = (_e628 + 1i);
                 }
             }
-            let _e549 = ar;
-            limbHeat = exp((-(max(0f, _e549)) * 2.65f));
-            let _e556 = angle_2;
-            let _e557 = t_23;
-            let _e564 = angle_2;
-            let _e565 = t_23;
-            let _e572 = ar;
-            let _e575 = t_23;
-            let _e580 = noise3_(vec3<f32>((cos((_e556 - (_e557 * 0.38f))) * 3.1f), (sin((_e564 - (_e565 * 0.38f))) * 3.1f), ((_e572 * 4.8f) + (_e575 * 0.048f))));
-            structure = _e580;
-            let _e586 = structure;
-            lanes = mix(0.6f, 1.25f, smoothstep(0.24f, 0.76f, _e586));
-            let _e595 = q_28;
-            hemisphere = mix(0.79f, 1f, smoothstep(-0.15f, 0.15f, _e595.y));
-            let _e600 = folded;
-            let _e601 = folded;
-            let _e603 = folded;
-            let _e605 = folded;
-            let _e615 = limbHeat;
-            folded = mix(_e600, (vec3(max(_e601.x, max(_e603.y, _e605.z))) * vec3<f32>(1f, 0.985f, 0.96f)), vec3((_e615 * 0.63f)));
-            let _e620 = folded;
-            let _e621 = profile;
-            let _e623 = inc;
-            let _e626 = hemisphere;
-            let _e630 = lanes;
-            folded = (_e620 * ((((_e621 * (1f - _e623)) * _e626) * 1.65f) * _e630));
+            let _e672 = worldAngle;
+            let _e673 = t_23;
+            let _e680 = worldAngle;
+            let _e681 = t_23;
+            let _e688 = ar;
+            let _e691 = t_23;
+            let _e696 = noise3_(vec3<f32>((cos((_e672 - (_e673 * 0.38f))) * 3.1f), (sin((_e680 - (_e681 * 0.38f))) * 3.1f), ((_e688 * 4.8f) + (_e691 * 0.048f))));
+            structure = _e696;
+            let _e702 = structure;
+            lanes = mix(0.6f, 1.25f, smoothstep(0.24f, 0.76f, _e702));
+            let _e708 = inc;
+            let _e713 = q_28;
+            hemisphere = (1f - ((0.12f * _e708) * smoothstep(-0.15f, 0.15f, -(_e713.y))));
+            let _e720 = folded;
+            let _e721 = profile;
+            let _e722 = bend;
+            let _e724 = hemisphere;
+            let _e728 = lanes;
+            folded = (_e720 * ((((_e721 * _e722) * _e724) * 0.92f) * _e728));
         }
     }
-    let _e633 = cloud_1;
-    let _e634 = transmission;
-    let _e635 = c_30;
-    let _e636 = folded;
-    c_30 = (_e633 + (_e634 * (_e635 + _e636)));
-    let _e640 = c_30;
-    let _e642 = shadow_1;
-    let _e645 = inc;
-    let _e649 = q_28;
-    c_30 = (_e640 * (1f - (_e642 * (1f - (((1f - _e645) * smoothstep(0.1f, 0.42f, -(_e649.y))) * 0.85f)))));
-    let _e660 = shadow_1;
-    let _e662 = transmission;
-    alpha = max(_e660, (1f - _e662));
-    let _e666 = alpha;
-    let _e668 = tr_1;
-    let _e670 = profile;
-    let _e673 = inc;
-    alpha = max(_e666, ((((1f - _e668) * _e670) * (1f - _e673)) * 0.68f));
-    let _e682 = d_32;
-    fade_1 = (1f - smoothstep(5.65f, 6.08f, _e682));
-    let _e686 = c_30;
-    let _e689 = c_30;
-    let _e691 = c_30;
-    let _e693 = c_30;
-    c_30 = (_e686 / vec3((1f + (max(0f, (max(_e689.x, max(_e691.y, _e693.z)) - 0.84f)) * 0.85f))));
-    let _e705 = c_30;
-    let _e711 = fade_1;
-    let _e712 = (min(_e705, vec3<f32>(0.995f, 0.99f, 0.97f)) * _e711);
-    let _e713 = alpha;
-    return vec4<f32>(_e712.x, _e712.y, _e712.z, _e713);
+    let _e731 = cloud_1;
+    let _e732 = transmission;
+    let _e733 = c_30;
+    let _e734 = folded;
+    c_30 = (_e731 + (_e732 * (_e733 + _e734)));
+    let _e738 = shadow_1;
+    let _e740 = transmission;
+    alpha = max(_e738, (1f - _e740));
+    let _e744 = alpha;
+    let _e746 = tr_1;
+    let _e748 = profile;
+    let _e750 = bend;
+    alpha = max(_e744, ((((1f - _e746) * _e748) * _e750) * 0.54f));
+    let _e758 = d_32;
+    fade_1 = (1f - smoothstep(5.65f, 6.08f, _e758));
+    let _e762 = c_30;
+    let _e764 = c_30;
+    let _e766 = c_30;
+    peak = max(_e762.x, max(_e764.y, _e766.z));
+    let _e771 = peak;
+    if (_e771 <= 0.72f) {
+        let _e774 = peak;
+        local_46 = _e774;
+    } else {
+        let _e778 = peak;
+        local_46 = (0.72f + (0.275f * (1f - exp((-((_e778 - 0.72f)) / 0.275f)))));
+    }
+    let _e789 = local_46;
+    mapped = _e789;
+    let _e791 = c_30;
+    let _e792 = mapped;
+    let _e793 = peak;
+    c_30 = (_e791 * (_e792 / max(_e793, 0.00001f)));
+    let _e798 = c_30;
+    let _e804 = fade_1;
+    let _e805 = (min(_e798, vec3<f32>(0.995f, 0.99f, 0.97f)) * _e804);
+    let _e806 = alpha;
+    return vec4<f32>(_e805.x, _e805.y, _e805.z, _e806);
 }
 
 fn spin(n_40: vec3<f32>, a_32: f32) -> vec3<f32> {
@@ -9286,10 +9510,10 @@ fn photographicStar(p_52: vec2<f32>, d_33: f32) -> vec4<f32> {
     var ap: vec2<f32>;
     var spokes: f32;
     var edge_3: f32;
-    var glow_1: f32;
+    var glow_2: f32;
     var q_29: vec2<f32>;
     var head: f32;
-    var f_16: f32;
+    var f_17: f32;
     var streak: f32;
     var h_18: f32;
 
@@ -9322,7 +9546,7 @@ fn photographicStar(p_52: vec2<f32>, d_33: f32) -> vec4<f32> {
     let _e156 = halo_3;
     let _e158 = spokes;
     let _e160 = edge_3;
-    glow_1 = (((_e155 + _e156) + _e158) * _e160);
+    glow_2 = (((_e155 + _e156) + _e158) * _e160);
     let _e163 = vStarTrail_1;
     if (_e163 > 0.001f) {
         {
@@ -9334,10 +9558,10 @@ fn photographicStar(p_52: vec2<f32>, d_33: f32) -> vec4<f32> {
             let _e179 = q_29;
             let _e183 = head;
             let _e185 = q_29;
-            f_16 = (smoothstep(-1f, -0.75f, _e179.x) * (1f - smoothstep(_e183, 1f, _e185.x)));
+            f_17 = (smoothstep(-1f, -0.75f, _e179.x) * (1f - smoothstep(_e183, 1f, _e185.x)));
             let _e191 = q_29;
             let _e194 = q_29;
-            let _e200 = f_16;
+            let _e200 = f_17;
             let _e206 = head;
             let _e207 = q_29;
             streak = ((exp(((-(_e191.y) * _e194.y) * 48f)) * _e200) * mix(0.12f, 1f, smoothstep(-1f, _e206, _e207.x)));
@@ -9347,16 +9571,16 @@ fn photographicStar(p_52: vec2<f32>, d_33: f32) -> vec4<f32> {
             let _e228 = q_29;
             let _e230 = q_29;
             h_18 = exp(((-(pow(((_e213.x - _e215) / max((1f - _e218), 0.06f)), 2f)) * 42f) - ((_e228.y * _e230.y) * 42f)));
-            let _e238 = glow_1;
+            let _e238 = glow_2;
             let _e239 = h_18;
             let _e240 = streak;
             let _e244 = vStarTrail_1;
-            glow_1 = mix(_e238, max(_e239, _e240), smoothstep(0f, 0.45f, _e244));
+            glow_2 = mix(_e238, max(_e239, _e240), smoothstep(0f, 0.45f, _e244));
             core_5 = 0f;
         }
     }
     let _e248 = tint_3;
-    let _e249 = glow_1;
+    let _e249 = glow_2;
     let _e251 = t_24;
     let _e252 = ((_e248 * _e249) * _e251);
     let _e253 = core_5;
@@ -9368,6 +9592,10 @@ fn worldBody(p_54: vec2<f32>, d_35: f32, n_42: vec3<f32>, cover_28: f32) -> vec4
     var d_36: f32;
     var n_43: vec3<f32>;
     var cover_29: f32;
+    var nearView: f32;
+    var core_6: f32;
+    var compact: vec4<f32>;
+    var fullHole: vec4<f32>;
     var out1_1: f32;
     var edge_4: f32;
     var col_17: vec3<f32>;
@@ -9380,12 +9608,12 @@ fn worldBody(p_54: vec2<f32>, d_35: f32, n_42: vec3<f32>, cover_28: f32) -> vec4
     var q_30: vec3<f32>;
     var lit_7: f32;
     var rr_3: f32;
-    var local_44: f32;
+    var local_47: f32;
     var bands_1: f32;
     var surf_2: vec3<f32>;
     var side_2: f32;
     var e_12: f32;
-    var local_45: f32;
+    var local_48: f32;
     var ringL: f32;
 
     p_55 = p_54;
@@ -9395,199 +9623,218 @@ fn worldBody(p_54: vec2<f32>, d_35: f32, n_42: vec3<f32>, cover_28: f32) -> vec4
     let _e73 = vKind_1;
     let _e76 = vLook_1;
     if ((_e73 < 0.5f) && (_e76.x < -1.5f)) {
-        let _e82 = p_55;
-        let _e83 = d_36;
-        let _e84 = blackHole(_e82, _e83);
-        return _e84;
-    }
-    let _e85 = d_36;
-    out1_1 = max((_e85 - 1f), 0f);
-    let _e92 = params;
-    let _e97 = params;
-    let _e100 = d_36;
-    edge_4 = (1f - smoothstep((_e92.field_uGlow.x * 0.6f), _e97.field_uGlow.x, _e100));
-    let _e105 = cover_29;
-    a_34 = _e105;
-    let _e107 = vKind_1;
-    let _e110 = vKind_1;
-    let _e114 = vLook_1;
-    if (((_e107 > 0.5f) && (_e110 < 3.5f)) && (_e114.x > -0.5f)) {
         {
-            let _e120 = p_55;
-            let _e121 = d_36;
-            let _e122 = n_43;
-            let _e123 = cover_29;
-            let _e124 = planetSurface(_e120, _e121, _e122, _e123);
-            pl = _e124;
-            let _e126 = pl;
-            if (_e126.w > -0.5f) {
-                let _e131 = pl;
-                return _e131;
+            let _e84 = vLook_1;
+            nearView = smoothstep(4f, 12f, _e84.z);
+            let _e91 = d_36;
+            core_6 = (1f - smoothstep(0.48f, 1.15f, _e91));
+            let _e99 = core_6;
+            let _e102 = ((vec3<f32>(0.78f, 0.66f, 0.48f) * _e99) * 0.52f);
+            let _e103 = core_6;
+            compact = vec4<f32>(_e102.x, _e102.y, _e102.z, (_e103 * 0.82f));
+            let _e111 = nearView;
+            if (_e111 <= 0.001f) {
+                let _e114 = compact;
+                return _e114;
+            }
+            let _e115 = p_55;
+            let _e116 = d_36;
+            let _e117 = blackHole(_e115, _e116);
+            fullHole = _e117;
+            let _e119 = compact;
+            let _e120 = fullHole;
+            let _e121 = nearView;
+            return mix(_e119, _e120, vec4(_e121));
+        }
+    }
+    let _e124 = d_36;
+    out1_1 = max((_e124 - 1f), 0f);
+    let _e131 = params;
+    let _e136 = params;
+    let _e139 = d_36;
+    edge_4 = (1f - smoothstep((_e131.field_uGlow.x * 0.6f), _e136.field_uGlow.x, _e139));
+    let _e144 = cover_29;
+    a_34 = _e144;
+    let _e146 = vKind_1;
+    let _e149 = vKind_1;
+    let _e153 = vLook_1;
+    if (((_e146 > 0.5f) && (_e149 < 3.5f)) && (_e153.x > -0.5f)) {
+        {
+            let _e159 = p_55;
+            let _e160 = d_36;
+            let _e161 = n_43;
+            let _e162 = cover_29;
+            let _e163 = planetSurface(_e159, _e160, _e161, _e162);
+            pl = _e163;
+            let _e165 = pl;
+            if (_e165.w > -0.5f) {
+                let _e170 = pl;
+                return _e170;
             }
         }
     }
-    let _e132 = params;
-    let _e137 = vKind_1;
-    let _e140 = vKind_1;
-    let _e144 = vKind_1;
-    let _e147 = vLook_1;
-    let _e153 = vPx_1;
-    if ((_e132.field_uStarStyle.x > 0.5f) && (((_e137 > 4.5f) && (_e140 < 5.5f)) || (((_e144 < 1.5f) && (_e147.x < -0.5f)) && (_e153 < 14f)))) {
-        let _e159 = p_55;
-        let _e160 = d_36;
-        let _e161 = photographicStar(_e159, _e160);
-        return _e161;
+    let _e171 = params;
+    let _e176 = vKind_1;
+    let _e179 = vKind_1;
+    let _e183 = vKind_1;
+    let _e186 = vLook_1;
+    let _e192 = vPx_1;
+    if ((_e171.field_uStarStyle.x > 0.5f) && (((_e176 > 4.5f) && (_e179 < 5.5f)) || (((_e183 < 1.5f) && (_e186.x < -0.5f)) && (_e192 < 14f)))) {
+        let _e198 = p_55;
+        let _e199 = d_36;
+        let _e200 = photographicStar(_e198, _e199);
+        return _e200;
     }
-    let _e162 = vKind_1;
-    if (_e162 < 1.5f) {
+    let _e201 = vKind_1;
+    if (_e201 < 1.5f) {
         {
-            let _e165 = params;
-            t_25 = (_e165.field_uTime.x * 0.12f);
-            let _e171 = n_43;
-            let _e174 = vSeed_1;
-            let _e177 = t_25;
-            let _e178 = t_25;
-            let _e182 = fbm3_(((_e171 * 3f) + vec3<f32>((_e174 * 30f), _e177, -(_e178))));
-            g_7 = _e182;
-            let _e184 = vColor_1;
-            hot_2 = mix(_e184, vec3<f32>(1f, 0.97f, 0.9f), vec3(0.55f));
-            let _e193 = vColor_1;
-            let _e196 = hot_2;
-            let _e197 = g_7;
-            let _e202 = n_43;
-            let _e211 = hot_2;
-            let _e212 = g_7;
-            let _e219 = cover_29;
-            col_17 = (((mix((_e193 * 0.75f), _e196, vec3(_e197)) * (0.55f + (0.75f * pow(max(_e202.z, 0f), 0.45f)))) + ((_e211 * pow(_e212, 4f)) * 0.6f)) * _e219);
-            let _e223 = p_55;
-            let _e230 = vSeed_1;
-            let _e233 = params;
-            let _e240 = noise2_(((normalize((_e223 + vec2(0.0001f))) * 3f) + vec2<f32>((_e230 * 9f), (_e233.field_uTime.x * 0.25f))));
-            rays = (0.8f + (0.2f * _e240));
-            let _e244 = col_17;
-            let _e245 = vColor_1;
-            let _e246 = out1_1;
-            let _e253 = out1_1;
-            let _e262 = rays;
-            let _e265 = cover_29;
-            let _e268 = edge_4;
-            col_17 = (_e244 + ((((_e245 * ((exp((-(_e246) * 3.2f)) * 0.75f) + (exp((-(_e253) * 1.1f)) * 0.22f))) * _e262) * (1f - _e265)) * _e268));
+            let _e204 = params;
+            t_25 = (_e204.field_uTime.x * 0.12f);
+            let _e210 = n_43;
+            let _e213 = vSeed_1;
+            let _e216 = t_25;
+            let _e217 = t_25;
+            let _e221 = fbm3_(((_e210 * 3f) + vec3<f32>((_e213 * 30f), _e216, -(_e217))));
+            g_7 = _e221;
+            let _e223 = vColor_1;
+            hot_2 = mix(_e223, vec3<f32>(1f, 0.97f, 0.9f), vec3(0.55f));
+            let _e232 = vColor_1;
+            let _e235 = hot_2;
+            let _e236 = g_7;
+            let _e241 = n_43;
+            let _e250 = hot_2;
+            let _e251 = g_7;
+            let _e258 = cover_29;
+            col_17 = (((mix((_e232 * 0.75f), _e235, vec3(_e236)) * (0.55f + (0.75f * pow(max(_e241.z, 0f), 0.45f)))) + ((_e250 * pow(_e251, 4f)) * 0.6f)) * _e258);
+            let _e262 = p_55;
+            let _e269 = vSeed_1;
+            let _e272 = params;
+            let _e279 = noise2_(((normalize((_e262 + vec2(0.0001f))) * 3f) + vec2<f32>((_e269 * 9f), (_e272.field_uTime.x * 0.25f))));
+            rays = (0.8f + (0.2f * _e279));
+            let _e283 = col_17;
+            let _e284 = vColor_1;
+            let _e285 = out1_1;
+            let _e292 = out1_1;
+            let _e301 = rays;
+            let _e304 = cover_29;
+            let _e307 = edge_4;
+            col_17 = (_e283 + ((((_e284 * ((exp((-(_e285) * 3.2f)) * 0.75f) + (exp((-(_e292) * 1.1f)) * 0.22f))) * _e301) * (1f - _e304)) * _e307));
         }
     } else {
-        let _e271 = vKind_1;
-        let _e274 = vKind_1;
-        if ((_e271 > 4.5f) && (_e274 < 5.5f)) {
+        let _e310 = vKind_1;
+        let _e313 = vKind_1;
+        if ((_e310 > 4.5f) && (_e313 < 5.5f)) {
             {
-                let _e278 = vColor_1;
-                let _e286 = n_43;
-                let _e291 = cover_29;
-                col_17 = ((mix(_e278, vec3(1f), vec3(0.4f)) * (0.55f + (0.45f * _e286.z))) * _e291);
-                let _e293 = col_17;
-                let _e294 = vColor_1;
-                let _e295 = out1_1;
-                let _e304 = cover_29;
-                let _e307 = edge_4;
-                col_17 = (_e293 + ((((_e294 * exp((-(_e295) * 3.6f))) * 0.5f) * (1f - _e304)) * _e307));
+                let _e317 = vColor_1;
+                let _e325 = n_43;
+                let _e330 = cover_29;
+                col_17 = ((mix(_e317, vec3(1f), vec3(0.4f)) * (0.55f + (0.45f * _e325.z))) * _e330);
+                let _e332 = col_17;
+                let _e333 = vColor_1;
+                let _e334 = out1_1;
+                let _e343 = cover_29;
+                let _e346 = edge_4;
+                col_17 = (_e332 + ((((_e333 * exp((-(_e334) * 3.6f))) * 0.5f) * (1f - _e343)) * _e346));
             }
         } else {
             {
-                let _e310 = n_43;
-                let _e311 = params;
-                let _e316 = vSeed_1;
-                let _e320 = spin(_e310, ((_e311.field_uTime.x * 0.08f) + (_e316 * 6f)));
-                q_30 = _e320;
-                let _e324 = n_43;
-                let _e325 = vL_1;
-                lit_7 = (0.07f + (0.93f * pow(max(dot(_e324, _e325), 0f), 0.8f)));
-                let _e334 = vKind_1;
-                let _e337 = vKind_1;
-                if ((_e334 > 3.5f) && (_e337 < 4.5f)) {
+                let _e349 = n_43;
+                let _e350 = params;
+                let _e355 = vSeed_1;
+                let _e359 = spin(_e349, ((_e350.field_uTime.x * 0.08f) + (_e355 * 6f)));
+                q_30 = _e359;
+                let _e363 = n_43;
+                let _e364 = vL_1;
+                lit_7 = (0.07f + (0.93f * pow(max(dot(_e363, _e364), 0f), 0.8f)));
+                let _e373 = vKind_1;
+                let _e376 = vKind_1;
+                if ((_e373 > 3.5f) && (_e376 < 4.5f)) {
                     {
-                        let _e343 = p_55;
-                        let _e350 = vSeed_1;
-                        let _e355 = noise2_(((normalize((_e343 + vec2(0.0001f))) * 1.6f) + vec2((_e350 * 40f))));
-                        rr_3 = (1f - (0.25f * _e355));
-                        let _e359 = cover_29;
-                        let _e361 = rr_3;
-                        let _e364 = rr_3;
-                        let _e365 = d_36;
-                        a_34 = (_e359 * (1f - smoothstep((_e361 - 0.12f), _e364, _e365)));
-                        let _e373 = vColor_1;
-                        let _e379 = q_30;
-                        let _e382 = vSeed_1;
-                        let _e387 = noise3_(((_e379 * 4f) + vec3((_e382 * 9f))));
-                        let _e393 = lit_7;
-                        let _e397 = a_34;
-                        col_17 = (((mix(vec3<f32>(0.62f, 0.6f, 0.58f), _e373, vec3(0.45f)) * (0.6f + (0.7f * _e387))) * (0.12f + (0.88f * _e393))) * _e397);
+                        let _e382 = p_55;
+                        let _e389 = vSeed_1;
+                        let _e394 = noise2_(((normalize((_e382 + vec2(0.0001f))) * 1.6f) + vec2((_e389 * 40f))));
+                        rr_3 = (1f - (0.25f * _e394));
+                        let _e398 = cover_29;
+                        let _e400 = rr_3;
+                        let _e403 = rr_3;
+                        let _e404 = d_36;
+                        a_34 = (_e398 * (1f - smoothstep((_e400 - 0.12f), _e403, _e404)));
+                        let _e412 = vColor_1;
+                        let _e418 = q_30;
+                        let _e421 = vSeed_1;
+                        let _e426 = noise3_(((_e418 * 4f) + vec3((_e421 * 9f))));
+                        let _e432 = lit_7;
+                        let _e436 = a_34;
+                        col_17 = (((mix(vec3<f32>(0.62f, 0.6f, 0.58f), _e412, vec3(0.45f)) * (0.6f + (0.7f * _e426))) * (0.12f + (0.88f * _e432))) * _e436);
                     }
                 } else {
                     {
-                        let _e399 = q_30;
-                        let _e403 = q_30;
-                        let _e406 = q_30;
-                        let _e409 = vSeed_1;
-                        let _e414 = fbm3_(((_e406 * 2f) + vec3((_e409 * 17f))));
-                        let _e417 = vKind_1;
-                        if (_e417 > 5.5f) {
-                            local_44 = 2f;
+                        let _e438 = q_30;
+                        let _e442 = q_30;
+                        let _e445 = q_30;
+                        let _e448 = vSeed_1;
+                        let _e453 = fbm3_(((_e445 * 2f) + vec3((_e448 * 17f))));
+                        let _e456 = vKind_1;
+                        if (_e456 > 5.5f) {
+                            local_47 = 2f;
                         } else {
-                            local_44 = 5f;
+                            local_47 = 5f;
                         }
-                        let _e423 = local_44;
-                        let _e425 = q_30;
-                        let _e430 = vSeed_1;
-                        let _e435 = fbm3_((vec3<f32>((_e399.x * 1.5f), ((_e403.y + (0.2f * _e414)) * _e423), (_e425.z * 1.5f)) + vec3((_e430 * 23f))));
-                        bands_1 = _e435;
-                        let _e437 = vColor_1;
-                        let _e440 = vColor_1;
-                        let _e446 = bands_1;
-                        surf_2 = mix((_e437 * 0.5f), ((_e440 * 1.15f) + vec3(0.08f)), vec3(_e446));
-                        let _e450 = vKind_1;
-                        let _e453 = vKind_1;
-                        if ((_e450 > 2.5f) && (_e453 < 3.5f)) {
-                            let _e457 = surf_2;
-                            let _e458 = surf_2;
-                            surf_2 = mix(_e457, vec3(dot(_e458, vec3(0.33f))), vec3(0.45f));
+                        let _e462 = local_47;
+                        let _e464 = q_30;
+                        let _e469 = vSeed_1;
+                        let _e474 = fbm3_((vec3<f32>((_e438.x * 1.5f), ((_e442.y + (0.2f * _e453)) * _e462), (_e464.z * 1.5f)) + vec3((_e469 * 23f))));
+                        bands_1 = _e474;
+                        let _e476 = vColor_1;
+                        let _e479 = vColor_1;
+                        let _e485 = bands_1;
+                        surf_2 = mix((_e476 * 0.5f), ((_e479 * 1.15f) + vec3(0.08f)), vec3(_e485));
+                        let _e489 = vKind_1;
+                        let _e492 = vKind_1;
+                        if ((_e489 > 2.5f) && (_e492 < 3.5f)) {
+                            let _e496 = surf_2;
+                            let _e497 = surf_2;
+                            surf_2 = mix(_e496, vec3(dot(_e497, vec3(0.33f))), vec3(0.45f));
                         }
-                        let _e466 = surf_2;
-                        let _e467 = lit_7;
-                        let _e469 = vColor_1;
-                        let _e471 = n_43;
-                        let _e477 = lit_7;
-                        let _e482 = cover_29;
-                        col_17 = (((_e466 * _e467) + (((_e469 * pow((1f - _e471.z), 3f)) * _e477) * 0.7f)) * _e482);
-                        let _e486 = p_55;
-                        let _e491 = vL_1;
-                        side_2 = (0.5f + (0.5f * dot(normalize((_e486 + vec2(0.0001f))), normalize((_e491.xy + vec2(0.0001f))))));
-                        let _e501 = col_17;
-                        let _e502 = vColor_1;
-                        let _e503 = out1_1;
-                        let _e511 = side_2;
-                        let _e514 = cover_29;
-                        let _e517 = edge_4;
-                        col_17 = (_e501 + (((((_e502 * exp((-(_e503) * 9f))) * 0.4f) * _e511) * (1f - _e514)) * _e517));
-                        let _e520 = vKind_1;
-                        if (_e520 > 5.5f) {
+                        let _e505 = surf_2;
+                        let _e506 = lit_7;
+                        let _e508 = vColor_1;
+                        let _e510 = n_43;
+                        let _e516 = lit_7;
+                        let _e521 = cover_29;
+                        col_17 = (((_e505 * _e506) + (((_e508 * pow((1f - _e510.z), 3f)) * _e516) * 0.7f)) * _e521);
+                        let _e525 = p_55;
+                        let _e530 = vL_1;
+                        side_2 = (0.5f + (0.5f * dot(normalize((_e525 + vec2(0.0001f))), normalize((_e530.xy + vec2(0.0001f))))));
+                        let _e540 = col_17;
+                        let _e541 = vColor_1;
+                        let _e542 = out1_1;
+                        let _e550 = side_2;
+                        let _e553 = cover_29;
+                        let _e556 = edge_4;
+                        col_17 = (_e540 + (((((_e541 * exp((-(_e542) * 9f))) * 0.4f) * _e550) * (1f - _e553)) * _e556));
+                        let _e559 = vKind_1;
+                        if (_e559 > 5.5f) {
                             {
-                                let _e523 = p_55;
-                                e_12 = length((_e523 * vec2<f32>(0.45454544f, 1.8181818f)));
-                                let _e537 = e_12;
-                                let _e543 = p_55;
-                                let _e547 = d_36;
-                                if ((_e543.y < 0f) || (_e547 > 1f)) {
-                                    local_45 = 1f;
+                                let _e562 = p_55;
+                                e_12 = length((_e562 * vec2<f32>(0.45454544f, 1.8181818f)));
+                                let _e576 = e_12;
+                                let _e582 = p_55;
+                                let _e586 = d_36;
+                                if ((_e582.y < 0f) || (_e586 > 1f)) {
+                                    local_48 = 1f;
                                 } else {
-                                    local_45 = 0f;
+                                    local_48 = 0f;
                                 }
-                                let _e554 = local_45;
-                                ringL = ((1f - smoothstep(0f, 0.07f, abs((_e537 - 1f)))) * _e554);
-                                let _e557 = col_17;
-                                let _e558 = vColor_1;
-                                let _e559 = ringL;
-                                col_17 = (_e557 + ((_e558 * _e559) * 0.8f));
-                                let _e564 = a_34;
-                                let _e565 = ringL;
-                                a_34 = max(_e564, (_e565 * 0.6f));
+                                let _e593 = local_48;
+                                ringL = ((1f - smoothstep(0f, 0.07f, abs((_e576 - 1f)))) * _e593);
+                                let _e596 = col_17;
+                                let _e597 = vColor_1;
+                                let _e598 = ringL;
+                                col_17 = (_e596 + ((_e597 * _e598) * 0.8f));
+                                let _e603 = a_34;
+                                let _e604 = ringL;
+                                a_34 = max(_e603, (_e604 * 0.6f));
                             }
                         }
                     }
@@ -9595,9 +9842,9 @@ fn worldBody(p_54: vec2<f32>, d_35: f32, n_42: vec3<f32>, cover_28: f32) -> vec4
             }
         }
     }
-    let _e569 = col_17;
-    let _e570 = a_34;
-    return vec4<f32>(_e569.x, _e569.y, _e569.z, _e570);
+    let _e608 = col_17;
+    let _e609 = a_34;
+    return vec4<f32>(_e608.x, _e608.y, _e608.z, _e609);
 }
 
 fn main_1() {
@@ -9606,7 +9853,7 @@ fn main_1() {
     var cover_30: f32;
     var n_44: vec3<f32>;
     var c_32: vec4<f32>;
-    var w_25: f32;
+    var w_26: f32;
     var out1_2: f32;
     var edge_5: f32;
     var ringK: f32;
@@ -9615,8 +9862,8 @@ fn main_1() {
     var ring_4: f32;
     var pixel: f32;
     var width_2: f32;
-    var rim_4: f32;
-    var glow_2: f32;
+    var rim_5: f32;
+    var glow_3: f32;
     var ang_3: f32;
 
     let _e65 = vP_1;
@@ -9655,7 +9902,7 @@ fn main_1() {
         }
     }
     let _e133 = vPx_1;
-    w_25 = max((1.3f / max(_e133, 0.5f)), 0.045f);
+    w_26 = max((1.3f / max(_e133, 0.5f)), 0.045f);
     let _e140 = d_37;
     out1_2 = max((_e140 - 1f), 0f);
     let _e147 = params;
@@ -9688,7 +9935,7 @@ fn main_1() {
             let _e236 = pulse_1;
             let _e239 = cover_30;
             let _e243 = params;
-            let _e250 = w_25;
+            let _e250 = w_26;
             let _e251 = d_37;
             let _e261 = edge_5;
             let _e263 = ringK;
@@ -9706,7 +9953,7 @@ fn main_1() {
             let _e281 = vP_1;
             let _e284 = params;
             ang_2 = (atan2(_e279.y, _e281.x) - (_e284.field_uTime.x * 2.4f));
-            let _e293 = w_25;
+            let _e293 = w_26;
             let _e296 = d_37;
             ring_4 = (1f - smoothstep(0f, (_e293 * 1.3f), abs((_e296 - 1.32f))));
             let _e303 = c_32;
@@ -9737,16 +9984,16 @@ fn main_1() {
             width_2 = max((_e378 * (1.1f + (1.5f * _e381.field_uVoiceRim.x))), 0.012f);
             let _e392 = width_2;
             let _e393 = d_37;
-            rim_4 = (1f - smoothstep(0f, _e392, abs((_e393 - 1f))));
+            rim_5 = (1f - smoothstep(0f, _e392, abs((_e393 - 1f))));
             let _e400 = d_37;
             let _e405 = width_2;
-            glow_2 = exp((-(abs((_e400 - 1f))) / (_e405 * 2.2f)));
+            glow_3 = exp((-(abs((_e400 - 1f))) / (_e405 * 2.2f)));
             let _e411 = c_32;
             let _e413 = c_32;
             let _e415 = vColor_1;
             let _e423 = params;
-            let _e427 = rim_4;
-            let _e429 = glow_2;
+            let _e427 = rim_5;
+            let _e429 = glow_3;
             let _e433 = (_e413.xyz + ((mix(_e415, vec3<f32>(0.86f, 0.94f, 1f), vec3(0.78f)) * _e423.field_uVoiceRim.x) * (_e427 + (0.38f * _e429))));
             c_32.x = _e433.x;
             c_32.y = _e433.y;
@@ -9765,7 +10012,7 @@ fn main_1() {
                 let _e466 = c_32;
                 let _e468 = c_32;
                 let _e470 = params;
-                let _e475 = w_25;
+                let _e475 = w_26;
                 let _e476 = d_37;
                 let _e485 = ang_3;
                 let _e494 = (_e468.xyz + (((_e470.field_uSelect.xyz * (1f - smoothstep(0f, _e475, abs((_e476 - 2.05f))))) * (0.55f + (0.45f * sin((_e485 * 8f))))) * 0.9f));
@@ -9782,7 +10029,7 @@ fn main_1() {
         let _e515 = c_32;
         let _e517 = c_32;
         let _e519 = params;
-        let _e524 = w_25;
+        let _e524 = w_26;
         let _e525 = d_37;
         let _e534 = (_e517.xyz + ((_e519.field_uSelect.xyz * (1f - smoothstep(0f, _e524, abs((_e525 - 1.85f))))) * 0.45f));
         c_32.x = _e534.x;

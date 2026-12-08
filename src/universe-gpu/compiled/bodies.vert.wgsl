@@ -87,6 +87,7 @@ fn drawVertex() {
     var mark: f32;
     var minPx: f32;
     var k: f32;
+    var back: vec3<f32>;
     var local_3: f32;
     var star: bool;
     var clip: vec4<f32>;
@@ -196,115 +197,150 @@ fn drawVertex() {
     let _e228 = mark;
     let _e231 = params;
     minPx = (_e223.field_uMinPx.x * (1f + ((1.8f * _e228) * (1f - _e231.field_uNear.x))));
-    let _e240 = minPx;
-    let _e241 = pr;
-    k = max(1f, (_e240 / _e241));
-    let _e245 = pr;
-    let _e246 = k;
-    vPx = (_e245 * _e246);
-    let _e248 = mark;
-    if (_e248 > 0.5f) {
+    let _e239 = iA_1;
+    let _e243 = iLook_1;
+    if ((_e239.y < 0.5f) && (_e243.x < -1.5f)) {
+        let _e249 = params;
+        minPx = _e249.field_uMinPx.x;
+    }
+    let _e253 = minPx;
+    let _e254 = pr;
+    k = max(1f, (_e253 / _e254));
+    let _e258 = pr;
+    let _e259 = k;
+    vPx = (_e258 * _e259);
+    let _e261 = iA_1;
+    let _e265 = iLook_1;
+    if ((_e261.y < 0.5f) && (_e265.x < -1.5f)) {
+        {
+            let _e272 = pr;
+            vLook.z = _e272;
+            let _e276 = params.field_viewMatrix[0];
+            let _e281 = params.field_viewMatrix[1];
+            let _e286 = params.field_viewMatrix[2];
+            vPal1_ = vec3<f32>(_e276.x, _e281.x, _e286.x);
+            let _e292 = params.field_viewMatrix[0];
+            let _e297 = params.field_viewMatrix[1];
+            let _e302 = params.field_viewMatrix[2];
+            vPal2_ = vec3<f32>(_e292.y, _e297.y, _e302.y);
+            let _e308 = params.field_viewMatrix[0];
+            let _e313 = params.field_viewMatrix[1];
+            let _e318 = params.field_viewMatrix[2];
+            back = vec3<f32>(_e308.z, _e313.z, _e318.z);
+            let _e322 = mv;
+            let _e324 = vPal1_;
+            let _e326 = mv;
+            let _e328 = vPal2_;
+            let _e331 = mv;
+            let _e333 = back;
+            let _e337 = iA_1;
+            let _e339 = k;
+            vL = (-((((_e322.x * _e324) + (_e326.y * _e328)) + (_e331.z * _e333))) / vec3(max((_e337.x * _e339), 0.00001f)));
+        }
+    }
+    let _e345 = mark;
+    if (_e345 > 0.5f) {
         local_3 = 1f;
     } else {
-        let _e254 = pr;
-        let _e256 = minPx;
-        local_3 = clamp((0.3f + ((0.7f * _e254) / _e256)), 0.3f, 1f);
+        let _e351 = pr;
+        let _e353 = minPx;
+        local_3 = clamp((0.3f + ((0.7f * _e351) / _e353)), 0.3f, 1f);
     }
-    let _e263 = local_3;
-    vFade = _e263;
-    let _e264 = iA_1;
-    let _e268 = iA_1;
-    let _e273 = iA_1;
-    let _e277 = iLook_1;
-    let _e283 = vPx;
-    star = (((_e264.y > 4.5f) && (_e268.y < 5.5f)) || (((_e273.y < 1.5f) && (_e277.x < -0.5f)) && (_e283 < 14f)));
-    let _e289 = params;
-    let _e294 = star;
-    let _e296 = mark;
-    let _e300 = params;
-    if ((((_e289.field_uStarStyle.x > 0.5f) && _e294) && (_e296 < 0.5f)) && (_e300.field_uWarp.x > 0.001f)) {
+    let _e360 = local_3;
+    vFade = _e360;
+    let _e361 = iA_1;
+    let _e365 = iA_1;
+    let _e370 = iA_1;
+    let _e374 = iLook_1;
+    let _e380 = vPx;
+    star = (((_e361.y > 4.5f) && (_e365.y < 5.5f)) || (((_e370.y < 1.5f) && (_e374.x < -0.5f)) && (_e380 < 14f)));
+    let _e386 = params;
+    let _e391 = star;
+    let _e393 = mark;
+    let _e397 = params;
+    if ((((_e386.field_uStarStyle.x > 0.5f) && _e391) && (_e393 < 0.5f)) && (_e397.field_uWarp.x > 0.001f)) {
         {
-            let _e306 = params;
-            let _e308 = mv;
-            clip = (_e306.field_projectionMatrix * _e308);
-            let _e311 = params;
-            let _e313 = iPos_1;
-            prev = (_e311.field_uPrevVP * vec4<f32>(_e313.x, _e313.y, _e313.z, 1f));
-            let _e321 = prev;
-            if (_e321.w > 0.05f) {
-                let _e325 = clip;
-                let _e327 = clip;
-                let _e331 = prev;
-                let _e333 = prev;
-                let _e338 = params;
-                local_4 = ((((_e325.xy / vec2(_e327.w)) - (_e331.xy / vec2(_e333.w))) * _e338.field_uRes.xy) * 0.5f);
+            let _e403 = params;
+            let _e405 = mv;
+            clip = (_e403.field_projectionMatrix * _e405);
+            let _e408 = params;
+            let _e410 = iPos_1;
+            prev = (_e408.field_uPrevVP * vec4<f32>(_e410.x, _e410.y, _e410.z, 1f));
+            let _e418 = prev;
+            if (_e418.w > 0.05f) {
+                let _e422 = clip;
+                let _e424 = clip;
+                let _e428 = prev;
+                let _e430 = prev;
+                let _e435 = params;
+                local_4 = ((((_e422.xy / vec2(_e424.w)) - (_e428.xy / vec2(_e430.w))) * _e435.field_uRes.xy) * 0.5f);
             } else {
-                let _e344 = clip;
-                let _e346 = clip;
-                let _e350 = params;
-                local_4 = (((_e344.xy / vec2(_e346.w)) * _e350.field_uRes.xy) * 0.03f);
+                let _e441 = clip;
+                let _e443 = clip;
+                let _e447 = params;
+                local_4 = (((_e441.xy / vec2(_e443.w)) * _e447.field_uRes.xy) * 0.03f);
             }
-            let _e357 = local_4;
-            delta = _e357;
-            let _e359 = delta;
-            speed = length(_e359);
-            let _e362 = vPx;
-            let _e363 = params;
-            extent = (_e362 * _e363.field_uGlow.x);
-            let _e368 = speed;
-            if (_e368 > 0.05f) {
-                let _e371 = delta;
-                let _e372 = speed;
-                local_5 = (_e371 / vec2(_e372));
+            let _e454 = local_4;
+            delta = _e454;
+            let _e456 = delta;
+            speed = length(_e456);
+            let _e459 = vPx;
+            let _e460 = params;
+            extent = (_e459 * _e460.field_uGlow.x);
+            let _e465 = speed;
+            if (_e465 > 0.05f) {
+                let _e468 = delta;
+                let _e469 = speed;
+                local_5 = (_e468 / vec2(_e469));
             } else {
                 local_5 = vec2<f32>(1f, 0f);
             }
-            let _e379 = local_5;
-            dir = _e379;
-            let _e382 = speed;
-            let _e385 = params;
-            let _e390 = params;
-            trail = (min(95f, ((_e382 * 3.2f) * _e385.field_uMotionScale.x)) * _e390.field_uWarp.x);
-            let _e395 = trail;
-            let _e396 = trail;
-            let _e397 = extent;
-            vStarTrail = (_e395 / (_e396 + (_e397 * 2f)));
-            let _e402 = dir;
-            let _e403 = position_1;
-            let _e405 = extent;
-            let _e406 = trail;
-            let _e411 = trail;
-            let _e416 = dir;
-            let _e419 = dir;
-            let _e422 = position_1;
-            let _e425 = extent;
-            offset = ((_e402 * ((_e403.x * (_e405 + (_e406 * 0.5f))) - (_e411 * 0.5f))) + ((vec2<f32>(-(_e416.y), _e419.x) * _e422.y) * _e425));
-            let _e429 = clip;
-            let _e431 = clip;
-            let _e433 = offset;
-            let _e436 = params;
-            let _e440 = clip;
-            let _e443 = (_e431.xy + (((_e433 * 2f) / _e436.field_uRes.xy) * _e440.w));
-            clip.x = _e443.x;
-            clip.y = _e443.y;
-            let _e448 = clip;
-            gl_Position = _e448;
+            let _e476 = local_5;
+            dir = _e476;
+            let _e479 = speed;
+            let _e482 = params;
+            let _e487 = params;
+            trail = (min(95f, ((_e479 * 3.2f) * _e482.field_uMotionScale.x)) * _e487.field_uWarp.x);
+            let _e492 = trail;
+            let _e493 = trail;
+            let _e494 = extent;
+            vStarTrail = (_e492 / (_e493 + (_e494 * 2f)));
+            let _e499 = dir;
+            let _e500 = position_1;
+            let _e502 = extent;
+            let _e503 = trail;
+            let _e508 = trail;
+            let _e513 = dir;
+            let _e516 = dir;
+            let _e519 = position_1;
+            let _e522 = extent;
+            offset = ((_e499 * ((_e500.x * (_e502 + (_e503 * 0.5f))) - (_e508 * 0.5f))) + ((vec2<f32>(-(_e513.y), _e516.x) * _e519.y) * _e522));
+            let _e526 = clip;
+            let _e528 = clip;
+            let _e530 = offset;
+            let _e533 = params;
+            let _e537 = clip;
+            let _e540 = (_e528.xy + (((_e530 * 2f) / _e533.field_uRes.xy) * _e537.w));
+            clip.x = _e540.x;
+            clip.y = _e540.y;
+            let _e545 = clip;
+            gl_Position = _e545;
             return;
         }
     }
-    let _e449 = mv;
-    let _e451 = mv;
-    let _e453 = position_1;
-    let _e455 = iA_1;
-    let _e458 = k;
-    let _e460 = params;
-    let _e464 = extentScale;
-    let _e466 = (_e451.xy + ((((_e453.xy * _e455.x) * _e458) * _e460.field_uGlow.x) * _e464));
-    mv.x = _e466.x;
-    mv.y = _e466.y;
-    let _e471 = params;
-    let _e473 = mv;
-    gl_Position = (_e471.field_projectionMatrix * _e473);
+    let _e546 = mv;
+    let _e548 = mv;
+    let _e550 = position_1;
+    let _e552 = iA_1;
+    let _e555 = k;
+    let _e557 = params;
+    let _e561 = extentScale;
+    let _e563 = (_e548.xy + ((((_e550.xy * _e552.x) * _e555) * _e557.field_uGlow.x) * _e561));
+    mv.x = _e563.x;
+    mv.y = _e563.y;
+    let _e568 = params;
+    let _e570 = mv;
+    gl_Position = (_e568.field_projectionMatrix * _e570);
     return;
 }
 

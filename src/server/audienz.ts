@@ -1,3 +1,4 @@
+import { CHANCELLOR_ID } from '../core/chancellor.ts';
 // The audience protocol: what the owner answered each planet, kept where the antechamber (Admissio, node `vorzimmer`) finds it.
 // One file per day under data/nodes/vorzimmer/audienzen/YYYY-MM-DD.md, only ever appended to. The text is built from
 // state.botMessages (the spoken turns are stored there anyway), so the audience page only says who stood in front and when.
@@ -37,8 +38,8 @@ export function segmentText(s: GraphState, seg: Segment): { text: string; answer
     .filter((m) => !seg.nodeId || seg.nodeId === seg.bot || !m.about || m.about === seg.nodeId)
     .sort((a, b) => a.at.localeCompare(b.at));
   const answers = msgs.filter((m) => m.from === OWNER_ID).length;
-  const n = seg.nodeId ? nodeById(s, seg.nodeId) : null, botTitle = nodeById(s, seg.bot)?.title ?? seg.bot;
-  const title = seg.nodeId ? n?.title ?? seg.nodeId : `Optio (${botTitle})`;
+  const n = seg.nodeId ? nodeById(s, seg.nodeId) : null, botNode = nodeById(s, seg.bot), botTitle = (seg.bot === CHANCELLOR_ID ? botNode?.agentProfile?.name : undefined) || botNode?.title || seg.bot;
+  const title = seg.nodeId ? n?.title ?? seg.nodeId : botTitle;
   const path = seg.nodeId ? ancestors(s, seg.nodeId).slice(1).map((x) => nodeById(s, x)?.title ?? x).join(' › ') : '';
   const lines: string[] = [`## ${hm(seg.since)}–${hm(until)} · ${title}`];
   if (path || (seg.nodeId && seg.bot !== seg.nodeId)) lines.push(`Bereich: ${path || '–'}${seg.nodeId && seg.bot !== seg.nodeId ? ` · es antwortet ${botTitle}` : ''}`);

@@ -43,7 +43,7 @@ const ICON = {
 };
 const WARM = '255,234,200';
 
-type Contact = { email?: string; phone?: string; linkedin?: string };
+type Contact = { email?: string; emails?: string[]; phone?: string; linkedin?: string };
 type Reach = 'mail' | 'whatsapp' | 'linkedin';
 
 export function installMark(opts: { /** fly to this body */ fly(i: number): void; /** open the talk with the network bot about this contact */ about(i: number): void; /** a short word to the owner */ note(text: string): void }) {
@@ -97,7 +97,7 @@ export function installMark(opts: { /** fly to this body */ fly(i: number): void
   aboutB.classList.add('mark-about'); row.insertBefore(aboutB,sep);
   const contactOf = (b: Body): Contact => (b.node as { connectionContact?: Contact }).connectionContact ?? {};
   const paintReach = () => {
-    const c = person ? contactOf(person) : {}, has: Record<Reach, string | undefined> = { mail: c.email, whatsapp: c.phone, linkedin: c.linkedin }, name = person?.node.title ?? '';
+    const c = person ? contactOf(person) : {}, has: Record<Reach, string | undefined> = { mail: c.email ?? c.emails?.[0], whatsapp: c.phone, linkedin: c.linkedin }, name = person?.node.title ?? '';
     (Object.keys(reachB) as Reach[]).forEach((k) => { const b = reachB[k]; b.hidden = !person; b.classList.toggle('none', !has[k]); const word = k === 'mail' ? tr('E-Mail', 'Email') : k === 'whatsapp' ? 'WhatsApp' : 'LinkedIn'; b.querySelector('span')!.textContent = has[k] ? tr(`${word} an ${name}`, `${word} to ${name}`) : tr(`${word}: noch nicht hinterlegt – Klick trägt es ein`, `${word}: not stored yet – a click adds it`); });
     sep.hidden = !person; aboutB.hidden = !person;
     if (person) { aboutB.querySelector('span')!.textContent=tr(`Über ${name} sprechen`, `Talk about ${name}`); aboutB.setAttribute('aria-label',tr(`Über ${name} sprechen`, `Talk about ${name}`)); }
@@ -116,7 +116,9 @@ export function installMark(opts: { /** fly to this body */ fly(i: number): void
   async function reach(kind: Reach) {
     const b = person; if (!b) return;
     const c = contactOf(b), name = b.node.title;
-    let value = kind === 'mail' ? c.email : kind === 'whatsapp' ? c.phone : c.linkedin;
+    const choices=[...new Set([c.email,...(c.emails??[])].filter((a):a is string=>!!a))];
+    let value = kind === 'mail' ? choices[0] : kind === 'whatsapp' ? c.phone : c.linkedin;
+    if(kind==='mail'&&choices.length>1){const chosen=prompt(tr('E-Mail-Adresse auswählen (Nummer):','Choose email address (number):')+'\n'+choices.map((a,i)=>(i+1)+'. '+a).join('\n'));if(!chosen)return;value=choices[Number(chosen)-1];if(!value)return;}
     if (!value) {
       let v = prompt(kind === 'mail' ? tr(`E-Mail-Adresse von ${name}:`, `Email address of ${name}:`) : kind === 'whatsapp' ? tr(`Mobilnummer von ${name} (mit Ländervorwahl, z. B. +49 …):`, `Mobile number of ${name} (with country code, e.g. +1 …):`) : tr(`LinkedIn-Profil von ${name} (Adresse):`, `LinkedIn profile of ${name} (address):`), '')?.trim();
       if (!v) return;

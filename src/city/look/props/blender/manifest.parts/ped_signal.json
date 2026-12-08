@@ -1,0 +1,41 @@
+{
+ "name": "ped_signal",
+ "kind": "furniture",
+ "description": "Fu\u00dfg\u00e4ngersignal Hand/Person mit Haube",
+ "lods": [
+  {
+   "total": 276
+  },
+  {
+   "total": 140
+  },
+  {
+   "total": 72
+  }
+ ],
+ "pivot": "housing centre; face +Z; clamp bracket at -Z",
+ "lights": [
+  "ped_hand",
+  "ped_walk"
+ ],
+ "boundsM": {
+  "min": [
+   -0.2205,
+   -0.21,
+   -0.23
+  ],
+  "max": [
+   0.2205,
+   0.229,
+   0.2105
+  ]
+ },
+ "materials": [
+  "ped_hand",
+  "ped_walk",
+  "signal_black",
+  "trim_black"
+ ],
+ "file": "ped_signal.glb",
+ "bytes": 31020
+}

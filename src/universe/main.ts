@@ -1,9 +1,15 @@
+import { emailCard } from './email-card.ts';
+import { createMessageMarkers } from './message-markers.ts';
+import { messageCount,startEmailStatus } from './message-status.ts';
+import { GARGANTUA_EXPERIMENT_GLSL } from './weltall/gargantua-experiment.ts';
+import { GARGANTUA_V3_GLSL } from './weltall/gargantua-v3.ts';
+import { CHANCELLOR_ID } from '../core/chancellor.ts';
 import { tr, getLang } from '../core/i18n.ts';
 import { applyStateLang, takePrefetched, locale } from './lang.ts';
 import {placeOrbitLabel,labelRect,overlaps,type LabelRect,type OrbitLeader} from './orbit-labels.ts';
 import {activityLabel,activityPrompt} from '../core/activity-label.ts';
 import { personBio, personFriends } from './person-card.ts';
-import { startWhatsAppStatus, waBadge, waCount, waChatCard, clearWaChatCard } from './whatsapp.ts';
+import { startWhatsAppStatus, waChatCard, clearWaChatCard } from './whatsapp.ts';
 import { denseGalaxyStars, denseGalaxySectors } from './weltall/galaxy.ts';
 import { DENSE_VERT, DENSE_FRAG } from './shaders.ts';
 // Universe: the Mind state as a shader-drawn world you can fly through. Reads /api/state and /api/bot/runs and never
@@ -19,6 +25,7 @@ import { withDemoShares } from './weltall/backdrops.ts';
 import type { WorldScene } from './scene-types.ts';
 import { installTalk, type TalkTarget } from './talk.ts';
 import { installPing } from './ping.ts';
+import { updateMusicLocation } from './music-location.ts';
 import { installAudienz } from './audienz.ts';
 import { GLOW_FRAG, GLOW_VERT, glowPlaces } from './weltall/glow.ts';
 import { installMark } from './mark.ts';
@@ -49,13 +56,14 @@ const GLOW = 4, FOV = 50;
 
 // ---------- renderer and the four shader layers ----------
 const renderer = spaceRenderer ?? new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+const mobileUniverse = matchMedia("(max-width: 700px) and (pointer: coarse)").matches;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobileUniverse ? 1.25 : 2));
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 1e6);
 const starQuery = new URLSearchParams(location.search);
 const blackHoleEnabled = starQuery.get('centre') !== 'sun';
 const photoStars = !['aus', 'off', '0'].includes(starQuery.get('stars') ?? '');   // the dense star field is the standard; ?stars=aus turns it off
 const artGrade=photoStars&&starQuery.get('grade')!=='classic';
-const densityParam = Number(starQuery.get('density') ?? '500000');
+const densityParam = Number(starQuery.get('density') ?? (mobileUniverse ? '80000' : '500000'));
 // Older million-star links remain usable, but never exceed the proven 500k budget.
 const denseCount = photoStars ? Math.min(500000, Math.max(0, Number.isFinite(densityParam) ? Math.floor(densityParam) : 500000)) : 0;
 const localBudget = Math.floor(denseCount*0.10), globalBudget = denseCount-localBudget;
@@ -88,7 +96,7 @@ let hazeGeo = quad(), orbitGeo = quad(), bodyGeo = quad();
 const hazeMesh = layer(hazeGeo, 1), orbitMesh = layer(orbitGeo, 2), bodyMesh = layer(bodyGeo, 3);
 const blackTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blackTex.needsUpdate = true;
 const bgU = { uCentreHole:{value:new THREE.Vector2(1,0)}, uArtMap:{value:blackTex as THREE.Texture},uArtCentre:{value:new THREE.Vector2(0.5,0.5)},uArtHalf:{value:1},uArtAngle:{value:0},uArtGas:{value:0}, uNeb: { value: blackTex as THREE.Texture }, uNebK: { value: 0 }, uNebOff: { value: new THREE.Vector2() }, uNebSpan: { value: new THREE.Vector2(1, 1) }, uFar: { value: blackTex as THREE.Texture }, uFarK: { value: 0 }, uFarDir: { value: new THREE.Vector3(1, 0, 0) }, uFarSize: { value: new THREE.Vector2(0.1, 0.1) }, uFar2: { value: blackTex as THREE.Texture }, uFarK2: { value: 0 }, uFarDir2: { value: new THREE.Vector3(1, 0, 0) }, uFarSize2: { value: new THREE.Vector2(0.1, 0.1) }, uHoleTex: { value: blackTex as THREE.Texture }, uHoleSize: { value: new THREE.Vector2(1, 1) }, uVol: { value: blackTex as THREE.Texture }, uVolK: { value: 0 }, uVolC: { value: new THREE.Vector3() }, uVolR: { value: new THREE.Vector2(1, 2) }, uVolS: { value: new THREE.Vector2() }, uVolP: { value: new THREE.Vector3(1, 1, 1) }, uHole: { value: new THREE.Vector3() }, uHoleAxis: { value: new THREE.Vector3(0, -1, 0) }, uHoleR: { value: new THREE.Vector2() }, uCam: { value: new THREE.Vector3() }, uTan: { value: 1 }, uRight: { value: new THREE.Vector3() }, uUp: { value: new THREE.Vector3() }, uFwd: { value: new THREE.Vector3() }, uBgA: { value: new THREE.Vector3() }, uBgB: { value: new THREE.Vector3() }, uBgC: { value: new THREE.Vector3() } };
-const bodyU = { uVoiceRim: { value: 0 }, uNear: { value: 0 }, uGlow: { value: GLOW }, uMinPx: { value: 1.3 }, uBlocker: { value: new THREE.Vector3() }, uActive: { value: new THREE.Vector3() }, uSelect: { value: new THREE.Vector3() }, uBgA: bgU.uBgA, uBgB: bgU.uBgB, uBgC: bgU.uBgC };
+const bodyU = { uHoleImpulse:{value:new THREE.Vector4()}, uVoiceRim: { value: 0 }, uNear: { value: 0 }, uGlow: { value: GLOW }, uMinPx: { value: 1.3 }, uBlocker: { value: new THREE.Vector3() }, uActive: { value: new THREE.Vector3() }, uSelect: { value: new THREE.Vector3() }, uBgA: bgU.uBgA, uBgB: bgU.uBgB, uBgC: bgU.uBgC };
 const orbitU = { uColor: { value: new THREE.Vector3() }, uDash: { value: 0 }, uWidth: { value: 1 } };
 
 // ---------- state ----------
@@ -144,7 +152,9 @@ function applyWorld(w: World, pulse = true) {
   bgMesh.material = material(BG_VERT, bgFrag(w.background), bgU, 'none');
   hazeMesh.material = material(HAZE_VERT, hazeFrag(w.haze), {}, 'add');
   orbitMesh.material = material(ORBIT_VERT, ORBIT_FRAG, orbitU, 'add');
-  bodyMesh.material = material(BODY_VERT, bodyFrag(w.body), bodyU, 'over');
+  const gargantuaTest = w.id === 'weltall' && !spaceRenderer && ['gargantua','gargantua-v3'].includes(q.get('hole') ?? 'gargantua');
+  const bodySource = gargantuaTest ? w.body.replace('vec4 worldBody(', (q.get('hole') === 'gargantua-v3' ? GARGANTUA_V3_GLSL : GARGANTUA_EXPERIMENT_GLSL) + '\nvec4 worldBody(').replace('vec4 fullHole=blackHole(p,d);','vec4 fullHole=gargantuaExperiment(p,d);') : w.body;
+  bodyMesh.material = material(BODY_VERT, bodyFrag(bodySource), bodyU, 'over');
   recolor();
   motion = (w.motion ?? orbitMotion)(u);
   hazeMesh.visible = motion.hazes ?? !w.motion;
@@ -674,7 +684,8 @@ function updateCamera(now: number, dt: number): number {
 // ---------- labels ----------
 interface Lbl { el: HTMLDivElement; text: string }
 const labels = new Map<string, Lbl>();
-startWhatsAppStatus();
+startWhatsAppStatus();startEmailStatus();
+const messageMarkers=createMessageMarkers(labelsEl,id=>{const i=u.byId.get(id);if(i!==undefined)goTo(i);});
 const PRIO: Record<string, number> = { focus: 0, hover: 1, star: 2, child: 3, region: 4 };
 let focusAt: [number, number] | null = null;
 // Screen-space targets use the same visible labels as the user, never transient hover labels.
@@ -685,6 +696,10 @@ let orbitLabelOwner='';
 
 function updateLabels(w: number, h: number, pxPerUnit: (z: number) => number) {
   focusAt = null; labelHits=[]; orbitLeaders=[];
+  messageMarkers(u.bodies.filter(b=>b.node.type==='Person'&&messageCount(b.id)).map(b=>{
+    const j=b.i*4,x=screen[j],y=screen[j+1],radius=screen[j+3];
+    return {id:b.id,name:b.node.title,x,y,radius,visible:screen[j+2]>camera.near&&x>=0&&x<=w&&y>=0&&y<=h};
+  }));
   const expanded=selected>=0&&!flight&&mark.state.open&&mark.state.forId===u.bodies[selected]?.id;
   const childIds=new Set(expanded?u.bodies[selected].children:[]);
   const owner=expanded?u.bodies[selected].id:'';if(owner!==orbitLabelOwner){orbitLabelOwner=owner;orbitLabelChoices.clear();}
@@ -709,7 +724,7 @@ function updateLabels(w: number, h: number, pxPerUnit: (z: number) => number) {
     for (const k of kids) add(k.i, 'child');
     add(selected, 'focus');
   }
-  for (const b of u.bodies) if (b.kind === 'person' && waCount(b.id)) add(b.i, 'child');
+  for (const b of u.bodies) if (b.kind === 'person' && messageCount(b.id)) add(b.i, 'child');
   if (hover >= 0 && !want.has(u.bodies[hover]?.id)) add(hover, 'hover');
   if (mindNow) for (const b of u.bodies) if (b.id !== mindNow.bd.node && b.path.some((p) => p.id === mindNow!.bd.node)) add(b.i, b.children.length ? 'star' : 'child');   // in another Mind's galaxy: its branches by name
   if (hole?.home && holeHover && bgU.uHoleR.value.y > 0) want.set('hole', { cls: 'hover', body: -1, pos: [hole.pos.x, hole.pos.y - hole.r * 1.1, hole.pos.z], text: hole.home ? tr('Wurmloch · zurück zur Milchstraße', 'Wormhole · back to the Milky Way') : tr(`Wurmloch · ${hole.far.name}s Mind`, `Wormhole · ${hole.far.name}'s Mind`), extra: ' hole' });
@@ -720,19 +735,19 @@ function updateLabels(w: number, h: number, pxPerUnit: (z: number) => number) {
     const callout=expanded&&childIds.has(x.body);
     let l = labels.get(k);
     if (!l) { l = { el: document.createElement('div'), text: '' }; labelsEl.append(l.el); labels.set(k, l); }
-    const sig=x.text+'|wa:'+waCount(k);
+    const sig=x.text+'|unread:'+messageCount(k);
     if (l.text !== sig) {
       const [title, badge] = x.text.split('  ● ');
       l.el.textContent = title; l.text = sig;
       if (badge) { const sp = document.createElement('span'); sp.className = 'badge'; sp.textContent = ' ● ' + badge; l.el.append(sp); }
-      const wa=waBadge(k);if(wa)l.el.append(wa);
+
     }
     l.el.className = `lbl ${x.cls}${x.extra}${callout?' orbit-callout':''}`;
     if (x.pos) v.set(x.pos[0], x.pos[1], x.pos[2]); else bodyPos(x.body, v);
     const z = v.clone().sub(camera.position).dot(fwdV);
     v.project(camera);
     const sx = (v.x * 0.5 + 0.5) * w, sy = (0.5 - v.y * 0.5) * h, pr = x.body >= 0 ? Math.max(3, (hole && hole.anchor === x.body ? hole.r * 1.05 : motion.size[x.body]) * pxPerUnit(z)) : 0;
-    const bw = x.text.length * (x.cls === 'focus' ? 9 : callout?7.8:7) + 14 + (waCount(k)?35:0);
+    const bw = x.text.length * (x.cls === 'focus' ? 9 : callout?7.8:7) + 14 + (messageCount(k)?35:0);
     let by = sy + Math.min(pr, h) + 6, lx=sx;
     let show = z > camera.near && sx > -40 && sx < w + 40 && by > 0 && by < h + 10;
     if(callout){
@@ -766,7 +781,7 @@ function talkTarget(b: Body): TalkTarget {
   // a contact is never spoken for: the talk goes to the network bot, ABOUT the person (also where the contact has a bot of its own)
   const net = b.kind === 'person' ? u.bodies[u.byId.get('netzwerken') ?? -1] : undefined;
   const bot = net?.node.isBot ? net : b.node.isBot ? b : [...b.path].reverse().map((p) => u.bodies[u.byId.get(p.id) ?? -1]).find((x) => x && x.node.isBot);
-  return { id: b.id, title: b.node.title, botId: bot?.id ?? null, botTitle: bot?.node.title ?? '' };
+  return { id: b.id, title: b.node.title, botId: bot?.id ?? null, botTitle: (bot?.id === CHANCELLOR_ID ? bot.node.agentProfile?.name : undefined) || bot?.node.title || '' };
 }
 function screenNote(): string {
   const b = u.bodies[selected];
@@ -779,6 +794,11 @@ function screenNote(): string {
     + `Kamera-Abstand ${cam.dist.toFixed(0)} von ${motion.radius.toFixed(0)} (Radius des Ganzen). Steuerbar hier: Knoten anfliegen (ui_anzeigen node oder camera.fly_to), herauszoomen (zoom fit).`;
 }
 const talk = installTalk({
+    chancellor: () => {
+      const i = u.byId.get(CHANCELLOR_ID);
+      const n = i === undefined ? undefined : u.bodies[i]?.node;
+      return n?.isBot ? { id:n.id, title:n.agentProfile?.name || n.title, botId:n.id, botTitle:n.agentProfile?.name || n.title } : null;
+    },
   screen: screenNote,
   fly: (id) => goTo(u.byId.get(id) ?? findBody(u, id)),
   overview,
@@ -839,6 +859,7 @@ function renderCard() {
   }
   const parts: (Node | null)[] = [close, el('h2', '', b.node.title), isPerson ? (route.length>1?path:null) : el('div', 'kind' + (running.has(b.id) ? ' running' : ''), kind), !isPerson && b.path.length > 1 ? path : null,
     ...blockers,
+    isPerson ? emailCard(b.node) : null,
     isPerson ? waChatCard(b.node.connectionContact?.phone,b.id,b.node.title) : null,
     isPerson ? personBio(b.node) : (b.node.summary ? el('p', 'sum', b.node.summary.length > 220 ? b.node.summary.slice(0, 220).trimEnd() + ' …' : b.node.summary) : null),
     isPerson ? personFriends(lastState,b.id,id=>goTo(u.byId.get(id)??-1)) : (b.children.length ? el('div','kids',tr(`${b.children.length} im Orbit · ${b.desc} insgesamt`, `${b.children.length} in orbit · ${b.desc} in total`)) : null), link];
@@ -1049,6 +1070,13 @@ function frame(now: number) {
   const m = camera.matrixWorld.elements;
   const centreActive=world.id==='weltall'&&blackHoleEnabled&&u.bodies[0]?.id==='owner';
   const centreRadius=centreActive?motion.size[0]:1;
+  const musicRadius=Math.max(centreRadius,0.001);
+  const mx=P[0]??0,my=P[1]??0,mz=P[2]??0;
+  updateMusicLocation(centreActive&&(!flight||flight.toFollow===0),
+    Math.hypot(camera.position.x-mx,camera.position.y-my,camera.position.z-mz)/musicRadius,
+    Math.hypot(cam.target.x-mx,cam.target.y-my,cam.target.z-mz)/musicRadius,
+    localStorage.getItem('mind-universe-ping-sound')!=='aus');
+
   bgU.uCentreHole.value.set(centreRadius,centreActive?1-THREE.MathUtils.smoothstep(camera.position.length()/Math.max(centreRadius,0.001),45,80):0);
   if(nucleusStars){
     const range=camera.position.length()/Math.max(centreRadius,0.001);
@@ -1100,6 +1128,8 @@ function frame(now: number) {
     updateLabels(cssW, cssH, (z) => f / Math.max(z, 1e-3));
     mark.frame({ now, u, screen, w: cssW, h: cssH, selected, on: !swims(),leaders:orbitLeaders,blackHole:centreActive });
     ping.frame({ now, dt, u, P, screen, camera, w: cssW, h: cssH, reach: motion.disc ? motion.disc.half * 0.8 : motion.radius, on: !swims(), blackHole:centreActive, centreSize: motion.size[0] });
+    if(centreActive)ping.holeImpulse(now,motion.disc?motion.disc.half*0.8:motion.radius,motion.size[0],bodyU.uHoleImpulse.value);
+    else bodyU.uHoleImpulse.value.set(0,0,0,0);
   }
   renderer.render(scene, camera);
   ping.after();

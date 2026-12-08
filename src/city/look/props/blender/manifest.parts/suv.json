@@ -1,0 +1,125 @@
+{
+ "name": "suv",
+ "kind": "vehicle",
+ "lods": [
+  {
+   "body": 6914,
+   "wheel": 2408,
+   "total": 16546
+  },
+  {
+   "body": 3442,
+   "wheel": 684,
+   "total": 6178
+  },
+  {
+   "body": 640,
+   "wheel": 130,
+   "total": 1160
+  }
+ ],
+ "wheel": {
+  "radius": 0.37,
+  "width": 0.245,
+  "outer": "-X (three) for right wheels; rotate PI about Y for left wheels"
+ },
+ "dimensionsM": [
+  2.223,
+  1.858,
+  4.962
+ ],
+ "pivot": "ground, vehicle centre; +Z forward, +Y up, -X = right (curb) side",
+ "axles": [
+  [
+   0,
+   0.37,
+   1.48
+  ],
+  [
+   0,
+   0.37,
+   -1.38
+  ]
+ ],
+ "wheels": [
+  [
+   -0.8325,
+   0.37,
+   1.48,
+   1
+  ],
+  [
+   0.8325,
+   0.37,
+   1.48,
+   -1
+  ],
+  [
+   -0.8325,
+   0.37,
+   -1.38,
+   1
+  ],
+  [
+   0.8325,
+   0.37,
+   -1.38,
+   -1
+  ]
+ ],
+ "lights": [
+  "drl",
+  "headlight",
+  "indicator",
+  "reverse",
+  "taillight"
+ ],
+ "materials": [
+  "chrome",
+  "drl",
+  "glass",
+  "grille",
+  "headlight",
+  "indicator",
+  "interior",
+  "interior_lt",
+  "mirror",
+  "paint",
+  "plate",
+  "reflector",
+  "reverse",
+  "rim_alloy",
+  "rim_dark",
+  "taillight",
+  "tire",
+  "trim_black",
+  "underbody",
+  "wheelwell"
+ ],
+ "headlights": [
+  [
+   -0.705,
+   0.92,
+   2.37
+  ],
+  [
+   0.705,
+   0.92,
+   2.37
+  ]
+ ],
+ "taillights": [
+  [
+   -0.765,
+   1.12,
+   -2.405
+  ],
+  [
+   0.765,
+   1.12,
+   -2.405
+  ]
+ ],
+ "file": "suv.glb",
+ "bytes": 428208
+}

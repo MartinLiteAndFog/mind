@@ -253,8 +253,20 @@ void main() {
   float pr = iA.x * projectionMatrix[1][1] * uRes.y * 0.5 / z;
   float mark = max(max(iState.x, iState.y), max(iState.z, iState.w));
   float minPx = uMinPx * (1.0 + 1.8 * mark * (1.0 - uNear));
+  // The central hole is not a giant permanent selection icon.
+  if(iA.y<0.5 && iLook.x< -1.5)minPx=uMinPx;
+
   float k = max(1.0, minPx / pr);
   vPx = pr * k;
+  // The hole's quad only bounds a world-space volume. For this body, pass
+  // the camera basis and eye relative to the centre, in apparent body radii.
+  if(iA.y<0.5 && iLook.x< -1.5){
+    vLook.z=pr;
+    vPal1=vec3(viewMatrix[0].x,viewMatrix[1].x,viewMatrix[2].x);
+    vPal2=vec3(viewMatrix[0].y,viewMatrix[1].y,viewMatrix[2].y);
+    vec3 back=vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z);
+    vL=-(mv.x*vPal1+mv.y*vPal2+mv.z*back)/max(iA.x*k,0.00001);
+  }
   vFade = mark > 0.5 ? 1.0 : clamp(0.3 + 0.7 * pr / minPx, 0.3, 1.0);
   // Only decorative/unmarked star nodes stretch: planets, bot status rings and labels remain readable.
   bool star = (iA.y > 4.5 && iA.y < 5.5) || (iA.y < 1.5 && iLook.x < -0.5 && vPx < 14.0);

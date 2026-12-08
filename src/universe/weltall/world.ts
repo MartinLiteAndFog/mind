@@ -105,7 +105,15 @@ export const weltall: World = {
       return vec4(tint * glow * t, core * 0.85);
     }
     vec4 worldBody(vec2 p, float d, vec3 n, float cover) {
-      if(vKind < 0.5 && vLook.x < -1.5) return blackHole(p,d);
+      if(vKind < 0.5 && vLook.x < -1.5) {
+        float nearView=smoothstep(4.0,12.0,vLook.z);
+        // From far away only a tiny, restrained nucleus is visible.
+        float core=1.0-smoothstep(0.48,1.15,d);
+        vec4 compact=vec4(vec3(0.78,0.66,0.48)*core*0.52,core*0.82);
+        if(nearView<=0.001)return compact;
+        vec4 fullHole=blackHole(p,d);
+        return mix(compact,fullHole,nearView);
+      }
       float out1 = max(d - 1.0, 0.0), edge = 1.0 - smoothstep(uGlow * 0.6, uGlow, d);
       vec3 col; float a = cover;
       if (vKind > 0.5 && vKind < 3.5 && vLook.x > -0.5) { vec4 pl = planetSurface(p, d, n, cover); if (pl.a > -0.5) return pl; }   // body with a planet type (planets/)

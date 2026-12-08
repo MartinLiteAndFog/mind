@@ -1,3 +1,4 @@
+import { CHANCELLOR_NAMES } from '../core/chancellor.ts';
 // Voice/text chat with Claude through the Anthropic API (paid credits, not the subscription).
 // Claude gets Mind's own tools (the same as the MCP connector) plus a display tool, so the voice can change the map.
 // The Claude API has no audio: speech-to-text = local Whisper (whisper.cpp) → ElevenLabs Scribe → OpenAI; speech = tts.ts.
@@ -513,6 +514,7 @@ export async function transcribe(audio: Buffer, mime: string): Promise<{ text: s
   const fd = new FormData();
   fd.append('file', new Blob([new Uint8Array(audio)], { type: mime || 'audio/webm' }), `speech.${ext}`);
   fd.append('model', 'gpt-4o-transcribe'); fd.append('language', 'de');
+  fd.append('prompt', 'Mind. Planet Kanzlei. Rufnamen: '+CHANCELLOR_NAMES.join(', ')+'.');
   const r = await fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${t.openaiKey}` }, body: fd });
   if (!r.ok) return { error: `Spracherkennung: ${r.status} ${(await r.text()).slice(0, 200)}` };
   const sttJson = (await r.json()) as { text?: string; usage?: { input_tokens?: number; output_tokens?: number } };

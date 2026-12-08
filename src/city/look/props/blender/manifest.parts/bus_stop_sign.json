@@ -1,0 +1,39 @@
+{
+ "name": "bus_stop_sign",
+ "kind": "furniture",
+ "description": "Bushaltestellenschild mit Fahrplankasten, Piktogramm statt Schrift",
+ "lods": [
+  {
+   "total": 600
+  },
+  {
+   "total": 540
+  },
+  {
+   "total": 140
+  }
+ ],
+ "lights": [],
+ "boundsM": {
+  "min": [
+   -0.25,
+   0.0,
+   -0.072
+  ],
+  "max": [
+   0.25,
+   3.1,
+   0.15
+  ]
+ },
+ "materials": [
+  "galvanized",
+  "glass_light",
+  "sign_blue",
+  "sign_white",
+  "stainless"
+ ],
+ "pivot": "ground, base centre; front faces +Z",
+ "file": "bus_stop_sign.glb",
+ "bytes": 55388
+}

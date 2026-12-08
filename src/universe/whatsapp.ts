@@ -1,17 +1,21 @@
 // Only counts keyed by local node id; no chat content or names fetched.
 import './lang.ts';
 import { tr } from '../core/i18n.ts';
+import { replaceUnread } from './message-status.ts';
 let unread:Record<string,number>={};
 let connected=false;
 export const waCount=(id:string)=>unread[id]??0;
+export const waConnected=()=>connected;
 export function waBadge(id:string):HTMLElement|null{
   const count=waCount(id);if(!count)return null;
   const e=document.createElement('span');e.className='mind-wa-badge';e.title=count+tr(' ungelesene WhatsApp-Nachrichten (sichtbare Chatliste)',' unread WhatsApp messages (visible chat list)');
   e.style.cssText='display:inline-flex;align-items:center;gap:3px;margin-left:5px;color:#fff;background:#16884c;border-radius:9px;padding:1px 5px;font:600 10px/14px system-ui;vertical-align:middle';
   e.innerHTML='<svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 3a7 7 0 0 0-6 10.5L3 17l3.5-.9A7 7 0 1 0 10 3z"/><path d="M7 6.8c-2 2 3.8 7.8 6 5.8l-1.6-1.5-1.1.6-2-2 .6-1.2z"/></svg>';e.append(String(count));return e;
 }
+let started=false;
 export function startWhatsAppStatus(){
-  async function read(){try{const r=await fetch('/api/whatsapp/unread',{cache:'no-store'});if(!r.ok)throw Error();const data=await r.json();connected=!!data.connected;unread=connected?data.unread??{}:{};}catch{connected=false;unread={};}}
+  if(started)return;started=true;
+  async function read(){try{const r=await fetch('/api/whatsapp/unread',{cache:'no-store'});if(!r.ok)throw Error();const data=await r.json();connected=!!data.connected;unread=connected?data.unread??{}:{};}catch{connected=false;unread={};}finally{replaceUnread('whatsapp',unread);}}
   void read();setInterval(()=>void read(),8000);
 }
 
@@ -40,7 +44,7 @@ export function waChatCard(phone:string|undefined,id:string,name:string):HTMLEle
     const width=Math.min(560,Math.max(320,screen.availWidth*.42)),height=Math.max(480,screen.availHeight-80);
     window.open(url,'_blank','popup,noopener,noreferrer,width='+Math.round(width)+',height='+height+',left='+Math.max(0,Math.round(screen.availWidth-width))+',top=32');
   });
-  const note=document.createElement('div');note.textContent=tr('Vorschau des geöffneten Chats, nur auf Abruf. Keine dauerhafte Speicherung.','Preview of the open chat, only on request. Nothing is stored permanently.');note.style.cssText='font-size:11px;opacity:.66;line-height:1.4';
+  const note=document.createElement('div');note.textContent=(waConnected()?tr('Lokale Brücke verbunden. ','Local bridge connected. '):tr('Lokale Brücke nicht verbunden. WhatsApp Web in Chrome öffnen. ','Local bridge disconnected. Open WhatsApp Web in Chrome. '))+tr('Vorschau nur auf Abruf. Keine dauerhafte Speicherung.','Preview only on request. Nothing is stored permanently.');note.style.cssText='font-size:11px;opacity:.66;line-height:1.4';
   const badge=waBadge(id);if(badge)label.append(badge);
   const preview=document.createElement('button');preview.type='button';preview.textContent=tr('Chat hier anzeigen','Show the chat here');preview.dataset.mindWaPreview='1';preview.dataset.phone=url.split('phone=')[1];preview.dataset.name=name;preview.style.cssText='width:100%;padding:8px;border:1px solid rgba(79,192,132,.35);border-radius:8px;color:#a6eac0;background:transparent;cursor:pointer;font-size:12px';
   const panel=document.createElement('div');panel.className='mind-wa-preview-content';panel.hidden=true;panel.style.cssText='display:flex;flex-direction:column;gap:7px;max-height:48vh;overflow:auto;overscroll-behavior:contain;color:var(--text);font-size:12px;line-height:1.4';panel.style.setProperty('display','none');
@@ -70,3 +74,4 @@ export function waChatCard(phone:string|undefined,id:string,name:string):HTMLEle
   });
   box.append(label,a,preview,panel,note);activeCard={id,phone,box};return box;
 }
+

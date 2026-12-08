@@ -1,0 +1,40 @@
+{
+ "name": "newsbox",
+ "kind": "furniture",
+ "description": "Zeitungsbox ohne Aufschrift (Lack je Instanz)",
+ "lods": [
+  {
+   "total": 316
+  },
+  {
+   "total": 292
+  },
+  {
+   "total": 150
+  }
+ ],
+ "paintable": true,
+ "lights": [],
+ "boundsM": {
+  "min": [
+   -0.23,
+   0.0,
+   -0.2302
+  ],
+  "max": [
+   0.23,
+   1.18,
+   0.225
+  ]
+ },
+ "materials": [
+  "glass_light",
+  "paint",
+  "pole_dark",
+  "sign_white",
+  "stainless"
+ ],
+ "pivot": "ground, base centre; front faces +Z",
+ "file": "newsbox.glb",
+ "bytes": 38092
+}

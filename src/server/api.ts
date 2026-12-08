@@ -1,3 +1,9 @@
+import { bureaucracyReport, candidates, tournament } from './governance.ts';
+import { researchArenaStatus, researchArenaStart, researchArenaStop } from './research-arena.ts';
+import {emailPreview} from './email-preview.ts';
+import {subscribeMessageEvents,pushMessageEvents} from './message-events.ts';
+import { emailAuthorized,emailIngest,emailStatus } from './email-unread.ts';
+import { playlistApi } from './playlist-api.ts';
 import {requestPreview,nextPreview,finishPreview,pollPreview} from './whatsapp-preview.ts';
 import { waAuthorized, waIngest, waStatus } from './whatsapp-unread.ts';
 import {readerMode, setReaderMode} from './page-reader.ts';
@@ -69,6 +75,7 @@ export const handler = async (req: IncomingMessage, res: ServerResponse, next: (
   }
   if (!url.pathname.startsWith('/api/')) return next();
   try {
+    if (url.pathname === '/api/playlist' || url.pathname === '/api/playlist/media') return playlistApi(req,res,url,nodeDir('playlist'));
     if(url.pathname==='/api/contact-note/analyze'&&req.method==='POST'){
       const input=JSON.parse((await body(req)).toString('utf8'));
       if(typeof input?.subject!=='string'||typeof input?.note!=='string'||input.subject.length>160||input.note.length>6000||!input.note.trim())return send(res,400,{error:'Invalid note'});
@@ -110,6 +117,31 @@ export const handler = async (req: IncomingMessage, res: ServerResponse, next: (
       if(action==='poll')return send(res,200,pollPreview(String(b.ticket??'')));
       return send(res,404,{error:'unknown'});
     }
+    if(url.pathname==='/api/messages/events'){
+      if(req.method!=='GET'||(req.headers.origin&&req.headers.origin!=='http://'+req.headers.host)||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'&&req.headers['sec-fetch-site']!=='none'))return send(res,403,{error:'local only'});
+      return subscribeMessageEvents(res);
+    }
+    if(url.pathname==='/api/email/preview'){
+      res.setHeader('Cache-Control','no-store');
+      if(req.method!=='POST'||req.headers.origin!=='http://'+req.headers.host||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return send(res,403,{error:'same origin required'});
+      if(Number(req.headers['content-length']??0)>4096)return send(res,413,{error:'too large'});
+      const raw=await body(req);if(raw.length>4096)return send(res,413,{error:'too large'});
+      const b=JSON.parse(raw.toString('utf8'));
+      return send(res,200,await emailPreview(b.action,b.id,b.ticket));
+    }
+    if(url.pathname==='/api/email/unread'){
+      res.setHeader('Cache-Control','no-store');
+      if(req.method==='GET'){
+        if(req.headers.origin&&req.headers.origin!=='http://'+req.headers.host)return send(res,403,{error:'local only'});
+        return send(res,200,emailStatus());
+      }
+      if(req.method!=='POST')return send(res,405,{error:'method'});
+      if(!emailAuthorized(req.headers.authorization))return send(res,403,{error:'unauthorized'});
+      if(Number(req.headers['content-length']??0)>64000)return send(res,413,{error:'too large'});
+      const raw=await body(req);if(raw.length>64000)return send(res,413,{error:'too large'});
+      let data:unknown;try{data=JSON.parse(raw.toString('utf8'));}catch{return send(res,400,{error:'invalid JSON'});}
+      const result=emailIngest(data,readState()?.nodes??[]);if(result)pushMessageEvents();return send(res,result?200:400,result??{error:'invalid snapshot'});
+    }
     if (url.pathname === '/api/whatsapp/unread') {
       res.setHeader('Cache-Control','no-store');
       if(req.method==='GET'){
@@ -120,7 +152,7 @@ export const handler = async (req: IncomingMessage, res: ServerResponse, next: (
         if(!waAuthorized(req.headers.authorization))return send(res,403,{error:'unauthorized'});
         if(Number(req.headers['content-length']??0)>64000)return send(res,413,{error:'too large'});
         const raw=await body(req);if(raw.length>64000)return send(res,413,{error:'too large'});
-        const result=waIngest(JSON.parse(raw.toString('utf8')),readState()?.nodes??[]);
+        const result=waIngest(JSON.parse(raw.toString('utf8')),readState()?.nodes??[]);if(result)pushMessageEvents();
         return send(res,result?200:400,result??{error:'invalid snapshot'});
       }
       return send(res,405,{error:'method'});
@@ -134,6 +166,15 @@ export const handler = async (req: IncomingMessage, res: ServerResponse, next: (
         return send(res,200,setReaderMode(b.mode));
       }
     }
+    if (url.pathname === '/api/governance/research-arena' && req.method === 'GET') return send(res,200,researchArenaStatus());
+    if (url.pathname === '/api/governance/research-arena' && req.method === 'POST') {
+      if(req.headers.origin !== 'http://'+req.headers.host) return send(res,403,{ok:false,error:'Local browser only'});
+      const b=JSON.parse((await body(req)).toString('utf8'));
+      const r=b.action==='start'?researchArenaStart(b.confirmedBudgetUsd):b.action==='stop'?researchArenaStop():{ok:false,error:'Unknown action'};
+      return send(res,r.ok?200:409,r);
+    }
+    if (url.pathname === '/api/governance/bureaucracy' && req.method === 'GET') return send(res,200,bureaucracyReport(normalize(readState()??starterOf()),Number(url.searchParams.get('days'))||7));
+    if (url.pathname === '/api/governance/tournament' && req.method === 'GET') return send(res,200,{...tournament,candidates});
     if (url.pathname === '/api/usage/24h' && req.method === 'GET') return send(res, 200, usageLast24Hours());
     if (url.pathname === '/api/usage' && req.method === 'GET') {
       const to = Date.parse(url.searchParams.get('to') ?? '') || Date.now() + 1;

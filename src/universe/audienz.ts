@@ -1,3 +1,4 @@
+import { addressesChancellor, CHANCELLOR_ID, CHANCELLOR_NAMES } from '../core/chancellor.ts';
 // The audience: the owner does not fly to the planets, the planets come to him. One after the other steps out of its
 // orbit, comes to the front and fills the view while its matter is shown; those still waiting stand smaller behind it,
 // so one sees who is next and how many. After the decision it goes back to its orbit and the next one steps forward.
@@ -103,7 +104,7 @@ const FRONT: Spot = { x: -0.52, y: 0.02, r: 0.4 };
 const waiting = (n: number): Spot => ({ x: -0.02 + 0.2 * n - 0.012 * n * n, y: 0.6 + 0.045 * n, r: 0.085 / (1 + 0.22 * n) });
 const SHOWN = 5;   // so many wait in sight
 const ease = (x: number) => x * x * (3 - 2 * x);
-const OPTIO = 'planer';
+const OPTIO = CHANCELLOR_ID;
 /** the same note talk.ts adds in its mode "Gespräch": an answer here is a turn in a talk, not a report */
 // the markers [Gesprächsmodus: …] and [zeige: …] stay as they are in both languages: the server and this file read them
 const TURN = () => getLang() === 'de' ? '\n[Gesprächsmodus: Antworte als Zug im Gespräch. Ja oder Nein, wenn das genügt, sonst ein Satz. Kein Bericht, keine Aufzählung. Ausführlich nur, wenn ich „erklär mir“ sage.]'
@@ -191,7 +192,7 @@ export function installAudienz() {
   const prev = q<HTMLButtonElement>('.aud-btn.prev'), next = q<HTMLButtonElement>('.aud-btn.next'), end = q<HTMLButtonElement>('.aud-btn.end');
   const replyEl = q('.aud-reply'), lead = q('.aud-lead'), who = q('.aud-who'), micEl = q('.aud-mic'), hint = q('.aud-hint'), intBtn = q<HTMLButtonElement>('.aud-int'), heardEl = q('.aud-heard');
   const showEl = q('.aud-show'), showBar = q('.aud-show-bar'), showIn = q('.aud-show-in'), showX = q<HTMLButtonElement>('.aud-show-x');
-  const openBtn = document.createElement('button'); openBtn.type = 'button'; openBtn.className = 'aud-open'; openBtn.hidden = true; openBtn.title = tr('Audienz: die Planeten mit einem Anliegen kommen zu dir, der Optio führt durch das Gespräch', 'Audience: the planets with a matter come to you, the Optio leads through the conversation');
+  const openBtn = document.createElement('button'); openBtn.type = 'button'; openBtn.className = 'aud-open'; openBtn.hidden = true; openBtn.title = tr('Audienz: die Planeten mit einem Anliegen kommen zu dir, der Kanzler führt durch das Gespräch', 'Audience: the planets with a matter come to you, the Chancellor leads through the conversation');
   // its place is in the row beside Vox (ping.ts builds that row before this runs); without it the button stands alone at the lower left
   { const bar = document.querySelector('.vox-side.l'); if (bar) { openBtn.className = 'vox-pill'; bar.appendChild(openBtn); } else document.body.appendChild(openBtn); }
 
@@ -232,7 +233,7 @@ export function installAudienz() {
   let voice: HTMLAudioElement | null = null, speech: AbortController | null = null, mic: AbortController | null = null, runId: string | null = null, resetMic: (() => void) | null = null, micOk = false;
   const threads = new Map<string, string>();
   const post = (body: unknown) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  const titleOf = (id: string) => { const u = last?.u, i = u?.byId.get(id); return i === undefined || !u ? id : u.bodies[i].node.title; };
+  const titleOf = (id: string) => { const u = last?.u, i = u?.byId.get(id); if (i === undefined || !u) return id; const n = u.bodies[i].node; return id === CHANCELLOR_ID ? n.agentProfile?.name || n.title : n.title; };
   /** the bot that answers for a body: the network bot for a contact, itself if it is a bot, else the nearest bot above (as talkTarget in main.ts) */
   function botOf(id: string): string | null {
     const u = last?.u, i = u?.byId.get(id); if (!u || i === undefined) return null;
@@ -289,7 +290,7 @@ export function installAudienz() {
   function card(id: string | null, words = '') {
     const u = last?.u, i = id && u ? u.byId.get(id) : undefined, b = i === undefined || !u ? null : u.bodies[i], bl = id && u ? blockerOf(u, id) : null;
     shownFor = id ?? ''; textAt = (last?.now ?? 0) + (id ? 900 : 0); text.classList.remove('show'); replyEl.textContent = '';
-    count.textContent = id ? tr(`Anliegen ${at + 1} von ${list.length}`, `Matter ${at + 1} of ${list.length}`) : 'Optio';
+    count.textContent = id ? tr(`Anliegen ${at + 1} von ${list.length}`, `Matter ${at + 1} of ${list.length}`) : tr('Kanzler', 'Chancellor');
     title.textContent = id ? b?.node.title ?? id : titleOf(OPTIO);
     path.textContent = b && id ? b.path.slice(0, -1).map((x) => x.title).join(' › ') : '';
     if (id) {
@@ -374,7 +375,7 @@ export function installAudienz() {
       return optio ? void (over ? closing() : opening()) : void present();
     }
     if (!n) return;
-    const id = optio ? null : list[at], bot = id && !/\b(optio|adjutant)\b/.test(n) ? botOf(id) : OPTIO;
+    const id = optio ? null : list[at], bot = id && !addressesChancellor(words) ? botOf(id) : OPTIO;
     if (!bot) { replyEl.textContent = tr('Für diesen Körper ist kein Bot zuständig.', 'No bot is in charge of this body.'); return; }
     heardEl.textContent = tr(`„${words}“ → an ${titleOf(bot)}`, `"${words}" → to ${titleOf(bot)}`);
     void ask(bot, words, id);

@@ -28,6 +28,12 @@ const read = (d: string): (DayEvent & { at: string })[] => {
   const f = join(DIR, `${d}.jsonl`); if (!existsSync(f)) return [];
   return readFileSync(f, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
 };
+/** Read existing append-only records without any provider calls. */
+export function readDayEvents(from:number,to:number) {
+ const all:(DayEvent & {at:string})[]=[]; const d=new Date(from);d.setHours(0,0,0,0);
+ for(;d.getTime()<=to;d.setDate(d.getDate()+1)) all.push(...read(day(d)));
+ return all.filter(e=>Date.parse(e.at)>=from&&Date.parse(e.at)<to);
+}
 /* usage reports: see the end of this file */
 
 /** Summary of the last `days` days (today first). */

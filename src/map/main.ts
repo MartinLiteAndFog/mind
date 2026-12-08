@@ -1513,6 +1513,7 @@ const OPTIONS = (): Opt[] => {
     { group: G1, runtime: 'claude', model: 'haiku', label: tr('Claude Haiku (am schnellsten)', 'Claude Haiku (fastest)') },
     { group: G1, runtime: 'codex', model: '', label: 'ChatGPT (Codex)' },
     { group: tr('Lokal · kostenlos · auf deinem Mac', 'Local · free · on your Mac'), runtime: 'local', model: 'qwen', label: tr('Qwen (Ollama) – liest Web und Dateien, ändert nichts', 'Qwen (Ollama) – reads web and files, changes nothing') },
+    { group: tr('Lokal · kostenlos · auf deinem Mac', 'Local · free · on your Mac'), runtime: 'local', model: 'strata', label: tr('Strata – aktives lokales Modell (Lesewerkzeuge)', 'Strata – active local model (read-only tools)') },
     { group: G2, runtime: 'chat', model: 'claude-desktop', label: tr('Claude-App', 'Claude app'), open: { app: 'Claude' } },
     { group: G2, runtime: 'chat', model: 'chatgpt-desktop', label: tr('ChatGPT-App', 'ChatGPT app'), open: { app: 'ChatGPT' } },
     { group: G2, runtime: 'chat', model: 'claude.ai', label: tr('claude.ai im Browser', 'claude.ai in the browser'), open: { url: 'https://claude.ai/new' } },

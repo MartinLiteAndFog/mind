@@ -1,0 +1,6 @@
+Textures: Poly Haven (CC0 1.0), https://polyhaven.com/
+brick: https://polyhaven.com/a/red_bricks_04
+stone: https://polyhaven.com/a/sandstone_blocks_04
+asphalt: https://polyhaven.com/a/asphalt_02
+walk: https://polyhaven.com/a/dirty_concrete
+grass: https://polyhaven.com/a/leafy_grass

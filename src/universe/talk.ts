@@ -1,3 +1,4 @@
+import { addressesChancellor, CHANCELLOR_ID } from '../core/chancellor.ts';
 import './lang.ts';
 import { activityLabel } from '../core/activity-label.ts';
 import { getLang, OWNER, tr } from '../core/i18n.ts';
@@ -13,6 +14,7 @@ type Line = { who: 'me' | 'them' | 'info' | 'err'; text: string };
 export interface TalkTarget { id: string; title: string; /** bot that answers for this body (itself or the nearest bot above); null = none */ botId: string | null; botTitle: string }
 export interface TalkHost {
   /** what is on screen, as a note for the assistant */ screen(): string;
+  chancellor(): TalkTarget | null;
   fly(id: string): boolean; overview(): void;
   /** JPEG of the sky as base64, or null */ shot(): string | null;
   /** something in Mind may have changed: reload */ changed(): void;
@@ -150,6 +152,7 @@ export function installTalk(host: TalkHost) {
     document.body.classList.toggle('talking', !!channel);
     mindBtn.classList.toggle('on', channel === 'mind'); bodyBtn.classList.toggle('on', channel === 'body');
     bodyBtn.hidden = !target?.botId;
+    if (target?.id === CHANCELLOR_ID) target = {...target, title:target.botTitle};
     if (target) { describe(bodyBtn, tr(`Mit ${target.title} direkt reden`, `Talk directly to ${target.title}`)); }
     const phase = playing ? 'speaking' : busy || decoding ? 'thinking' : resetSamples && autoListen ? 'listening' : 'idle';
     row.dataset.mode = autoListen ? 'voice' : 'text';
@@ -270,6 +273,13 @@ export function installTalk(host: TalkHost) {
   async function send(text: string, spoken = false) {
     text = text.trim(); if (!text || !channel) return;
     if (busy || playing) interrupt();
+    if (addressesChancellor(text) && (channel !== 'body' || talkingTo?.id !== CHANCELLOR_ID)) {
+      const recipient = host.chancellor();
+      if (recipient) {
+        channel = 'body'; talkingTo = recipient;
+        preferences.openChannel(recipient.botId);
+      }
+    }
     transcript?.abort(); transcript = null; decoding = false; resetSamples?.();
     const token = ++turn; hush(); busy = true; status = ''; render();
 

@@ -1,0 +1,47 @@
+{
+ "name": "streetlight",
+ "kind": "furniture",
+ "description": "Cobra-Head-Leuchte am Oktagonalmast (NYC DOT), Kopf ~8,6 m",
+ "lods": [
+  {
+   "total": 1232
+  },
+  {
+   "total": 504
+  },
+  {
+   "total": 150
+  }
+ ],
+ "emitters": [
+  [
+   0,
+   8.64,
+   3.07
+  ]
+ ],
+ "lights": [
+  "lamp_emitter"
+ ],
+ "boundsM": {
+  "min": [
+   -0.231,
+   0.0,
+   -0.231
+  ],
+  "max": [
+   0.231,
+   8.91,
+   3.5
+  ]
+ },
+ "materials": [
+  "lamp_emitter",
+  "pole_dark",
+  "pole_grey"
+ ],
+ "pivot": "ground, base centre; front faces +Z",
+ "render_night": true,
+ "file": "streetlight.glb",
+ "bytes": 59000
+}

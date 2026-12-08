@@ -1,0 +1,138 @@
+{
+ "name": "bus",
+ "kind": "vehicle",
+ "lods": [
+  {
+   "body": 19024,
+   "wheel": 2744,
+   "total": 30000
+  },
+  {
+   "body": 4624,
+   "wheel": 844,
+   "total": 8000
+  },
+  {
+   "body": 980,
+   "wheel": 130,
+   "total": 1500
+  }
+ ],
+ "render_night": true,
+ "dimensionsM": [
+  3.1,
+  3.235,
+  12.93
+ ],
+ "bodyDimensionsM": [
+  2.59,
+  3.2,
+  12.19
+ ],
+ "pivot": "ground, vehicle centre; +Z forward, +Y up, -X = right (curb/door) side",
+ "wheel": {
+  "radius": 0.5,
+  "width": 0.3,
+  "outer": "-X (three) for right wheels; rotate PI about Y for left wheels"
+ },
+ "axles": [
+  [
+   0,
+   0.5,
+   3.825
+  ],
+  [
+   0,
+   0.5,
+   -3.145
+  ]
+ ],
+ "wheels": [
+  [
+   -1.125,
+   0.5,
+   3.825,
+   1
+  ],
+  [
+   1.125,
+   0.5,
+   3.825,
+   -1
+  ],
+  [
+   -1.125,
+   0.5,
+   -3.145,
+   1
+  ],
+  [
+   1.125,
+   0.5,
+   -3.145,
+   -1
+  ]
+ ],
+ "lights": [
+  "headlight",
+  "taillight",
+  "indicator",
+  "reverse",
+  "dest_sign",
+  "interior_light"
+ ],
+ "materials": [
+  "bus_blue",
+  "bus_roof",
+  "bus_white",
+  "chrome",
+  "dest_sign",
+  "glass",
+  "grille",
+  "headlight",
+  "indicator",
+  "interior",
+  "interior_light",
+  "interior_lt",
+  "mirror",
+  "plate",
+  "reverse",
+  "rim_dark",
+  "rim_steel",
+  "seat_bus",
+  "stainless",
+  "stanchion",
+  "taillight",
+  "tire",
+  "trim_black",
+  "underbody",
+  "wheelwell"
+ ],
+ "headlights": [
+  [
+   -0.97,
+   0.8,
+   6.145
+  ],
+  [
+   0.97,
+   0.8,
+   6.145
+  ]
+ ],
+ "taillights": [
+  [
+   -1.115,
+   1.25,
+   -6.125
+  ],
+  [
+   1.115,
+   1.25,
+   -6.125
+  ]
+ ],
+ "reference": "40-ft low-floor transit bus (New Flyer XD40 class), MTA blue/white scheme approximated, no logos, neutral destination sign",
+ "file": "bus.glb",
+ "bytes": 1081172
+}

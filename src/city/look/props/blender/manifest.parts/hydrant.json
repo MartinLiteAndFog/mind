@@ -1,0 +1,36 @@
+{
+ "name": "hydrant",
+ "kind": "furniture",
+ "description": "NYC-Hydrant, Standrohr mit zwei Schlauch- und einem Pumpenabgang",
+ "lods": [
+  {
+   "total": 1052
+  },
+  {
+   "total": 476
+  },
+  {
+   "total": 150
+  }
+ ],
+ "lights": [],
+ "boundsM": {
+  "min": [
+   -0.234,
+   0.0,
+   -0.17
+  ],
+  "max": [
+   0.234,
+   0.77,
+   0.22
+  ]
+ },
+ "materials": [
+  "hydrant_body",
+  "hydrant_cap"
+ ],
+ "pivot": "ground, base centre; front faces +Z",
+ "file": "hydrant.glb",
+ "bytes": 58808
+}

@@ -1,0 +1,35 @@
+{
+ "name": "bike_rack",
+ "kind": "furniture",
+ "description": "Fahrradb\u00fcgel (Hump-Form)",
+ "lods": [
+  {
+   "total": 520
+  },
+  {
+   "total": 130
+  },
+  {
+   "total": 76
+  }
+ ],
+ "lights": [],
+ "boundsM": {
+  "min": [
+   -0.51,
+   -0.0021,
+   -0.06
+  ],
+  "max": [
+   0.51,
+   0.8635,
+   0.06
+  ]
+ },
+ "materials": [
+  "pole_dark"
+ ],
+ "pivot": "ground, base centre; front faces +Z",
+ "file": "bike_rack.glb",
+ "bytes": 21572
+}

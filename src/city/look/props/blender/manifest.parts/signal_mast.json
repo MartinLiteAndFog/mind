@@ -1,0 +1,41 @@
+{
+ "name": "signal_mast",
+ "kind": "furniture",
+ "description": "Ampelmast mit 6,1-m-Auslegerarm, verzinkt",
+ "lods": [
+  {
+   "total": 532
+  },
+  {
+   "total": 368
+  },
+  {
+   "total": 176
+  }
+ ],
+ "armTip": [
+  0,
+  5.94,
+  6.12
+ ],
+ "lights": [],
+ "boundsM": {
+  "min": [
+   -0.2772,
+   0.0,
+   -0.2772
+  ],
+  "max": [
+   0.2772,
+   6.66,
+   6.16
+  ]
+ },
+ "materials": [
+  "galvanized",
+  "signal_black"
+ ],
+ "pivot": "ground, base centre; front faces +Z",
+ "file": "signal_mast.glb",
+ "bytes": 45920
+}

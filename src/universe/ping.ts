@@ -1,3 +1,4 @@
+import { musicLocation,isPlaylistPlaying } from './music-location.ts';
 import {onSceneGain,DUCK_ATTACK,DUCK_RELEASE,sceneGain} from './audio-ducking.ts';
 import { tr } from '../core/i18n.ts';
 import { modeName, vt } from './lang.ts';
@@ -80,13 +81,13 @@ class Sound {
   }
   toggle() { this.on = !this.on; localStorage.setItem('mind-universe-ping-sound', this.on ? 'an' : 'aus'); if (this.on) this.unlock(); else void this.ctx?.suspend(); }
   private ready() { const c = this.ctx; return c && this.out && this.on && c.state === 'running' ? c : null; }
-  private tone(f0: number, f1: number, gain: number, dur: number, pan = 0, type: OscillatorType = 'sine', at = 0, attack = 0.012) {
+  private tone(f0: number, f1: number, gain: number, dur: number, pan = 0, type: OscillatorType = 'sine', at = 0, attack = 0.012, destination?:AudioNode) {
     const c = this.ready(); if (!c) return;
     const t = c.currentTime + at, o = c.createOscillator(), g = c.createGain(), p = c.createStereoPanner();
     o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     p.pan.value = Math.max(-1, Math.min(1, pan));
-    o.connect(g); g.connect(p); p.connect(this.out!); o.start(t); o.stop(t + dur + 0.05);
+    o.connect(g); g.connect(p); p.connect(destination??this.out!); o.start(t); o.stop(t + dur + 0.05);
   }
   /** the wave leaves the centre: the hit, then a droning body of brass and steel that slowly closes and sinks */
   wave(back: boolean, dur: number, pitch = 1, hits: number[] = [0], voice: Voice = back ? 'edictum' : 'census') {
@@ -127,16 +128,20 @@ class Sound {
     }
   }
   // ---------- the quiet music of the place, and the beads of the bots at work ----------
-  private horizon: EventHorizon | Ergosphere | null = null; private horizonNear = 0;
+  private horizon: EventHorizon | Ergosphere | null = null; private horizonNear = 0; private horizonBus:GainNode|null=null;
   /** the black hole's own music (event-horizon.ts): near = 0 far away … 1 at the horizon */
   blackHole(near: number) {
     this.horizonNear = near;
     const c = this.ready();
     if (!c) { this.horizon?.update(0, false); return; }
-    // two pieces: Ergosphere (default) and Event Horizon – localStorage 'mind-horizon-song' = '1' plays Event Horizon
-    if (!this.horizon && near > 0.005) this.horizon = localStorage.getItem('mind-horizon-song') === '1' ? new EventHorizon(c, this.out!) : new Ergosphere(c, this.out!);
-    this.horizon?.update(near, true);
+    if(!this.horizon&&near>0.005){
+      this.horizonBus=c.createGain();this.horizonBus.gain.value=0;this.horizonBus.connect(this.out!);
+      this.horizon=localStorage.getItem('mind-horizon-song')==='1'?new EventHorizon(c,this.horizonBus):new Ergosphere(c,this.horizonBus);
+    }
+    this.horizonBus?.gain.setTargetAtTime(near>0.005?1:0,c.currentTime,0.10);
+    this.horizon?.update(near,near>0.005);
   }
+  get musicState(){return {ambient:this.mus?.gain.value??0,horizon:this.horizonBus?.gain.value??0,near:this.horizonNear,context:this.ctx?.state??'none'};}
   private mus: GainNode | null = null; private nextNote = 0; private nextChord = 0; private step = 0; private walk = 4; private lastBead = 0;
   /** one voice of a chord: two soft oscillators a hair apart, swelling in over seconds and leaving as slowly */
   private pad(f: number, gain: number, at: number, pan: number) {
@@ -150,7 +155,7 @@ class Sound {
   music(now: number, on: boolean) {
     const c = this.ready(); if (!c) return;
     if (!this.mus) { const g = c.createGain(), lp = c.createBiquadFilter(); g.gain.value = 0; lp.type = 'lowpass'; lp.frequency.value = 1700; g.connect(lp); lp.connect(this.out!); this.mus = g; this.nextChord = now + 1500; }
-    this.mus.gain.setTargetAtTime(on ? 1 - 0.9 * Math.min(1, this.horizonNear * 1.6) : 0, c.currentTime, 1.5);   // near the black hole its own music takes over
+    this.mus.gain.setTargetAtTime(on ? 1 : 0, c.currentTime, 1.5);   // near the black hole its own music takes over
     if (!on) return;
     if (now >= this.nextChord) {
       this.nextChord = now + 13000 + Math.random() * 3000;
@@ -160,7 +165,7 @@ class Sound {
     this.nextNote = now + 4500 + Math.random() * 7500;
     this.walk = Math.max(0, Math.min(BEADS.length - 1, this.walk + (Math.random() < 0.5 ? -1 : 1) * (1 + Math.floor(Math.random() * 2))));
     const f = BEADS[this.walk], pan = (Math.random() - 0.5) * 0.9;
-    this.tone(f, f, 0.011, 5, pan, 'sine', 0, 0.06); if (Math.random() < 0.4) this.tone(f * 0.6674, f * 0.6674, 0.008, 5, -pan, 'sine', 0.7, 0.08);   // sometimes the fifth below answers
+    this.tone(f, f, 0.011, 5, pan, 'sine', 0, 0.06,this.mus); if (Math.random() < 0.4) this.tone(f * 0.6674, f * 0.6674, 0.008, 5, -pan, 'sine', 0.7, 0.08,this.mus);   // sometimes the fifth below answers
   }
   /** a bot is thinking: one glass bead from its own few notes. Two bots talking: the bead and its answer a fifth above.
    *  crowd = how many are at work: the more, the denser it gets – and each bead a little quieter, so it never gets loud */
@@ -611,7 +616,7 @@ readerBtn.setAttribute('aria-label',readerBtn.title); readerBtn.disabled=readerM
     } catch { say(vt('Keine Verbindung zum Mind-Server.', 'No connection to the Mind server.')); }
   }
   window.addEventListener('hashchange', () => { if (/ping-demo/.test(location.hash) && !demo) setMode(true); });
-  (window as unknown as Record<string, unknown>).universePing = { play, openMenu, work: stageWork, /** the showing "Arbeit": starts it, or stops a running one */ showWork: playWork, mode: (showing: boolean) => setMode(showing), get state() { return { kind: kindOf(ping), demo, phase: ping?.phase ?? null, level: ping?.level ?? 0, running: ping?.running.length ?? 0, done: ping ? Object.keys(ping.done).length : 0, waves: waves.length, sparks: sparks.length, bursts: bursts.length, born: born.length, sound: sound.on, lens: lens ? lens.ok : false }; } };
+  (window as unknown as Record<string, unknown>).universePing = { play, openMenu, work: stageWork, /** the showing "Arbeit": starts it, or stops a running one */ showWork: playWork, mode: (showing: boolean) => setMode(showing), get state() { return { kind: kindOf(ping), demo, phase: ping?.phase ?? null, level: ping?.level ?? 0, running: ping?.running.length ?? 0, done: ping ? Object.keys(ping.done).length : 0, waves: waves.length, sparks: sparks.length, bursts: bursts.length, born: born.length, sound: sound.on, music: sound.musicState, lens: lens ? lens.ok : false }; } };
 
   // ---------- frame ----------
   const v = new THREE.Vector3(), fwd = new THREE.Vector3();
@@ -641,16 +646,15 @@ readerBtn.setAttribute('aria-label',readerBtn.title); readerBtn.disabled=readerM
     last = f; lensOn = false;
     const now = f.now, t = now / 1000;
     legatioResults.frame(f.screen[0],f.screen[1]-Math.max(0,f.screen[3]),f.screen[2]>0,f.w,f.h);
-    // the place plays: a quiet ground, and one glass bead for every thought of a bot at work – more bots, denser, never louder
-    sound.music(now, f.on);
-    // the black hole: the nearer the camera, the fuller its music (distance counted in sizes of the hole, on a log scale)
-    { let near = 0;
-      if (f.blackHole && f.on && f.centreSize && f.centreSize > 0) {
-        const d = Math.hypot(f.camera.position.x - f.P[0], f.camera.position.y - f.P[1], f.camera.position.z - f.P[2]) / f.centreSize;
-        near = 1 - Math.max(0, Math.min(1, Math.log(Math.max(d, HORIZON_FULL) / HORIZON_FULL) / Math.log(HORIZON_ZERO / HORIZON_FULL)));
-        (window as unknown as { __horizon?: object }).__horizon = { d, near };
-      }
-      sound.blackHole(near); }
+    // Original F-sharp-minor generative soundscape, independent of the playlist.
+    const location=musicLocation(), manual=isPlaylistPlaying();
+    let near=0;
+    if(f.on&&location.visiting&&location.enabled&&!manual&&f.centreSize){
+      const d=Math.hypot(f.camera.position.x-f.P[0],f.camera.position.y-f.P[1],f.camera.position.z-f.P[2])/f.centreSize;
+      near=1-Math.max(0,Math.min(1,Math.log(Math.max(d,4)/4)/Math.log(32/4)));
+    }
+    sound.blackHole(near);
+    sound.music(now,f.on&&location.enabled&&!manual&&!location.visiting);
     { const dtS = Math.min(0.1, Math.max(0, (now - beadAt) / 1000)); beadAt = now;
       const busy = ping && (ping.phase === 'hin' || ping.phase === 'zurück') ? 2 : 0, n = work.size + busy;
       if (f.on && n > 0) {
@@ -810,5 +814,18 @@ readerBtn.setAttribute('aria-label',readerBtn.title); readerBtn.disabled=readerM
     if (!lens) return;
     if (lensOn && last?.on) lens.draw(last.camera, fronts, lensMax, last.now / 1000, lensTone); else lens.hide();
   }
-  return { frame, after };
+  // The actual Vox wave also transfers momentum to the disk. Its wake
+  // persists for a few seconds after the fast galactic front has passed.
+  function holeImpulse(now:number, reach:number, centreSize:number, out:THREE.Vector4){
+    out.set(0,0,0,0);
+    if(centreSize<=0)return;
+    for(const w of waves){
+      const age=(now-w.t0)/1000;
+      if(age<0||age>4.5)continue;
+      const front=radius(w,reach,age/w.dur)/centreSize;
+      const strength=(w.back?1.0:w.rings?0.66:0.83)*Math.min(1,age/0.18)*Math.exp(-age*0.85)*(1-THREE.MathUtils.smoothstep(age,3.2,4.5));
+      if(strength>out.z)out.set(front,age,strength,w.back?2:w.rings?1:0);
+    }
+  }
+  return { frame, after, holeImpulse };
 }

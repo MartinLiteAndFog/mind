@@ -24,5 +24,5 @@ function localApi(): Plugin {
 }
 
 export default defineConfig({
-  build: { rollupOptions: { input: { map: 'index.html', universe: 'universe.html' } } },
+  build: { target: 'es2022', rollupOptions: { input: { map: 'index.html', city: 'city.html', universe: 'universe.html' } } },
   plugins: [localApi()], server: { host: '127.0.0.1', allowedHosts: ['.trycloudflare.com'] }, preview: { host: '127.0.0.1' } });

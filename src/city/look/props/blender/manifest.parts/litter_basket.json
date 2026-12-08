@@ -1,0 +1,36 @@
+{
+ "name": "litter_basket",
+ "kind": "furniture",
+ "description": "NYC-Drahtkorb, gr\u00fcn, mit Sack",
+ "lods": [
+  {
+   "total": 2908
+  },
+  {
+   "total": 934
+  },
+  {
+   "total": 44
+  }
+ ],
+ "lights": [],
+ "boundsM": {
+  "min": [
+   -0.31,
+   0.0,
+   -0.31
+  ],
+  "max": [
+   0.31,
+   0.87,
+   0.31
+  ]
+ },
+ "materials": [
+  "basket_green",
+  "liner_black"
+ ],
+ "pivot": "ground, base centre; front faces +Z",
+ "file": "litter_basket.glb",
+ "bytes": 128184
+}

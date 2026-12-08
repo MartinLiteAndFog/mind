@@ -182,3 +182,23 @@ body.embedded #credit { display: none; }
 #card .contact-route .route-hint { opacity:.65; font-size:11px; }
 
 .lbl.orbit-callout {font-size:12px;opacity:1;padding:1px 5px;border-radius:4px;background:color-mix(in srgb,var(--panel) 90%,transparent);text-transform:none;letter-spacing:0;text-shadow:0 1px 3px #000;}
+
+
+/* Touch layout only: keep the desktop HUD and star field unchanged. */
+@media(max-width:700px) and (pointer:coarse){
+  #top{left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));top:calc(env(safe-area-inset-top) + 60px);gap:5px;flex-wrap:wrap;justify-content:center;z-index:3}
+  #top a,#worlds button,#top button{min-height:36px;font-size:12px;padding:5px 8px}
+  #worlds{max-width:100%;overflow-x:auto;min-width:0}
+  #offline{font-size:11px;padding:5px 8px}
+  #card{left:10px;right:10px;top:calc(env(safe-area-inset-top) + 116px);width:auto;max-height:36dvh;overscroll-behavior:contain}
+  body.talking #card{max-height:23dvh}
+  #card .close{min-width:44px;min-height:44px;top:0;right:0}
+  #dock{bottom:calc(env(safe-area-inset-bottom) + 12px);width:calc(100% - 20px)}
+  #q,#talk textarea{font-size:16px}
+  #talk .tmic,#talk .tsend,#mic{min-width:44px;min-height:44px}
+  #talk .tlog{max-height:20dvh;overscroll-behavior:contain}
+  .vox-ui .vox-btn{top:calc(env(safe-area-inset-top) + 8px)}
+  .vox-ui .vox-side{top:calc(env(safe-area-inset-top) + 18px);max-width:calc(50vw - 32px);gap:4px;overflow-x:auto}
+  .vox-ui .vox-pill{padding:0 6px;font-size:9px!important}
+  .vox-ui .vox-menu{top:calc(env(safe-area-inset-top) + 31px)}
+}

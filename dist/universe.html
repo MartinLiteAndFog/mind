@@ -2,18 +2,22 @@
 <html lang="de">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Mind · Universum</title>
   <link rel="icon" href="/favicon.png" />
+  <link rel="manifest" href="/universe.webmanifest" />
+  <link rel="apple-touch-icon" href="/mind-192.png" />
   <meta name="theme-color" content="#03040b" />
-  <script type="module" crossorigin src="/assets/universe-7d7AZqob.js"></script>
-  <link rel="modulepreload" crossorigin href="/assets/i18n-CgP7vUeU.js">
-  <link rel="stylesheet" crossorigin href="/assets/universe-DsNtRIpR.css">
+  <script type="module" crossorigin src="/assets/universe-DYZVvECe.js"></script>
+  <link rel="modulepreload" crossorigin href="/assets/modulepreload-polyfill-B5Qt9EMX.js">
+  <link rel="modulepreload" crossorigin href="/assets/playlist-bEuC3gKx.js">
+  <link rel="stylesheet" crossorigin href="/assets/playlist-CW8AGtli.css">
+  <link rel="stylesheet" crossorigin href="/assets/universe-C0ltFsba.css">
 </head>
 <body>
   <canvas id="sky"></canvas>
   <div id="labels"></div>
-  <nav id="top"><a href="/" id="to-map" title="Zurück zur 2D-Karte – der gewählte Körper bleibt ausgewählt">← Karte</a><div id="worlds" title="Welt wechseln"></div><span id="offline">keine Verbindung</span></nav>
+  <nav id="top"><a href="/" id="to-map" title="Zurück zur 2D-Karte – der gewählte Körper bleibt ausgewählt">← Karte</a><div id="worlds" title="Welt wechseln"></div><a id="to-city" href="/city.html" title="Mind City · Madison Square Park">City</a><button type="button" data-mind-playlist aria-haspopup="dialog">♫ Playlist</button><span id="offline">keine Verbindung</span></nav>
   <aside id="card" hidden></aside>
   <div id="credit"></div>
   <div id="dock">

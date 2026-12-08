@@ -1,10 +1,12 @@
 // Bot runtime: runs a node bot as a local agent process (claude / codex / test).
 // Bots work in data/nodes/<id>/ (own CLAUDE.md / AGENTS.md) and change the graph only via `dg`.
+import { missionPolicy, bureaucracyText, OFFICES, candidates, tournament, defaultLevel, chooseTeam, type AgentCandidate } from './governance.ts';
 import { logEvent, statsText, runsSince, setMessageSource, fmtUsd, readUsageRows, priceRow } from './daylog.ts';
 import { reconcileDay, recordBilling } from './billing.ts';
 import { meterStart, meterFlush, meterMessage, meterResult, meterCodex, meterRequest, runCtx, roundOf, type Round, type Billing } from './usage-meter.ts';
 import { MAX_PAGES, startReadJob, waitReadJob } from './page-reader.ts';
 import { localTools, runLocalTool } from './local-tools.ts';
+import { resolveStrataModel, strataTurn } from './strata.ts';
 import { addLocalContact } from '../core/network-sharing.ts';
 import { askRemote, shareBranch, unshareBranch, leaveShare, hubStatus, setHub, syncShares, connectLink, contacts, removeContact, acceptLink, shareWith } from './hub.ts';
 import { OWNER_ID, OWNER_ALIASES, ownerIdOf, isOwnerId, tr, OWNER } from '../core/i18n.ts';
@@ -771,7 +773,53 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
   const hid = (id: string) => !mandate && hiddenFor(s0, actor, id);
   const gone = (id: string) => ({ code: 404, text: noNodeMsg(id) });
   if (hid(target)) return gone(target);
+  const explicitLevel=nodeById(s0,actor)?.mission?.autonomy;
+  if (!mandate && actor!==OWNER_ID && explicitLevel!==undefined && explicitLevel<3 && ['ok','budget','update','team-start'].includes(cmd)) return {code:403,text:'Delegation benötigt Autonomie A3 oder höher; Rückfrage beim Chef.'};
   switch (cmd) {
+    case 'team-plan': case 'team-start': {
+      const [size0,goal,raw]=args;const size=Number(size0);
+      if(!Number.isInteger(size)||size<1||size>20||!goal?.trim()||goal.length>1200||!raw||raw.length>30000)return {code:400,text:'dg team-plan|team-start <1–20> "<Ziel>" "<JSON-Liste mit id, competence, success, knowledge, efficiency, availability (0–100)>"'};
+      let list:(AgentCandidate & {task?:string})[];try{list=JSON.parse(raw);if(!Array.isArray(list)||list.some(x=>!x||typeof x.id!=='string'))throw Error();}catch{return {code:400,text:'Ungültige Kandidatenliste.'};}
+      const available=list.filter(x=>nodeById(s0,x.id)?.isBot&&!nodeById(s0,x.id)?.remote&&!hiddenFor(s0,actor,x.id)&&x.id!==actor&&chefOfNode(s0,x.id)===actor&&!busy(x.id));
+      const team=chooseTeam(available,size).map(x=>({...x,task:available.find(a=>a.id===x.id)?.task?.trim()}));
+      if(cmd==='team-plan')return {code:200,text:JSON.stringify({goal,team,note:'Bewertungen sind vom Auftraggeber zu belegen; Teamplanung startet keine KI.'},null,2)};
+      if(!mandate&&actor!==OWNER_ID&&(explicitLevel??defaultLevel(s0,actor))<3)return {code:403,text:'Teamstart benötigt A3.'};
+      if(body.depth>=MAX_DEPTH)return {code:429,text:'Maximale Aufruftiefe.'};
+      if(team.some(x=>!x.task||x.task.length>1200)||new Set(team.map(x=>x.task?.toLowerCase())).size!==team.length)return {code:400,text:'Für Teamstart braucht jedes gewählte Mitglied einen eigenen, unterschiedlichen Teilauftrag (JSON-Feld task).'};
+      if(team.length!==size)return {code:409,text:'Nicht genügend verfügbare, berechtigte Kandidaten.'};
+      if(okLeft(s0,actor)<team.length)return {code:429,text:'Bestehendes OK-Budget reicht nicht.'};
+      // Consume daily delegation budget atomically before starting anything; a failed launch is reported, not silently retried.
+      const granted=mutate(st=>{if(okLeft(st,actor)<team.length)return false;const n=nodeById(st,actor)!;const day=okDay();n.okUsed={day,n:(n.okUsed?.day===day?n.okUsed.n:0)+team.length};return true;});
+      if(!granted)return {code:429,text:'OK-Budget inzwischen erschöpft.'};
+      const threadId=rid('team');const launched=[];
+      for(const member of team){try{const r=await startRun({nodeId:member.id,text:'Temporäres Team '+threadId+'. Übergeordnetes Ziel: '+goal+'. Dein Teilauftrag: '+member.task+'. Liefere einen abgegrenzten produktiven Beitrag mit Beleg. Kein externer Versand, keine Orders, Zahlungen, neuen Rechte oder Live-Eingriffe. Stimme dich ohne zusätzliche Läufe über peer-note ab. Team endet mit deinem Bericht.',from:actor,threadId,edgeId:null,depth:body.depth+1,via:'bot'},false);launched.push({node:member.id,runId:r.id,status:r.status});}catch(e){launched.push({node:member.id,error:String(e)});}}
+      return {code:200,text:JSON.stringify({teamId:threadId,goal,launched,budgetCharged:team.length},null,2)};
+    }
+    case 'bureaucracy': case 'buerokratie': {
+      if (!mandate && actor!==OWNER_ID && !Object.hasOwn(OFFICES,actor)) return {code:403,text:'Nur Regierung oder Eigentümer.'};
+      return {code:200,text:bureaucracyText(s0,Number(args[0])||7)};
+    }
+    case 'organization-tournament': {
+      if (!mandate && actor!==OWNER_ID && actor!=='quant' && actor!=='planer' && actor!=='regierung') return {code:403,text:'Kein Mandat.'};
+      return {code:200,text:JSON.stringify({...tournament,candidates},null,2)};
+    }
+    case 'mission': {
+      if (!args.length) return {code:200,text:JSON.stringify(nodeById(s0,target)?.mission??null,null,2)};
+      if (!mandate && actor!==OWNER_ID && chefOfNode(s0,target)!==actor) return {code:403,text:'Mandat setzt nur der direkte Chef oder Eigentümer.'};
+      const [goal,intent,context,level,budget,limits,reporting,success]=args;
+      const autonomy=Number(level);
+      if(args.length!==8||args.some(x=>!x.trim()||x.length>1200)||!Number.isInteger(autonomy)||autonomy<0||autonomy>4) return {code:400,text:'dg --node <id> mission <Ziel> <Absicht> <Kontext> <A0–4 als Zahl> <Budget> <Grenzen> <Bericht> <Erfolg>'};
+      if (!mandate && actor!==OWNER_ID && autonomy>Math.min(3,nodeById(s0,actor)?.mission?.autonomy??3)) return {code:403,text:'Keine Erweiterung der eigenen Autonomie.'};
+      return write(st=>{nodeById(st,target)!.mission={goal,intent,context,autonomy:autonomy as 0|1|2|3|4,budget,limits,reporting,success,by:actor,at:now()};touch(st,target,'bot','Auftragsmandat gesetzt: '+goal);return 'ok: Mandat gesetzt; technische Rechte unverändert.';});
+    }
+    case 'peer-note': {
+      const [to,...rest]=args;const note=rest.join(' ').trim();
+      const publicNode=(id:string)=>[id,...ancestors(s0,id)].every(x=>!nodeById(s0,x)?.private&&!nodeById(s0,x)?.remote);
+      if(!to||to===actor||!note||note.length>1200||!nodeById(s0,to)?.isBot||!publicNode(actor)||!publicNode(to)||body.partner) return {code:400,text:'dg peer-note <lokaler öffentlicher Bot> "<freigegebener Befund, max. 1200 Zeichen>"'};
+      if(s0.botMessages.some(m=>m.from===actor&&m.to===to&&m.text==='[Lagehinweis] '+note)) return {code:200,text:'Bereits geteilt; kein neuer Lauf.'};
+      addMessage({from:actor,to,text:'[Lagehinweis] '+note,threadId:body.thread||rid('thr'),edgeId:null,runId:rid('note'),kind:'vorschlag',via:'bot'});
+      return {code:200,text:'Lagehinweis hinterlegt; kein KI-Lauf gestartet.'};
+    }
     case 'show': {
       const id = args[0] ?? target;
       if (hid(id)) return gone(id);
@@ -851,6 +899,7 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
     case 'update': {
       const to = args[0];
       if (!to || !nodeById(s0, to)?.isBot) return { code: 400, text: tr('dg update <bot-knoten>', 'dg update <bot-node>') };
+      if (!mandate && actor!==OWNER_ID && Object.hasOwn(OFFICES,to)) return {code:409,text:'Verwaltungsamt nur mit konkretem Auftrag starten (dg ask); keine Rundum-Aktualisierung.'};
       if (!descendants(s0, actor).includes(to) && actor !== OWNER_ID) return { code: 403, text: tr(`dg: ${to} ist kein Unterbereich von ${actor}.`, `dg: ${to} is not a sub-area of ${actor}.`) };
       if (body.depth >= MAX_DEPTH) return { code: 429, text: tr(`dg: maximale Tiefe (${MAX_DEPTH}) erreicht – ${to} nicht angestoßen.`, `dg: maximum depth (${MAX_DEPTH}) reached – ${to} not triggered.`) };
       const r = await startRun({ nodeId: to, text: updatePromptFor(s0, to), from: actor, threadId: body.thread, edgeId: null, depth: body.depth + 1, via: 'vorlage', update: true }, false);
@@ -1138,7 +1187,7 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
         recon.push(`- ${d} (UTC): Mind berechnet ${fmtUsd(r.computed)}, Anbieter ${r.billed === null ? 'unbekannt' : '$' + r.billed.toFixed(2) + ' (' + r.source + ')'} → ${r.status}. ${r.note}`);
       }
       const reconText = recon.length ? tr('\n\n## API-Kosten: Abgleich mit der Anthropic-Abrechnung\n', '\n\n## API cost: reconciliation with the Anthropic bill\n') + recon.join('\n') + tr('\nAbrechnung nachtragen: dg abrechnung <JJJJ-MM-TT> <USD> (Betrag aus der Console, Seite Cost, Tag in UTC).', '\nAdd a bill: dg abrechnung <YYYY-MM-DD> <USD>.') : '';
-      return { code: 200, text: statsText(days) + reconText + (stuck.length ? tr(`\n\n## Bots mit Blocker – Läufe seit dem Blocker (laut Protokoll)\n`, `\n\n## Bots with a blocker – runs since the blocker (per log)\n`) + stuck.map((x) => `- ${x}`).join('\n') : '') };
+      return { code: 200, text: statsText(days) + ((mandate || actor===OWNER_ID || Object.hasOwn(OFFICES,actor)) ? '\n\n'+bureaucracyText(s0,days) : '') + reconText + (stuck.length ? tr(`\n\n## Bots mit Blocker – Läufe seit dem Blocker (laut Protokoll)\n`, `\n\n## Bots with a blocker – runs since the blocker (per log)\n`) + stuck.map((x) => `- ${x}`).join('\n') : '') };
     }
     case 'abrechnung': case 'billing': {
       // dg abrechnung <JJJJ-MM-TT> <USD> [notiz] – what Anthropic billed on that UTC day (Console → Cost), owner only
@@ -1524,11 +1573,18 @@ const PY_CACHE_DIRS = () => { const h = homedir(); for (const d of [`${h}/.cache
 const OLLAMA = (process.env.OLLAMA_HOST ?? 'http://127.0.0.1:11434').replace(/\/$/, '').replace(/^(?!https?:)/, 'http://');
 /** Free local bot: an Ollama model on this Mac with read-only tools (web pages, optional web search, files in its realm). It cannot write, send or run commands. */
 export async function localRun(model: string, prompt: string, env: NodeJS.ProcessEnv, onStep: (t: string) => void, cwd: string): Promise<string> {
-  let names: string[];
-  try { names = ((await (await fetch(`${OLLAMA}/api/tags`)).json()) as { models: { name: string }[] }).models.map((m) => m.name); }
-  catch { throw new Error(tr('Ollama läuft nicht (Port 11434) – Ollama starten, dann erneut versuchen.', 'Ollama is not running (port 11434) – start Ollama and try again.')); }
-  const name = names.includes(model) ? model : names.find((n) => /qwen/i.test(n));
-  if (!name) throw new Error(tr('Kein Qwen-Modell in Ollama gefunden – im Terminal: ollama pull qwen3', 'No Qwen model found in Ollama – in the terminal: ollama pull qwen3'));
+  const strata = model === 'strata';
+  let name: string;
+  if (strata) {
+    name = await resolveStrataModel();
+  } else {
+    let names: string[];
+    try { names = ((await (await fetch(`${OLLAMA}/api/tags`)).json()) as { models: { name: string }[] }).models.map((m) => m.name); }
+    catch { throw new Error(tr('Ollama läuft nicht (Port 11434) – Ollama starten, dann erneut versuchen.', 'Ollama is not running (port 11434) – start Ollama and try again.')); }
+    const found = names.includes(model) ? model : names.find((n) => /qwen/i.test(n));
+    if (!found) throw new Error(tr('Kein Qwen-Modell in Ollama gefunden – im Terminal: ollama pull qwen3', 'No Qwen model found in Ollama – in the terminal: ollama pull qwen3'));
+    name = found;
+  }
   const reich: { nodes: string[]; work: string[] } = env.DG_REICH ? JSON.parse(env.DG_REICH) : { nodes: [cwd], work: [] };
   const dirs = [...new Set([...reich.nodes, ...reich.work])];
   const web = !env.DG_SOURCE_CONNECTORS || JSON.parse(env.DG_SOURCE_CONNECTORS).includes('web');
@@ -1545,6 +1601,25 @@ export async function localRun(model: string, prompt: string, env: NodeJS.Proces
     { role: 'user', content: prompt }];
   try {
     for (let round = 0; round < 12; round++) {
+      if (strata) {
+        const turn = await strataTurn(name, messages, round < 11 ? tools : [], ctl.signal);
+        if (!turn.calls.length) {
+          if (!turn.text) throw new Error('Strata returned no answer.');
+          return turn.text;
+        }
+        if (round === 11) throw new Error('Strata exceeded the tool round limit.');
+        messages.push({ role: 'assistant', content: turn.text || null, tool_calls: turn.calls });
+        for (const [i, c] of turn.calls.entries()) {
+          if (ctl.signal.aborted) throw new Error('Strata cancelled.');
+          let args: Record<string, unknown> = {};
+          try { args = JSON.parse(c.function.arguments); } catch { /* malformed arguments */ }
+          const permitted = i < 6 && tools.some(t => t.name === c.function.name);
+          onStep(`${c.function.name}: ${String(args?.query ?? args?.url ?? args?.pfad ?? '').slice(0, 120)}`);
+          const content = permitted ? (await runLocalTool(c.function.name, args || {}, dirs, web)).slice(0, 14000) : 'Tool not permitted or per-round limit reached.';
+          messages.push({ role: 'tool', tool_call_id: c.id, content });
+        }
+        continue;
+      }
       const r = await fetch(`${OLLAMA}/api/chat`, { method: 'POST', signal: ctl.signal, body: JSON.stringify({ model: name, stream: true, messages, options: { num_ctx: 16384 },
         ...(round < 11 ? { tools: tools.map((x) => ({ type: 'function', function: x })) } : {}) }) });
       if (!r.ok || !r.body) throw new Error(`Ollama ${r.status}: ${(await r.text()).slice(0, 200)}`);
@@ -1833,7 +1908,7 @@ Save tokens: read only what you really need for this task. No precautionary sear
   // sending (mail, sharing Drive, invitations): permanently allowed or this run is an OK from the owner/chief
   const mailAllowed = node.agentProfile?.mailSend === 'immer' || (isOk && !a.viaConnector);
   const giver = a.from === OWNER_ID ? OWNER() : a.from.startsWith('partner:') ? a.from.slice(8) : tr(`deinem Chef „${nodeById(s, a.from)?.title ?? a.from}“`, `your chief "${nodeById(s, a.from)?.title ?? a.from}"`);
-  if (a.nodeId === 'regierung' && a.update && !a.brief) a = {...a,text:a.text + voxAuditPrompt()};
+  if (a.nodeId === 'regierung' && a.update && !a.brief) a = {...a,text:a.text + voxAuditPrompt() + '\nVerwaltungsaufwand: dg bureaucracy 7 (reine Code-Auswertung, keine weiteren Prüf-Bots starten).'};
   const askText = a.brief ? tr(`Kurze Rückfrage von ${OWNER()} aus seinem Cockpit zu deinem „Bei OK“ („${node.okNext?.text ?? '–'}“):\n${a.text}\n\nAntworte knapp in 1–2 kurzen Sätzen, ohne Überschriften. Führe nichts aus, außer ${OWNER()} erlaubt es ausdrücklich in dieser Rückfrage. Ändert sich dadurch dein nächster Schritt, ende mit der neuen Zeile „Bei OK werde ich: …“.`, `Short follow-up question from ${OWNER()} in their cockpit about your "On OK" ("${node.okNext?.text ?? '–'}"):\n${a.text}\n\nAnswer briefly in 1–2 short sentences, without headings. Do not execute anything unless ${OWNER()} explicitly allows it in this follow-up. If your next step changes as a result, end with the new line "On OK I will: …".`) : isOk ? tr(`OK – Freigabe von ${giver}. Führe jetzt deine angekündigte nächste Handlung aus: „${node.okNext?.text ?? '(nicht festgelegt – wähle den nächsten sinnvollen Schritt deines Bereichs)'}“. Höre danach nicht auf: Arbeite die Folgeschritte, die sich daraus ergeben und keine Freigabe brauchen, gleich mit ab, bis das Arbeitspaket fertig ist oder du an eine echte Grenze kommst. Danach kurz berichten, was erledigt ist.`, `OK – approval from ${giver}. Now carry out your announced next action: "${node.okNext?.text ?? '(not set – choose the next sensible step of your area)'}". Do not stop there: also work through the follow-up steps that result from it and need no approval, until the work package is done or you hit a real boundary. Then briefly report what is done.`) : a.text;
   const subs = subBots(s, a.nodeId);
   const okInfo = subs.length ? tr(` Dein OK-Budget heute: ${okLeft(s, a.nodeId)} von ${okQuota(s, a.nodeId)}. Unter-Bots und ihr „Bei OK“: \`dg oks\`; Freigabe: \`dg ok <bot>\` (nur wenn es sich lohnt); Budget verteilen: \`dg budget <bot> <n>\`.`, ` Your OK budget today: ${okLeft(s, a.nodeId)} of ${okQuota(s, a.nodeId)}. Sub-bots and their "On OK": \`dg oks\`; approval: \`dg ok <bot>\` (only when worthwhile); distribute budget: \`dg budget <bot> <n>\`.`) : '';
@@ -1850,7 +1925,7 @@ This node stands for the person ${mem.name}. When ${OWNER()} gives you a convers
   // Include only references attached to this node, never inject private data from other branches.
   const sourceRefs = !a.partnerShare ? selectedIds.filter(id => node.sourceIds.includes(id)).map(id => s.sources.find(x => x.id === id)).filter(x => x != null).map(x => `- ${x.title}${x.link ? ' · ' + x.link : ''}${x.path ? ' · ' + x.path : ''}`).join('\n') : '';
   const sourceNote = tr(`\n\nQuellenauswahl dieses Bots: ${sources.join(', ') || 'keine externen Connectoren'}. Verwende keine nicht ausgewählten Connectoren, auch nicht über Bash. ${sourceRefs ? 'Ausgewählte Knotenquellen:\n' + sourceRefs : 'Keine ausgewählten Knotenquellen zum Einfügen.'}`, `\n\nSource selection for this bot: ${sources.join(', ') || 'no external connectors'}. Do not use unselected connectors, including through Bash. ${sourceRefs ? 'Selected node sources:\n' + sourceRefs : 'No selected node sources to include.'}`);
-  const base = `${zepCtx ? tr(`Gedächtnis (Zep) zu ${mem!.name} und euren Absprachen:\n${zepCtx}\n\n`, `Memory (Zep) of ${mem!.name} and your agreements:\n${zepCtx}\n\n`) : ''}${buildPrompt(s, a.nodeId, a.from, askText, a.about ?? null, !session)}${instr}\n\n${accessNote}${readNote}${memNote}${okRule}${sourceNote}${closing}`;
+  const base = `${zepCtx ? tr(`Gedächtnis (Zep) zu ${mem!.name} und euren Absprachen:\n${zepCtx}\n\n`, `Memory (Zep) of ${mem!.name} and your agreements:\n${zepCtx}\n\n`) : ''}${buildPrompt(s, a.nodeId, a.from, askText, a.about ?? null, !session)}${instr}\n\n${accessNote}${readNote}${memNote}${okRule}${missionPolicy(s,a.nodeId)}${sourceNote}${closing}`;
   let newSession: string | null = null;
   let usedLabel = label(chair);
 
@@ -1945,11 +2020,11 @@ export function botsIn(s: GraphState, id: string, scope: 'self' | 'next' | 'zone
   if (scope === 'next') return below.filter((x) => !ancestors(s, x).some((a) => a !== id && below.includes(a))).filter(runnable);
   return [id, ...below].filter(runnable);
 }
-export function okCascade(nodeId: string, scope: 'self' | 'next' | 'zone') {
+export function okCascade(nodeId: string, scope: 'self' | 'next' | 'zone', automatic = false) {
   const s = normalize(readState() ?? starterState());
   const all = botsIn(s, nodeId, scope);
   if (pingBusy()) return { started: [] as string[], skipped: all, reason: 'Vox läuft; separate Kaskade gesperrt.' };
-  const go = all.filter((x) => nodeById(s, x)?.okNext && !busy(x));
+  const go = all.filter((x) => nodeById(s, x)?.okNext && !busy(x) && (!automatic || (!Object.hasOwn(OFFICES,x) && !/^(nichts|nothing|keine aktion|no action)[.!]?$/i.test(nodeById(s,x)!.okNext!.text.trim()))));
   for (const x of go) enqueue(s, x, 'OK', 'text');
   pump();
   return { started: go, skipped: all.filter((x) => !go.includes(x)) };
@@ -1970,9 +2045,9 @@ function enqueue(s: GraphState, x: string, text: string, via: BotMessage['via'])
   queue.push(run);
 }
 /** Bots without an "On OK" set it with a short run (change nothing else). */
-export function fillOk(nodeId: string) {
+export function fillOk(nodeId: string, automatic = false) {
   const s = normalize(readState() ?? starterState());
-  const all = botsIn(s, nodeId, 'zone').filter((x) => !nodeById(s, x)?.okNext && !busy(x));
+  const all = botsIn(s, nodeId, 'zone').filter((x) => !nodeById(s, x)?.okNext && !busy(x) && (!automatic || !Object.hasOwn(OFFICES,x)));
   if (pingBusy()) return { started: [] as string[], reason: 'Vox läuft; separate Sammelabfrage gesperrt.' };
   const q = tr(`Kurzer Auftrag von ${OWNER()}: Lege dein „Bei OK“ fest. Prüfe dafür knapp deinen Stand (\`dg show\`, offene Punkte, Kurzlage) und wähle das nächste größere Arbeitspaket deines Bereichs oder die nächste Handlung, die wirklich eine Freigabe braucht (kein reiner Lese- oder Prüfschritt – solche erledigst du ohne OK). Ändere sonst nichts. Antworte in 1–2 Sätzen und ende mit der Zeile „Bei OK werde ich: <max. 8 Wörter>“.`, `Short task from ${OWNER()}: set your "On OK". To do so, briefly check your status (\`dg show\`, open points, short status) and choose the next larger work package of your area or the next action that really needs approval (not a pure reading or checking step – you do those without OK). Change nothing else. Answer in 1–2 sentences and end with the line "On OK I will: <max. 8 words>".`);
   for (const x of all) enqueue(s, x, q, 'vorlage');
@@ -2146,9 +2221,11 @@ export function pingBack(): { ok: boolean; text: string } {
     if (hasChief && !['ok', 'unverändert'].includes(p.done[chef!] ?? '')) { p.skipReasons![x] = 'Chef nicht erfolgreich gelaufen: ' + chef; return null; }
     const subs = subBots(st, x).filter(id => eligible.has(id));
     const assignment = hasChief ? edictAssignment(p.replies[chef!] ?? '', x) : '';
-    if (hasChief && !subs.length && !assignment) { p.skipReasons![x] = 'Kein Auftrag vom Chef'; return null; }
+    if (hasChief && !assignment && (!subs.length || Object.hasOwn(OFFICES,x))) { p.skipReasons![x] = 'Kein Auftrag vom Chef'; return null; }
     // The supervisor decides which specialist runs; honor their existing daily delegation budget.
     if (hasChief && assignment) {
+      const chefMandate=nodeById(st,chef!)?.mission;
+      if(chefMandate&&chefMandate.autonomy<3){p.skipReasons![x]='Chef-Mandat erlaubt keine Delegation';return null;}
       if (okLeft(st, chef!) < 1) { p.skipReasons![x] = 'Auftrag offen: OK-Budget des Chefs erschöpft'; return null; }
       mutate(ss => {
         const cn = nodeById(ss, chef!)!;
@@ -2172,7 +2249,7 @@ export function pingBack(): { ok: boolean; text: string } {
       assignment ? 'Konkreter Auftrag deines Chefs: ' + assignment : '',
       why.length ? 'Neue Vorgaben seit dem Census:\n' + why.join('\n') : '',
       'Bestehende Rechte, Budgets und die Vorbehalte des Nutzers gelten weiter. Edictum allein ist keine Freigabe für Zahlungen, Orders, Versand, Löschen, Live-Systeme oder andere ausdrücklich vorbehaltene Handlungen. Arbeite an zulässigen Teilen weiter und melde echte Blocker.',
-      subs.length ? 'Entscheide als Chef, welche direkten Unter-Bots wirklich arbeiten sollen. Du hast noch ' + Math.max(0, okLeft(st, x)) + ' OKs. Schreibe für jeden beauftragten Bot genau eine eigene Zeile: AUFTRAG <exakte ID>: <konkretes Ziel und Handlung>. Keine Auftragszeile für untätige Bots. Untergeordnete Manager koordinieren ihre Bereiche auch ohne besonderen Auftrag. Die Maschine startet die ausgewählten Bots erst auf der nächsten Ebene; rufe sie nicht selbst mit dg ok, dg ask, dg update oder dg vox auf. Direkte Unter-Bots:\n' + roster : 'Führe den eigenen Auftrag aus; starte keine weiteren Bots.',
+      subs.length ? 'Entscheide als Chef, welche direkten Unter-Bots wirklich arbeiten sollen. Du hast noch ' + Math.max(0, okLeft(st, x)) + ' OKs. Schreibe für jeden beauftragten Bot genau eine eigene Zeile: AUFTRAG <exakte ID>: <konkretes Ziel und Handlung>. Keine Auftragszeile für untätige Bots. Fachmanager koordinieren ihre Bereiche bei Bedarf; Regierungsämter laufen nur bei konkretem Auftrag. Keine Aufträge zum bloßen Weiterreichen oder Prüfen ohne Nutzen. Die Maschine startet die ausgewählten Bots erst auf der nächsten Ebene; rufe sie nicht selbst mit dg ok, dg ask, dg update oder dg vox auf. Direkte Unter-Bots:\n' + roster : 'Führe den eigenen Auftrag aus; starte keine weiteren Bots.',
       'Berichte kurz: tatsächliches Ergebnis mit Beleg, Fortschritt zum Ziel, verbleibender Blocker, nächster Schritt. Halte den Knoten aktuell.'
     ].filter(Boolean).join('\n\n');
   };
@@ -2293,8 +2370,8 @@ export function setAuto(on: boolean, nodeId?: string, idleHours?: number) {
     if (!auto.on) return;
     if (auto.idleHours > 0 && Date.now() - auto.lastActive > auto.idleHours * 3_600_000) { auto.on = false; auto.stopReason = tr(`nach ${auto.idleHours} h ohne Aktivität gestoppt`, `stopped after ${auto.idleHours} h without activity`); if (auto.timer) clearInterval(auto.timer); auto.timer = null; return; }
     if (queued() > 0 || pingBusy()) return;
-    fillOk(auto.nodeId);
-    const r = okCascade(auto.nodeId, 'zone');
+    fillOk(auto.nodeId,true);
+    const r = okCascade(auto.nodeId, 'zone',true);
     auto.oks += r.started.length;
   };
   auto.timer = setInterval(tick, 15_000);
