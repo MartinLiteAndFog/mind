@@ -22,11 +22,11 @@ def pw(pts, y):
 def wheel(name, r, width, rim_r, lod, style='alloy'):
     """Ein Rad im Ursprung, Achse entlang X, Außenseite bei +X (Bau-Rahmen)."""
     a = Asset(name)
-    seg = [48, 20, 10][lod]
+    seg = [48, 14, 10][lod]
     w = width
     if lod == 2:
-        a.add(lathe([(rim_r, -w / 2), (r - .02, -w / 2), (r, -w / 2 + .03), (r, w / 2 - .03), (r - .02, w / 2), (rim_r, w / 2)], 10), 'tire')
-        a.add(lathe([(rim_r, w / 2 - .01), (rim_r * .5, w / 2 - .04), (0, w / 2 - .03)], 10), 'rim_steel' if style == 'steel' else 'rim_alloy')
+        a.add(lathe([(rim_r, -w / 2), (r, -w / 2 + .03), (r, w / 2 - .03), (rim_r, w / 2)], 8), 'tire')
+        a.add(lathe([(rim_r, w / 2 - .01), (0, w / 2 - .04)], 8), 'rim_steel' if style == 'steel' else 'rim_alloy')
         ob = a.to_object(name, 50)
         ob.data.transform(R('Y', pi / 2))
         return ob
@@ -48,7 +48,7 @@ def wheel(name, r, width, rim_r, lod, style='alloy'):
     a.add(bm, 'tire')
     rimmat = {'alloy': 'rim_alloy', 'steel': 'rim_steel', 'dark': 'rim_dark'}[style]
     # Felgenbett, Horn und Schüssel
-    rs = [36, 16, 8][lod]
+    rs = [36, 12, 8][lod]
     a.add(lathe([(rim_r - .004, -w / 2 + .02), (rim_r - .004, w / 2 - .03), (rim_r + .012, w / 2 - .012), (rim_r + .006, w / 2 + .002), (rim_r - .012, w / 2 - .004)], rs), rimmat)
     # Bremsscheibe/Rückwand gegen Durchblick
     a.add(cyl(rim_r - .01, rim_r - .01, .01, rs), 'rim_dark', T(0, 0, -.02))

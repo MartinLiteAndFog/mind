@@ -1,3 +1,4 @@
+import { answerOf } from '../core/answer.ts';
 import {activityLabel} from '../core/activity-label.ts';
 import { voxVocabulary, setVoxVocabulary, voxText } from '../core/vox-names.ts';
 import { ANTHROPIC_MODELS } from '../core/anthropic-models.ts';
@@ -2057,6 +2058,13 @@ async function reachPerson(id:string,kind:string,edit=false){
   const url=mail?'mailto:'+value:kind==='whatsapp'?'https://wa.me/'+digits.replace(/^\+/,'').replace(/^00/,''):kind==='sms'?'sms:'+digits:'tel:'+digits;
   if(kind==='whatsapp')window.open(url,'_blank','noopener');else location.href=url;
 }
+const popBack = () => { try { return localStorage.getItem('mind-pop-back') === '1'; } catch { return false; } };
+/** What this node needs from the owner right now, first in the window; everything else is backstage. */
+function popFocusHtml(n: GraphNode) {
+  const b = n.blocker; if (!b) return '';
+  const q = (b.question?.trim() || b.text).replace(/^Anfrage:\s*/i, '').replace(/\s(Empfehlung|Recommendation):\s[\s\S]*$/i, '');
+  return `<div class="pfocus"><span class="pf-l">${tr('Braucht dich', 'Needs you')}</span><div class="pf-q">${esc(q)}</div><span class="pf-main" data-a="ck-at" title="${tr('Im Cockpit beantworten', 'Answer in the cockpit')}">${tr('Beantworten', 'Answer')}</span></div>`;
+}
 function renderPop() {
   if ((document.activeElement as HTMLElement | null)?.classList.contains('rename')) return; // renaming in progress
   const pop = $('pop');
@@ -2076,14 +2084,17 @@ function renderPop() {
     if (!n) { sel = null; pop.hidden = true; return; }
     if(showsProfile(n.id))html=personProfileHtml(n);else html = `${n.isBot ? modelHead(n.id) : `<div class="mhead"><span class="ttl" data-rename="${esc(n.id)}" title="${tr('Doppelklick: umbenennen', 'Double-click: rename')}">${esc(n.title)}</span>${chefOf(n.id) && !n.remote ? `<i class="eff">· ${tr('Chef', 'Boss')}: ${esc(nodeById(s, chefOf(n.id)!)?.title)}</i>` : ''}<span class="sp"></span><span class="ic act" data-a="mkbot" title="${tr('Agent für diesen Knoten anlegen', 'Create an agent for this node')}">+</span><span class="ic" data-a="big" title="${big ? tr('Verkleinern', 'Make smaller') : tr('Groß ansehen', 'View large')}">${big ? '⤡' : '⤢'}</span><span class="ic" data-a="nmenu" title="${tr('Mehr', 'More')}">⋯</span><span class="ic" data-a="min" title="${minimized ? tr('Wieder öffnen', 'Reopen') : tr('Minimieren', 'Minimize')}">${minimized ? '▢' : '–'}</span><span class="ic" data-a="close" title="${tr('Schließen (Esc)', 'Close (Esc)')}">×</span></div>`}
       <button class="focus-action" data-a="focus-path">${tr(focusId===n.id?'Fokus aufheben':'Pfad fokussieren',focusId===n.id?'Exit focus':'Focus path')}</button>
-      ${bestHtml(n.id)}
+      ${popFocusHtml(n)}
       ${n.isBot ? okLineHtml(n.id) : ''}
+      ${bestHtml(n.id)}
+      <div class="pback-t${popBack() ? ' on' : ''}" data-a="pop-back" title="${tr('Kurzlage, Stand, Entscheidungen, Dateien, Archiv', 'Short status, summary, decisions, files, archive')}">Backstage</div>
       ${n.isBot ? modelMenuHtml(n.id) : ''}
       ${nodeMenuHtml(n.id, !!n.isBot)}
       ${childInput ? `<div class="row"><input id="child-title" placeholder="${tr('Name des Unterknotens ↵', 'Name of the sub-node ↵')}"></div>` : ''}
       <div class="body">${n.remote ? mirrorHtml(n) : ''}<div class="mini" data-a="totop" title="${tr('Zur Kurzlage', 'To the short status')}">${miniLine(n.id)}</div>${linkAskHtml(n.id)}${todosHtml(n.id, !!n.isBot)}${detailsHtml(n)}${archiveHtml(n)}</div>
       ${n.isBot || n.remote ? `<div class="foot"><div class="livebar" id="livebar" hidden></div><div class="row ask"><input id="prompt" placeholder="${n.remote ? tr(`Nachricht an den Bot bei ${esc(n.remote.origin)}…`, `Message to the bot at ${esc(n.remote.origin)}…`) : tr(`Mit ${esc(n.title)} sprechen…`, `Talk to ${esc(n.title)}…`)}" autocomplete="off"><span class="ic" data-a="mic" id="mic" title="${tr('Spracheingabe', 'Voice input')}">🎤</span><span class="ic send" data-a="send" title="${tr('Senden (Enter)', 'Send (Enter)')}">↑</span></div></div>`
         : chefOf(n.id) ? `<div class="foot"><div class="livebar" id="livebar" hidden></div><div class="row ask"><input id="prompt" placeholder="${tr(`Frage zu ${esc(n.title)} an ${esc(nodeById(s, chefOf(n.id)!)?.title)}…`, `Question about ${esc(n.title)} to ${esc(nodeById(s, chefOf(n.id)!)?.title)}…`)}" autocomplete="off"><span class="ic" data-a="mic" id="mic" title="${tr('Spracheingabe', 'Voice input')}">🎤</span><span class="ic send" data-a="send" title="${tr('Senden (Enter)', 'Send (Enter)')}">↑</span></div></div>` : ''}`;
+    pop.classList.toggle('focus', !popBack() && !showsProfile(n.id));
     pop.classList.toggle('big', big && !minimized);
     pop.classList.toggle('min', minimized);
   } else {
@@ -2233,6 +2244,9 @@ let ownerChat = false;
 function openCockpit() {
   loadCleanup(); renderCockpit(); $('cockpit').hidden = false; }
 let cockpitSig = '';
+let ckAt = '', ckIdx = 0, ckMore = false; // focus view: the one matter shown, its position, its fold-out
+const ckBack = () => { try { return localStorage.getItem('mind-ck-back') === '1'; } catch { return false; } };
+function ckStep(d: number) { const ids = S().nodes.filter((n) => n.blocker).sort((a, b) => a.blocker!.at.localeCompare(b.blocker!.at)).map((n) => n.id); if (ids.length < 2) return; const i = Math.max(0, ids.indexOf(ckAt)); ckAt = ids[(i + d + ids.length) % ids.length]; ckMore = false; cockpitSig = ''; renderCockpit(); }
 function renderCockpit() {
   const s = S();
   const r = root(s);
@@ -2242,7 +2256,7 @@ function renderCockpit() {
   const running = liveRuns.filter((x) => x.status === 'läuft');
   const msgsOf = (id: string) => s.botMessages.filter((m) => m.threadId === ckThread(id));
   const lastOkAns = (id: string) => { const q = [...s.botMessages].reverse().find((m) => m.from === OWNER_ID && m.to === id && m.text === 'OK'); return q ? s.botMessages.find((m) => m.runId === q.runId && m.from === id && m.kind !== 'frage') ?? null : null; };
-  const sig = JSON.stringify([blockers.map((b) => [b.id, b.blocker]), oks.map((b) => [b.id, b.okNext?.text, lastOkAns(b.id)?.id, msgsOf(b.id).length]), running.map((x) => x.id), autoSt, [...askOpen], [...ansOpen], [...blkEdit], (() => { try { return localStorage.getItem('mind-ck-rest'); } catch { return ''; } })()]);
+  const sig = JSON.stringify([blockers.map((b) => [b.id, b.blocker]), oks.map((b) => [b.id, b.okNext?.text, lastOkAns(b.id)?.id, msgsOf(b.id).length]), running.map((x) => x.id), autoSt, [...askOpen], [...ansOpen], [...blkEdit], (() => { try { return localStorage.getItem('mind-ck-rest'); } catch { return ''; } })(), ckAt, ckMore, ckBack()]);
   if (sig === cockpitSig && $('cockpit').innerHTML) return;
   cockpitSig = sig;
   const keep = new Map<string, string>(); $('cockpit').querySelectorAll<HTMLInputElement>('input[id]').forEach((i) => keep.set(i.id, i.value));
@@ -2271,13 +2285,34 @@ function renderCockpit() {
           ${ans && !st ? `<div class="ans${ansOpen.has(n.id) ? ' open' : ''}" data-c="ans" data-id="${esc(n.id)}" title="${esc(ans.at.slice(11, 16))} – ${tr('klicken zum', 'click to')} ${ansOpen.has(n.id) ? tr('Einklappen', 'collapse') : tr('Aufklappen', 'expand')}">↳ ${esc(ansOpen.has(n.id) ? ans.text.replace(/\*\*/g, '') : firstBit(ans.text))}</div>` : ''}
           ${askOpen.has(n.id) ? miniChat(n.id, n.title) : ''}</div>`;
   };
+  // Focus view: one matter at a time, switch through; everything else lives backstage.
+  { const i = blockers.findIndex((b) => b.id === ckAt); ckIdx = i >= 0 ? i : Math.min(ckIdx, Math.max(0, blockers.length - 1)); ckAt = blockers[ckIdx]?.id ?? ''; }
+  const back = ckBack();
+  const focus = () => {
+    const n = blockers[ckIdx]; if (!n) return `<div class="cfocus none"><div class="cf-q">${tr('Nichts braucht dich.', 'Nothing needs you.')}</div><div class="cf-src">${running.length ? tr(`${running.length} Läufe arbeiten von selbst.`, `${running.length} runs are working on their own.`) : tr('Kein Bot wartet auf dich.', 'No bot is waiting for you.')}</div></div>`;
+    const full = (n.blocker!.question?.trim() || n.blocker!.text).replace(/^Anfrage:\s*/i, ''), cut = full.search(/\s(Empfehlung|Recommendation):\s/i);
+    const q = cut > 0 ? full.slice(0, cut) : full, rec = n.blocker!.recommendation?.trim() || (cut > 0 ? full.slice(cut).replace(/^\s(Empfehlung|Recommendation):\s*/i, '') : '');
+    const ed = blkEdit.has(n.id), isBot = !!n.isBot, id = esc(n.id), many = blockers.length > 1;
+    // A decision ("Darf/Soll …?") gets its answer on the button; work for the owner's own hands keeps "Erledigt".
+    const { decision, plain, short, other } = answerOf(n.blocker, q, rec, isBot, tr('Ja', 'Yes'), tr('Nein', 'No'));
+    return `<div class="cfocus"><div class="cf-src"><span data-c="go" data-id="${id}" title="${tr('Zum Knoten springen', 'Jump to node')}">${esc(n.title)}</span>${path(n.id) ? ` · ${esc(path(n.id))}` : ''}</div>
+      ${ed ? `<div class="mrow cf-edit"><input id="blk-${id}" data-blk="${id}" value="${esc(n.blocker!.text)}" autocomplete="off"><span data-c="blksave" data-id="${id}" title="${tr('Speichern (Enter)', 'Save (Enter)')}">✓</span></div>` : `<div class="cf-q">${esc(q)}</div>${rec && (!decision || plain) ? `<div class="cf-rec"><span>${tr('Empfehlung', 'Recommendation')}</span>${esc(rec)}</div>` : ''}`}
+      ${!decision && n.blocker!.kind === 'handarbeit' && n.blocker!.answer ? `<div class="cf-hint">${esc(n.blocker!.answer)}</div>` : ''}<div class="cf-act">${decision
+        ? `<span class="cf-main${busy(n.id) ? ' off' : ''} okbtn" data-c="blkans" data-a="rec" data-id="${id}" data-say="${esc(short)}" title="${esc(rec)}">${busy(n.id) ? '…' : esc(short)}</span><span class="cf-sec" data-c="blkans" data-a="other" data-id="${id}" data-say="${esc(other)}">${esc(other)}</span><span class="cf-sec${askOpen.has(n.id) ? ' on' : ''}" data-c="ask" data-id="${id}">${tr('Anders', 'Other')}</span>`
+        : isBot ? `<span class="cf-main${busy(n.id) ? ' off' : ''} okbtn" data-c="blkdone" data-id="${id}" title="${tr('Erledigt – Blocker schließen und der Bot macht weiter', 'Done – close the blocker and the bot carries on')}">${busy(n.id) ? '…' : tr('Erledigt', 'Done')}</span><span class="cf-sec${askOpen.has(n.id) ? ' on' : ''}" data-c="ask" data-id="${id}">${tr('Rückfrage', 'Ask back')}</span>` : `<span class="cf-main" data-c="blkdrop" data-id="${id}">${tr('Erledigt', 'Done')}</span>`}${many ? `<span class="cf-sec" data-c="cknext" title="${tr('Nächstes Anliegen (→)', 'Next matter (→)')}">${tr('Später', 'Later')}</span>` : ''}<span class="sp"></span><span class="cf-sec${ckMore ? ' on' : ''}" data-c="ckmore" title="${tr('Weitere Möglichkeiten', 'More options')}">${tr('Mehr', 'More')}</span></div>
+      ${decision && !plain && !ckMore ? `<div class="cf-hint">${tr('Empfohlen vom Bot · Begründung unter „Mehr“', 'Recommended by the bot · reasoning under "More"')}</div>` : ''}${decision && !plain && ckMore && rec ? `<div class="cf-rec"><span>${tr('Empfehlung', 'Recommendation')}</span>${esc(rec)}</div>` : ''}
+      ${ckMore ? `<div class="cf-more"><span class="ib" data-c="blkedit" data-id="${id}">${tr('Text bearbeiten', 'Edit text')}</span><span data-c="go" data-id="${id}">${tr('Zum Knoten', 'To the node')}</span>${isBot ? `<span data-c="blkdrop" data-id="${id}" title="${tr('Blocker schließen, ohne dem Bot etwas zu sagen', 'Close the blocker without telling the bot')}">${tr('Still schließen', 'Close silently')}</span>` : ''}<span class="cf-when">${esc(n.blocker!.at.slice(5, 16).replace('T', ' '))}${n.blocker!.by ? ` · ${esc(n.blocker!.by)}` : ''}</span></div>` : ''}
+      ${askOpen.has(n.id) ? miniChat(n.id, n.title) : ''}
+      ${many ? `<div class="cf-pips"><span class="cf-arrow" data-c="ckprev" title="${tr('Vorheriges (←)', 'Previous (←)')}">‹</span>${blockers.map((b, i) => `<i class="${i === ckIdx ? 'on' : ''}" data-c="ckgoto" data-id="${esc(b.id)}" title="${esc(b.title)}"></i>`).join('')}<span class="cf-arrow" data-c="cknext" title="${tr('Nächstes (→)', 'Next (→)')}">›</span><span class="cf-count">${ckIdx + 1} / ${blockers.length}</span></div>` : ''}</div>`;
+  };
   const ckBig = (() => { try { return localStorage.getItem('mind-ck-big') === '1'; } catch { return false; } })();
   const ckSize = (() => { try { const v = JSON.parse(localStorage.getItem('mind-ck-size') ?? 'null') as { w: number; h: number } | null; return v && v.w >= 300 && v.h >= 200 ? v : null; } catch { return null; } })();
   $('cockpit').innerHTML = `<div class="cwrap${ckBig ? ' big' : ckSize ? ' sized' : ''}" style="${!ckBig && ckSize ? `width:${ckSize.w}px;height:${ckSize.h}px` : ''}">
-    <div class="rtop"><h2>Cockpit</h2><span class="sp"></span><span class="cbtn" data-c="cleanup" title="${tr('Zusammenfassungen und Kurzlagen verdichten, Erledigtes schließen, Doppeltes zusammenführen – mit Vorschau', 'Condense summaries and short status, close finished items, merge duplicates – with preview')}">🧹 ${tr('Aufräumen', 'Tidy up')}</span>${ckSize && !ckBig ? `<span class="ic sm" data-c="resetsize" title="${tr('Größe zurücksetzen', 'Reset size')}">↺</span>` : ''}<span class="ic" data-c="big" title="${ckBig ? tr('Verkleinern', 'Make smaller') : tr('Groß ansehen', 'View large')}">${ckBig ? '⤡' : '⤢'}</span><span class="cbtn sm" data-c="mchat" title="${tr(`Chat mit deinem ${OWNER()}-Bot öffnen`, `Open chat with your ${OWNER()} bot`)}">Chat</span><span class="ic" data-c="close" title="${tr('Schließen (Esc)', 'Close (Esc)')}">×</span></div>
+    <div class="rtop"><h2>Cockpit</h2><span class="sp"></span><span class="cf-sec${back ? ' on' : ''}" data-c="ckback" title="${tr('Bei OK, Autorun, Aufräumen und Werkzeuge', 'On OK, autorun, tidy up and tools')}">Backstage</span><span class="ic" data-c="close" title="${tr('Schließen (Esc)', 'Close (Esc)')}">×</span></div>
+    ${focus()}
+    <div class="cback"${back ? '' : ' hidden'}>
+    <div class="cf-tools"><span data-c="refresh-blockers" title="${tr('Alle Bots kurz fragen, ob sie dich brauchen', 'Briefly ask all bots whether they need you')}">${tr('Neu einholen', 'Collect again')}</span><span data-c="cleanup" title="${tr('Zusammenfassungen und Kurzlagen verdichten, Erledigtes schließen, Doppeltes zusammenführen – mit Vorschau', 'Condense summaries and short status, close finished items, merge duplicates – with preview')}">${tr('Aufräumen', 'Tidy up')}</span><span data-c="mchat" title="${tr(`Chat mit deinem ${OWNER()}-Bot öffnen`, `Open chat with your ${OWNER()} bot`)}">Chat</span><span data-c="big">${ckBig ? tr('Verkleinern', 'Make smaller') : tr('Groß ansehen', 'View large')}</span>${ckSize && !ckBig ? `<span data-c="resetsize">${tr('Größe zurücksetzen', 'Reset size')}</span>` : ''}</div>
     ${cleanReady() ? `<div class="csec"><div class="clabel">${tr('Aufräumen', 'Tidy up')} <b>${clean!.preview!.items.filter((x) => !(clean!.preview!.appliedIds ?? []).includes(x.id)).length}</b><span class="sp"></span><span class="cbtn" data-c="cleanup">${tr('Vorschau ansehen', 'View preview')}</span></div></div>` : ''}
-    <div class="csec"><div class="clabel">${tr('Wo du gebraucht wirst', 'Where you are needed')} <b>${blockers.length}</b><span class="sp"></span><span class="cbtn" data-c="refresh-blockers" title="${tr('Alle Bots kurz fragen, ob sie dich brauchen', 'Briefly ask all bots whether they need you')}">${tr('Neu einholen', 'Collect again')}</span></div>
-      ${blockers.length ? blockers.map(blkRow).join('') : `<div class="mut">${tr('Nichts blockiert – kein Bot braucht dich gerade.', 'Nothing blocked – no bot needs you right now.')}</div>`}</div>
     <div class="csec"><div class="clabel">${tr('Bei OK', 'On OK')} <b>${oks.length}</b><span class="sp"></span>${askOpen.size || ansOpen.size ? `<span class="cbtn" data-c="foldall" title="${tr('Alle Zeilen zurück in die Kleinansicht', 'All rows back to the compact view')}">${tr('Alle einklappen', 'Collapse all')}</span>` : ''}<span class="cbtn" data-c="fill" title="${tr('Bots ohne „Bei OK“ legen ihren nächsten Schritt fest (kurzer Lauf)', 'Bots without "On OK" decide their next step (short run)')}">${tr('Auffüllen', 'Fill up')}</span></div>
       <div class="oklist-scroll">${!tops.length ? '' : `
         <div class="cgroup"><span class="gname">Management</span><i>${mgmt.length} · ${tr('direkt unter dir', 'directly under you')}</i><span class="cbtn sm" data-c="addtop" title="${tr('Neuen Hauptast direkt unter dir anlegen', 'Create a new main branch directly under you')}">${tr('+ Knoten', '+ Node')}</span><span class="sp"></span>${mgmt.some((n) => n.isBot && n.okNext && !busy(n.id)) ? `<span class="cbtn dark sm" data-c="okgroup" data-g="m" title="${tr('Alle Vize-Bosse führen ihr „Bei OK“ aus', 'All vice bosses run their "On OK"')}">${tr('▶ Alle OK', '▶ All OK')}</span>` : ''}</div>
@@ -2288,6 +2323,7 @@ function renderCockpit() {
       <select id="c-idle" title="${tr('Stoppt, wenn du so lange nicht am Rechner aktiv warst', 'Stops when you have not been active on the computer for this long')}">${[[1, '1 h'], [3, '3 h'], [8, '8 h'], [24, '24 h'], [0, tr('unbegrenzt', 'unlimited')]].map(([v, l]) => `<option value="${v}" ${autoSt?.idleHours === v ? 'selected' : ''}>${tr('stoppt nach', 'stops after')} ${l}${v ? tr(' ohne Aktivität', ' without activity') : ''}</option>`).join('')}</select>
       <span class="cbtn ${autoSt?.on ? 'hot' : 'dark'}" data-c="auto">${autoSt?.on ? tr('■ Stoppen', '■ Stop') : tr('∞ Starten', '∞ Start')}</span></div>
       <div class="mut">${autoSt?.on ? tr(`Läuft seit ${esc(autoSt.since?.slice(11, 16))} · ${autoSt.oks} OKs gegeben`, `Running since ${esc(autoSt.since?.slice(11, 16))} · ${autoSt.oks} OKs given`) : autoSt?.stopReason ? `${tr('Zuletzt', 'Last')}: ${esc(autoSt.stopReason)}` : tr('Aus. Gibt allen Bots laufend OK, bis du stoppst.', 'Off. Keeps giving all bots OK until you stop.')} · ${tr(`gerade ${running.length} Läufe${autoSt?.queued ? `, ${autoSt.queued} in der Warteschlange` : ''}`, `${running.length} runs right now${autoSt?.queued ? `, ${autoSt.queued} queued` : ''}`)}</div></div>
+    </div>
   </div>`;
   const cw = $('cockpit').querySelector('.cwrap') as HTMLElement;
   let firstObs = true;
@@ -2300,6 +2336,7 @@ function renderCockpit() {
   for (const [k, v] of keep) { const el = document.getElementById(k) as HTMLInputElement | null; if (el) el.value = v; }
   if (foc) (document.getElementById(foc) as HTMLInputElement | null)?.focus();
 }
+document.addEventListener('keydown', (ev) => { if ($('cockpit').hidden || ev.metaKey || ev.ctrlKey || ev.altKey || (ev.target as HTMLElement | null)?.closest('input,textarea,select,[contenteditable]')) return; if (ev.key === 'ArrowRight') { ev.preventDefault(); ckStep(1); } else if (ev.key === 'ArrowLeft') { ev.preventDefault(); ckStep(-1); } });
 // only close if the click also started on the backdrop (not while drag-resizing)
 let ckDownBackdrop = false;
 $('cockpit').addEventListener('pointerdown', (ev) => { ckDownBackdrop = ev.target === $('cockpit'); });
@@ -2309,6 +2346,11 @@ $('cockpit').addEventListener('click', async (ev) => {
   const id = t.dataset.id ?? '';
   switch (t.dataset.c) {
     case 'close': $('cockpit').hidden = true; break;
+    case 'cknext': ckStep(1); break;
+    case 'ckprev': ckStep(-1); break;
+    case 'ckgoto': ckAt = id; ckMore = false; cockpitSig = ''; renderCockpit(); break;
+    case 'ckmore': ckMore = !ckMore; cockpitSig = ''; renderCockpit(); break;
+    case 'ckback': try { localStorage.setItem('mind-ck-back', ckBack() ? '0' : '1'); } catch { /* */ } cockpitSig = ''; renderCockpit(); break;
     case 'mchat': $('cockpit').hidden = true; ownerChat = true; sel = { kind: 'node', id: root(S()) }; draw(); break;
     case 'big': { const b = !t.closest('.cwrap')!.classList.contains('big'); try { localStorage.setItem('mind-ck-big', b ? '1' : '0'); } catch { /* */ } cockpitSig = ''; renderCockpit(); break; }
     case 'resetsize': try { localStorage.removeItem('mind-ck-size'); } catch { /* */ } cockpitSig = ''; renderCockpit(); break;
@@ -2320,6 +2362,17 @@ $('cockpit').addEventListener('click', async (ev) => {
     case 'blkedit': if (blkEdit.has(id) && t.classList.contains('ib')) blkEdit.delete(id); else blkEdit.add(id); cockpitSig = ''; renderCockpit(); { const i = document.getElementById(`blk-${id}`) as HTMLInputElement | null; i?.focus(); i?.select(); } break;
     case 'blksave': blkSave(id); break;
     case 'blkdrop': { const n = nodeById(S(), id); if (!n?.blocker) break; delete n.blocker; touch(S(), id, 'bot', `${OWNER_ID}: ${tr('Blocker geschlossen (Cockpit).', 'Blocker closed (cockpit).')}`); blkEdit.delete(id); askOpen.delete(id); await store.saveNow(); note(tr(`${n.title}: Blocker geschlossen.`, `${n.title}: blocker closed.`)); cockpitSig = ''; renderCockpit(); draw(); break; }
+    case 'blkans': {
+      if (t.classList.contains('off')) break;
+      const n = nodeById(S(), id); if (!n?.blocker) break;
+      const say = t.dataset.say || '', asRec = t.dataset.a === 'rec', txt = n.blocker.question?.trim() || n.blocker.text, rec = n.blocker.recommendation?.trim() || '';
+      delete n.blocker; touch(S(), id, 'bot', `${OWNER_ID}: ${tr('Blocker beantwortet', 'Blocker answered')} (${say}) – ${txt}`); blkEdit.delete(id); askOpen.delete(id);
+      await store.saveNow();
+      const msg = asRec ? tr(`Antwort von ${OWNER()} auf „${txt}“: ${say} – wie von dir empfohlen${rec ? ` (${rec})` : ''}. Der Blocker ist geschlossen – mach damit weiter.`, `Answer from ${OWNER()} to "${txt}": ${say} – as you recommended${rec ? ` (${rec})` : ''}. The blocker is closed – carry on with it.`) : tr(`Antwort von ${OWNER()} auf „${txt}“: ${say} – also entgegen deiner Empfehlung${rec ? ` (${rec})` : ''}. Der Blocker ist geschlossen – richte dich danach.`, `Answer from ${OWNER()} to "${txt}": ${say} – against your recommendation${rec ? ` (${rec})` : ''}. The blocker is closed – act accordingly.`);
+      const r = await fetch('/api/bot/run', { method: 'POST', body: JSON.stringify({ nodeId: id, text: msg, threadId: ckThread(id), via: 'text' }) }).catch(() => null);
+      note(r?.ok ? tr(`${n.title}: „${say}“ gesendet – Bot macht weiter.`, `${n.title}: "${say}" sent – bot carries on.`) : tr(`${n.title}: Blocker geschlossen, Bot konnte nicht gestartet werden.`, `${n.title}: blocker closed, bot could not be started.`));
+      await refresh(true); cockpitSig = ''; renderCockpit(); draw(); break;
+    }
     case 'blkdone': {
       if (t.classList.contains('off')) break;
       const n = nodeById(S(), id); if (!n?.blocker) break;
@@ -3359,6 +3412,8 @@ $('pop').addEventListener('click', async (ev) => {
   } else if (a === 'close') { delete $('pop').dataset.dragged; sel = null; minimized = false; modelMenu = false; nodeMenu = null; rec?.stop(); draw();
   } else if (a === 'min') { minimized = !minimized; modelMenu = false; nodeMenu = null; renderPop();
   } else if (a === 'big') { big = !big; minimized = false; renderPop();
+  } else if (a === 'pop-back') { try { localStorage.setItem('mind-pop-back', popBack() ? '0' : '1'); } catch { /* */ } renderPop();
+  } else if (a === 'ck-at') { if (sel?.kind === 'node') { ckAt = sel.id; ckMore = false; cockpitSig = ''; } (document.activeElement as HTMLElement | null)?.blur(); openCockpit();
   } else if (a === 'totop') { (pop().querySelector('.body') as HTMLElement).scrollTo({ top: 0, behavior: 'smooth' });
   } else if (a === 'newsec' && sel.kind === 'node') {
     nodeMenu = null;

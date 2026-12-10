@@ -15,7 +15,7 @@ const LOCK='/tmp/city-look-browser.lock',sleep=ms=>new Promise(r=>setTimeout(r,m
  try{
   const page=await browser.newPage({viewport:{width:1460,height:820},deviceScaleFactor:dpr});
   page.on('pageerror',e=>res.errors.push(String(e).slice(0,400)));page.on('console',m=>{if(m.type()==='error')res.errors.push(m.text().slice(0,300))});
-  await page.goto('http://127.0.0.1:5180/city-look-facades.html?layout=real&hour=12&quality=auto',{waitUntil:'load',timeout:120000});
+  await page.goto('http://127.0.0.1:5180/city-look-all.html?layout=real&hour=12&quality=auto',{waitUntil:'load',timeout:120000});
   await page.waitForFunction(()=>window.__look&&window.__look.facades,{},{timeout:120000,polling:150});
   res.look=await page.evaluate(()=>window.__look.facades.error||window.__look.facades.stats);
   await page.waitForTimeout(1500);
@@ -36,7 +36,7 @@ const LOCK='/tmp/city-look-browser.lock',sleep=ms=>new Promise(r=>setTimeout(r,m
    const r=await page.evaluate(async({pose,on,night})=>{
     const c=window.__mindCity,L=window.__look.facades,T=c.camera.constructor;
     window.__cityTime.set(night?21.5:12);await new Promise(r=>setTimeout(r,700));
-    L.setEnabled(on);
+    L.setEnabled(on);L.options.fadeSeconds=0; // Standbilder: ohne Überblenden, die Stadt rendert nebenher mit eigener Kamera
     const R=c.renderer,s=R.domElement,PC=Object.getPrototypeOf(window.__cityNick.camera).constructor;
     const cam=new PC(55,s.width/s.height,.2,4000);cam.position.set(...pose.eye);cam.lookAt(...pose.target);cam.updateMatrixWorld(true);
     const gl=R.getContext(),ext=gl.getExtension('EXT_disjoint_timer_query_webgl2');let q=null;

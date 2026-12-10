@@ -1,3 +1,4 @@
+import { answerOf } from '../core/answer.ts';
 import { addressesChancellor, CHANCELLOR_ID, CHANCELLOR_NAMES } from '../core/chancellor.ts';
 // The audience: the owner does not fly to the planets, the planets come to him. One after the other steps out of its
 // orbit, comes to the front and fills the view while its matter is shown; those still waiting stand smaller behind it,
@@ -34,7 +35,7 @@ export interface AudienzFrame {
   /** radius per body, world units */ size: ArrayLike<number>; camera: THREE.PerspectiveCamera; /** is this a world with a sky? */ on: boolean;
   /** the surface of each body, ten numbers each; the first is below 0 where a body has none of its own */ looks: Float32Array;
 }
-interface Blocker { text?: string; at?: string; by?: string; changedAt?: string; question?: string; recommendation?: string; reserve?: string; show?: string[]; heardAt?: string }
+interface Blocker { text?: string; at?: string; by?: string; changedAt?: string; question?: string; recommendation?: string; reserve?: string; show?: string[]; heardAt?: string; kind?: 'entscheidung' | 'handarbeit'; answer?: string }
 /** where a body stands in the audience: x, y as parts of half the picture height (y up), r its radius in the same measure */
 interface Spot { x: number; y: number; r: number }
 interface Guest { id: string; /** 0 = on its orbit, 1 = on its spot */ w: number; spot: Spot; to: Spot; in: boolean }
@@ -59,6 +60,20 @@ const CSS = `
 .aud-file { height: 26px; padding: 0 10px; border-radius: 13px; border: 1px solid rgba(214,226,255,.25); background: rgba(24,30,44,.6); color: inherit; font: inherit; font-size: 12px; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .aud-file:hover, .aud-file.on { background: rgba(60,72,100,.8); }
 .aud-meta { margin-top: 9px; font-size: 12px; opacity: .65; }
+.aud-title { margin: 8px 0 12px; font-size: 15px; font-weight: 600; letter-spacing: .01em; opacity: .92; }
+.aud-body { font-size: clamp(20px, 2.1vw, 28px); line-height: 1.24; font-weight: 600; letter-spacing: -.01em; padding: 0; border: 0; border-radius: 0; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; text-shadow: 0 2px 18px rgba(0,0,0,.75); }
+.aud-body .aud-rec, .aud-body .aud-res { font-size: 15px; line-height: 1.45; font-weight: 400; letter-spacing: 0; margin-top: 12px; }
+.aud-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin-top: 18px; padding-top: 16px; border-top: 1px solid rgba(214,226,255,.2); pointer-events: auto; }
+.aud-act:empty { display: none; }
+.aud-ans, .aud-more { border: 0; background: none; color: inherit; font: inherit; font-size: 15px; cursor: pointer; padding: 8px 0; opacity: .78; }
+.aud-ans:hover, .aud-more:hover { opacity: 1; }
+.aud-ans.main { height: 40px; padding: 0 22px; border-radius: 20px; background: #f1f4fa; color: #0b0e16; font-weight: 600; opacity: 1; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aud-ans.main:hover { background: #fff; }
+.aud-ans:disabled { opacity: .4; cursor: default; }
+.aud-more { margin-left: auto; font-size: 13px; opacity: .6; }
+.aud-text:not(.more) .aud-back, .aud-text:not(.more) .aud-path { display: none; }
+.aud-why .aud-rec, .aud-why .aud-res { display: block; margin-top: 10px; font-size: 14px; line-height: 1.45; opacity: .85; }
+.aud-ans:focus-visible, .aud-more:focus-visible { outline: 2px solid #9fc0ff; outline-offset: 3px; }
 .aud-nav { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; pointer-events: auto; }
 .aud-btn { width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(214,226,255,.28); background: rgba(12,15,24,.6); color: inherit; font-size: 18px; cursor: pointer; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); transition: background .2s, transform .2s; }
 .aud-btn:hover { background: rgba(40,48,70,.75); transform: scale(1.06); }
@@ -96,7 +111,7 @@ const CSS = `
 .aud-show-in .msg { padding: 18px 24px; font-size: 14px; }
 .aud-open { position: fixed; left: 16px; bottom: 84px; z-index: 5; height: 34px; padding: 0 14px; border-radius: 17px; border: 1px solid rgba(214,226,255,.24); background: rgba(12,15,24,.55); color: #f1f4fa; font: inherit; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; cursor: pointer; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 .aud-open:hover { background: rgba(40,48,70,.75); } .aud-open[hidden] { display: none; }
-@media (max-width: 760px) { .aud-text { left: 16px; right: 16px; width: auto; top: auto; bottom: 150px; transform: none; } .aud-text.show { transform: none; } .aud-body { max-height: 26vh; } .aud-show { left: 8px; right: 8px; width: auto; top: 70px; bottom: 50vh; } }
+@media (max-width: 760px) { .aud-text { left: 16px; right: 16px; width: auto; top: auto; bottom: 150px; transform: none; } .aud-text.show { transform: none; } .aud-text { top: 168px; bottom: auto; } .aud-body { max-height: 30vh; font-size: 20px; } .aud-lead { left: 16px; right: 16px; max-width: none; bottom: 138px; padding: 8px 12px; } .aud-hint { display: none; } .aud-show { left: 8px; right: 8px; width: auto; top: 70px; bottom: 50vh; } }
 `;
 
 const FRONT: Spot = { x: -0.52, y: 0.02, r: 0.4 };
@@ -120,7 +135,7 @@ function matterOf(bl: Blocker | null): { q: string; rec: string } {
   if (!bl) return { q: '', rec: '' };
   const t = (bl.text ?? '').replace(/\s*\[(geprüft|checked)[^\]]*\]|\s*\[(ungeprüft|unchecked)\]/g, '').trim();
   const m = t.match(/^([\s\S]*?)[;.]?\s*(?:Empfehlung|Recommendation):\s*([\s\S]+)$/);
-  const q = (bl.question ?? (m ? m[1] : t)).replace(/^(Owner|Besitzer|Imperator)\s*[:–-]\s*/i, '').trim(), rec = (bl.recommendation ?? (m ? m[2] : '')).trim();
+  const q = (bl.question ?? (m ? m[1] : t)).replace(/^(Anfrage|Request)\s*:\s*/i, '').replace(/^(Owner|Besitzer|Imperator)\s*[:–-]\s*/i, '').trim(), rec = (bl.recommendation ?? (m ? m[2] : '')).trim();
   return { q, rec };
 }
 const RESERVE = (): Record<string, string> => getLang() === 'de' ? { geld: 'Geld und Konten', privat: 'Privates', aussen: 'geht nach außen', loeschen: 'Löschen', bots: 'Bots anlegen oder stilllegen', zugang: 'persönlicher Zugang', technik: 'technisch nur du' }
@@ -182,13 +197,13 @@ export function installAudienz() {
   const style = document.createElement('style'); style.textContent = CSS; document.head.appendChild(style);
   const root = document.createElement('div'); root.className = 'aud'; root.hidden = true;
   root.innerHTML = `<div class="aud-veil"></div><div class="aud-head">${tr('Audienz', 'Audience')}</div>
-    <div class="aud-text"><div class="aud-count"></div><div class="aud-title"></div><div class="aud-path"></div><div class="aud-body"></div><div class="aud-files"></div><div class="aud-meta"></div><div class="aud-reply"></div></div>
+    <div class="aud-text"><div class="aud-count"></div><div class="aud-title"></div><div class="aud-path"></div><div class="aud-body"></div><div class="aud-act"></div><div class="aud-files"></div><div class="aud-back"><div class="aud-why"></div><div class="aud-meta"></div></div><div class="aud-reply"></div></div>
     <div class="aud-show" hidden><div class="aud-show-bar"><button class="aud-show-x" title="${tr('Schließen (Esc)', 'Close (Esc)')}" aria-label="${tr('Schließen', 'Close')}">×</button></div><div class="aud-show-in"></div></div>
     <div class="aud-lead" role="status" aria-live="polite"><div class="aud-state"><span class="aud-dot"></span><span class="aud-who"></span><span class="aud-mic"></span></div><div class="aud-hint"></div><button class="aud-int" type="button" hidden>${tr('Unterbrechen (Leertaste)', 'Interrupt (space bar)')}</button><div class="aud-heard"></div></div>
     <div class="aud-nav"><button class="aud-btn prev" title="${tr('Zurück (←)', 'Back (←)')}" aria-label="${tr('Zurück', 'Back')}">←</button><button class="aud-btn next" title="${tr('Weiter (→)', 'Next (→)')}" aria-label="${tr('Weiter', 'Next')}">→</button><button class="aud-btn end" title="${tr('Audienz beenden (Esc)', 'End the audience (Esc)')}">${tr('Beenden', 'End')}</button></div>`;
   document.body.appendChild(root);
   const q = <T extends HTMLElement>(s: string) => root.querySelector<T>(s)!;
-  const text = q('.aud-text'), count = q('.aud-count'), title = q('.aud-title'), path = q('.aud-path'), body = q('.aud-body'), meta = q('.aud-meta'), filesEl = q('.aud-files');
+  const text = q('.aud-text'), count = q('.aud-count'), title = q('.aud-title'), path = q('.aud-path'), body = q('.aud-body'), meta = q('.aud-meta'), filesEl = q('.aud-files'), act = q('.aud-act'), why = q('.aud-why');
   const prev = q<HTMLButtonElement>('.aud-btn.prev'), next = q<HTMLButtonElement>('.aud-btn.next'), end = q<HTMLButtonElement>('.aud-btn.end');
   const replyEl = q('.aud-reply'), lead = q('.aud-lead'), who = q('.aud-who'), micEl = q('.aud-mic'), hint = q('.aud-hint'), intBtn = q<HTMLButtonElement>('.aud-int'), heardEl = q('.aud-heard');
   const showEl = q('.aud-show'), showBar = q('.aud-show-bar'), showIn = q('.aud-show-in'), showX = q<HTMLButtonElement>('.aud-show-x');
@@ -296,9 +311,19 @@ export function installAudienz() {
     if (id) {
       const { q: qq, rec } = matterOf(bl);
       body.replaceChildren(document.createTextNode(qq || tr('Kein Text zum Anliegen hinterlegt.', 'No text stored for this matter.')));
-      if (rec) { const r = document.createElement('span'); r.className = 'aud-rec'; r.textContent = tr('Empfehlung: ', 'Recommendation: ') + rec; body.append(r); }
-      if (bl?.reserve) { const r = document.createElement('span'); r.className = 'aud-res'; r.textContent = tr('Dir vorbehalten: ', 'Reserved for you: ') + (RESERVE()[bl.reserve] ?? bl.reserve); body.append(r); }
-    } else body.textContent = words;
+      // a decision carries its answer on the button; work for the owner's own hands keeps "done"; the rest waits behind "more"
+      const an = answerOf(bl, qq, rec, !!botOf(id), tr('Ja', 'Yes'), tr('Nein', 'No')), open = !an.decision || an.plain;
+      const line = (cls: string, t: string) => { const r = document.createElement('span'); r.className = cls; r.textContent = t; return r; };
+      const btn = (cls: string, label: string, say: string, tip = '') => { const x = document.createElement('button'); x.type = 'button'; x.className = cls; x.textContent = label; if (tip) x.title = tip; x.disabled = !real; x.addEventListener('click', () => hear(say)); return x; };
+      const more = document.createElement('button'); more.type = 'button'; more.className = 'aud-more'; more.textContent = tr('Mehr', 'More'); more.addEventListener('click', () => text.classList.toggle('more'));
+      text.classList.remove('more'); why.replaceChildren();
+      if (rec) (open ? body : why).append(line('aud-rec', tr('Empfehlung: ', 'Recommendation: ') + rec));
+      if (bl?.kind === 'handarbeit' && bl.answer) body.append(line('aud-res', bl.answer));
+      if (bl?.reserve) why.append(line('aud-res', tr('Dir vorbehalten: ', 'Reserved for you: ') + (RESERVE()[bl.reserve] ?? bl.reserve)));
+      act.replaceChildren(...(an.decision
+        ? [btn('aud-ans main', an.short, tr(`${an.short} – wie du es empfiehlst.`, `${an.short} – as you recommend.`), rec), btn('aud-ans', an.other, tr(`${an.other} – entgegen deiner Empfehlung.`, `${an.other} – against your recommendation.`))]
+        : [btn('aud-ans main', tr('Erledigt', 'Done'), tr('Das ist erledigt.', 'That is done.'))]), more);
+    } else { body.textContent = words; act.replaceChildren(); why.replaceChildren(); text.classList.remove('more'); }
     const day = bl?.at ? new Date(bl.at) : null, heard = heardBefore(bl);
     meta.textContent = id ? [day && !isNaN(+day) ? tr('seit ', 'since ') + day.toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' }) : '', bl?.by ? tr('gemeldet von ', 'reported by ') + bl.by : '', heard ? tr(`schon gehört am ${new Date(bl!.heardAt!).toLocaleDateString('de-DE')} – wartet auf den Bot`, `already heard on ${new Date(bl!.heardAt!).toLocaleDateString('en-US')} – waiting for the bot`) : ''].filter(Boolean).join(' · ') : '';
     prev.disabled = !over && (optio || at === 0); next.disabled = over;

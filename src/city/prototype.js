@@ -735,7 +735,7 @@ function setMetric(id,sub,value){const idx=items.findIndex(i=>i[0]===id);const e
 function nodeLink(n){return '/universe.html?renderer=webgl&welt=weltall#zu='+encodeURIComponent(n.id)}
 function openMindNode(n){location.href=nodeLink(n)}
 function setResident(slot,n){
- slot.resident=n||null;slot.g.visible=!!n;if(!n)return;
+ slot.resident=n||null;slot.g.visible=!!n;slot.g.userData.resident=n?{id:n.id,title:n.title}:null;if(!n)return;
  if(slot.torso)for(const m of slot.wardrobeParts||[slot.torso])m.userData.wardrobe=palette[hashId(n.id)%palette.length];
  seenResidents.add(n.id);
 }

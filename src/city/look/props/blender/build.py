@@ -20,7 +20,7 @@ def build_car(kind):
     objs = []
     for lod in range(3):
         ob = VH.vehicle(spec, lod, f'{kind}_LOD{lod}')
-        decimate_to(ob, VH.TARGETS_CAR[lod] - [2400, 600, 160][lod])
+        decimate_to(ob, VH.TARGETS_CAR[lod] - [2400, 2200, 220][lod], 1.0)
         wh = VH.wheel(f'{kind}_wheel_LOD{lod}', spec['r'], spec['tire_w'], spec['rim_r'], lod, 'alloy')
         objs += [ob, wh]
         meta['lods'].append({'body': tris(ob), 'wheel': tris(wh), 'total': tris(ob) + 4 * tris(wh)})

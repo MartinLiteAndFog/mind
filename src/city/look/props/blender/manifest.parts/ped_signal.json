@@ -4,10 +4,10 @@
  "description": "Fu\u00dfg\u00e4ngersignal Hand/Person mit Haube",
  "lods": [
   {
-   "total": 276
+   "total": 312
   },
   {
-   "total": 140
+   "total": 176
   },
   {
    "total": 72
@@ -37,5 +37,5 @@
   "trim_black"
  ],
  "file": "ped_signal.glb",
- "bytes": 31020
+ "bytes": 34696
 }

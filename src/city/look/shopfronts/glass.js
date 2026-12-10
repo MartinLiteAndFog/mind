@@ -126,7 +126,7 @@ vSfRoom=aSfRoom;vSfShop=aSfShop;vSfPane=aSfPane;vSfUv=aSfUv;vSfN=normalize(mat3(
   vec3 glow;vec3 room=sfRoom(ro,rd,vSfRoom.y,vSfShop.w,vSfRoom.z,vSfShop.x,vSfShop.y,glow);
   float cosT=clamp(dot(-Vw,Nw),0.,1.);float F=.04+.96*pow(1.-cosT,5.);
   float open=.82+.36*fract(vSfShop.y*13.7);
-  totalEmissiveRadiance+=(room+glow*mix(.35,1.,uSfNight))*uSfInt*open*(1.-F)*(1.-.55*sfDirt);
+  totalEmissiveRadiance+=(room+glow*mix(.35,1.,uSfNight))*uSfInt*open*(1.-mix(.72,.5,uSfNight)*F)*(1.-.55*sfDirt);
  }`)
   .replace('#include <lights_fragment_maps>',`#include <lights_fragment_maps>
  {

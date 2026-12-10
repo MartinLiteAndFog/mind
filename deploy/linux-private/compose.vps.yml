@@ -1,0 +1,20 @@
+# Personal single-owner installation only. Linux host networking keeps
+# the application bound to host loopback (127.0.0.1:5180); no public port.
+services:
+  mind:
+    image: odeon-mind-private:staging
+    network_mode: host
+    restart: unless-stopped
+    init: true
+    environment:
+      DG_BOT_RUNTIME: chat
+      MIND_PORT: "5180"
+    volumes:
+      - mind-data:/data
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 4g
+    cpus: 2.0
+volumes:
+  mind-data:

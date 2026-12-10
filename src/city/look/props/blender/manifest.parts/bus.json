@@ -3,19 +3,19 @@
  "kind": "vehicle",
  "lods": [
   {
-   "body": 19024,
+   "body": 19023,
    "wheel": 2744,
-   "total": 30000
+   "total": 29999
   },
   {
-   "body": 4624,
-   "wheel": 844,
-   "total": 8000
+   "body": 5327,
+   "wheel": 668,
+   "total": 7999
   },
   {
-   "body": 980,
-   "wheel": 130,
-   "total": 1500
+   "body": 1275,
+   "wheel": 56,
+   "total": 1499
   }
  ],
  "render_night": true,
@@ -134,5 +134,5 @@
  ],
  "reference": "40-ft low-floor transit bus (New Flyer XD40 class), MTA blue/white scheme approximated, no logos, neutral destination sign",
  "file": "bus.glb",
- "bytes": 1081172
+ "bytes": 1117296
 }

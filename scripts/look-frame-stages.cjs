@@ -10,12 +10,14 @@ const dpr=Number(opt('--dpr')||1),rounds=Number(opt('--rounds')||2),poses=(opt('
 // Konfigurationen: Stufen kumulativ (jede misst den Zuschlag der vorigen dazu)
 const ALL={off:null,
  shadows:{shadows:1,ao:0,sky:0,fog:0,bloom:0},
- post:{shadows:1,ao:0,sky:0,fog:0,bloom:0,_post:1},
+ post:{shadows:1,ao:0,sky:0,fog:0,bloom:0,forcePost:1},
  ao:{shadows:1,ao:1,sky:0,fog:0,bloom:0},
  sky:{shadows:1,ao:1,sky:1,fog:0,bloom:0},
  fog:{shadows:1,ao:1,sky:1,fog:1,bloom:0},
  all:{shadows:1,ao:1,sky:1,fog:1,bloom:1},
  shadowEvery:{shadows:1,ao:1,sky:1,fog:1,bloom:1,shadowEveryFrame:1},
+ bloomDown:{shadows:1,ao:1,sky:1,fog:1,bloom:1,bloomDebug:1},
+ bloomFlag:{shadows:1,ao:1,sky:1,fog:1,bloom:1,bloomDebug:2},
  csm:{shadows:1,ao:1,sky:1,fog:1,bloom:1,shadowMode:'csm'}};
 const configs=(opt('--configs')||'off,shadows,post,ao,sky,fog,all').split(',');
 const url=`http://127.0.0.1:5180/city-look-frame.html?layout=real&hour=12&quality=auto&frame.adaptive=0${opt('--query')?'&'+opt('--query'):''}`;
@@ -40,9 +42,8 @@ const q=(v,p)=>{const s=[...v].sort((x,y)=>x-y);return s.length?+s[Math.min(s.le
     for(let i=M.pending.length-1;i>=0;i--){const p=M.pending[i];if(gl.getQueryParameter(p,gl.QUERY_RESULT_AVAILABLE)){if(!gl.getParameter(ext.GPU_DISJOINT_EXT))M.gpu.push(gl.getQueryParameter(p,gl.QUERY_RESULT)/1e6);gl.deleteQuery(p);M.pending.splice(i,1)}}
     requestAnimationFrame(tick)};requestAnimationFrame(tick)});
   const setCfg=async c=>page.evaluate(c=>{const L=window.__look.frame;if(!c){L.setEnabled(false);return}L.setEnabled(true);
-   const base={shadows:true,ao:true,sky:true,fog:true,bloom:true,shadowEveryFrame:false,shadowMode:'single'};
-   for(const k in base){let v=k in c?c[k]:base[k];if(typeof base[k]==='boolean')v=!!v;L.set(k,v)}
-   if(c._post)L.set('scale',.999);else L.set('scale',1)},c);
+   const base={shadows:true,ao:true,sky:true,fog:true,bloom:true,shadowEveryFrame:false,shadowMode:'single',forcePost:false,bloomDebug:0};
+   for(const k in base){let v=k in c?c[k]:base[k];if(typeof base[k]==='boolean')v=!!v;L.set(k,v)}},c);
   const measure=async()=>{await page.waitForTimeout(900);await page.evaluate(()=>{const M=window.__lookMeasure;M.gpu.length=0;M.on=true});await page.waitForTimeout(1600);
    return page.evaluate(()=>{const M=window.__lookMeasure;M.on=false;const s=window.__look.frame.stats;return {gpu:[...M.gpu],calls:M.calls,post:s.postCalls,shadowRenders:s.shadow.renders}})};
   let inStreet=false;

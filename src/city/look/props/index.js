@@ -9,7 +9,7 @@ const S = .85; // Meter -> Szene
 const BASE = new URL('/city/look/props/', location.href).href;
 // Emissive Kanäle: Index = Kanal-ID im Vertex-Attribut emi.w
 const CH = {none:0, headlight:1, drl:2, taillight:3, indicator:4, reverse:5, interior_light:6, dest_sign:7, lamp_emitter:8, taxi_light:9, screen:10,
- sx_red:11, sx_amber:12, sx_green:13, sz_red:14, sz_amber:15, sz_green:16, px_hand:17, px_walk:18, pz_hand:19, pz_walk:20};
+ sx_red:11, sx_amber:12, sx_green:13, sz_red:14, sz_amber:15, sz_green:16, px_hand:17, px_walk:18, pz_hand:19, pz_walk:20, interior_glow:21};
 const VEHICLE_CH = [1,2,3,4,5,6,7,9];
 const GLASS = new Set(['glass', 'glass_light']);
 // Fahrzeugtypen der Szene -> Asset
@@ -36,8 +36,8 @@ vPbr = pbr; vEmi = emi;`);
    .replace('#include <common>', `#include <common>
 uniform float uChan[24]; varying vec2 vPbr; varying vec4 vEmi; varying float vInst;
 float propChan(){ int c = int(vEmi.w + .5); float v = uChan[c];
- bool veh = c==1||c==2||c==3||c==4||c==5||c==6||c==7||c==9;
- if(veh){ v *= clamp(vInst, 0., 1.); if(c==3) v += max(0., vInst-1.) * 2.6; }
+ bool veh = c==1||c==2||c==3||c==4||c==5||c==6||c==7||c==9||c==21;
+ if(veh){ v *= clamp(vInst, 0., 1.); if(c==3) v += max(0., vInst-1.) * 1.4; }
  return v; }`)
    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vPbr.x;')
    .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vPbr.y;')
@@ -64,6 +64,7 @@ function bakeNode(node, opts){
   let c = m.color.clone(), rough = m.roughness ?? .5, metal = m.metalness ?? 0, isGlass = GLASS.has(name);
   let ch = CH[name] ?? 0;
   if(ch && opts.remap && opts.remap[name]) ch = CH[opts.remap[name]];
+  if(!ch && opts.glow && opts.glow.includes(name)) ch = CH.interior_glow; // Bus: beleuchteter Innenraum bei Nacht
   const e = ch ? (m.emissive && m.emissive.getHex() ? m.emissive.clone() : c.clone()) : new THREE.Color(0, 0, 0);
   if(isGlass && opts.opaqueGlass){ isGlass = false; rough = .12; metal = .55; c = c.clone().multiplyScalar(.9); }
   if(isGlass){ rough = .04; metal = .0; }
@@ -99,7 +100,7 @@ export async function apply(city){
    const v = {name: vn, asset: n, meta: a, lods: [], wheels: []};
    for(let l=0;l<3;l++){
     const node = gltfs[n].scene.getObjectByName(`${n}_LOD${l}`);
-    v.lods.push(bakeNode(node, {remap, opaqueGlass: l === 2}));
+    v.lods.push(bakeNode(node, {remap, opaqueGlass: l >= 1, glow: n === 'bus' ? ['interior_lt', 'seat_bus', 'stanchion', 'interior'] : null}));
     if(a.kind === 'vehicle'){
      const w = gltfs[n].scene.getObjectByName(`${n}_wheel_LOD${l}`);
      v.wheels.push(bakeNode(w, {}).opaque);
@@ -123,6 +124,8 @@ export async function apply(city){
  const vehicles = [];   // {g, variant, color, lights, wheelIds, prev}
  const hidden = [];
  const hide = o => { if(o.visible){ o.visible = false; hidden.push(o); } };
+ const zeroed = [], ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+ const setZeroed = on => { for(const o of zeroed){ if(on){ o.matrixAutoUpdate = false; o.matrix.copy(ZERO); } else { o.matrixAutoUpdate = true; o.updateMatrix(); } } };
  const vMap = Object.fromEntries(variants.map(v => [v.name, v]));
  const tmpM = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
  const place = (vn, x, y, z, ang, scale = S, color = 0xffffff) => {
@@ -152,9 +155,16 @@ export async function apply(city){
   const variant = vMap[asset];
   if(!variant) continue;
   vehicles.push({g, variant, color, lights, moving: !!mv, roll: 0, prev: g.position.clone(), lod: -1, brake: 0, speed: 0});
-  for(const ch of g.children) hide(ch);
+  // prototype.js instanziert die Fahrzeugteile (InstancedMesh über o.matrixWorld). Gruppe bleibt sichtbar,
+  // damit Lichtkegel (lighting.js) und Kontaktschatten weiterlaufen; die Teile werden auf Maßstab 0 gesetzt.
+  g.traverse(o => { if(o.isMesh) zeroed.push(o); });
  }
 
+ // Ergänzt: ein geparkter Lieferwagen am Bordstein der Madison Ave (Standort gesetzt, nicht kartiert)
+ if(vMap.van){
+  const g = new THREE.Object3D(); g.position.set(-5.69 + 5.95, .31, -64); g.rotation.y = Math.PI; g.scale.setScalar(S);
+  vehicles.push({g, variant: vMap.van, color: 0xd9dad5, lights: 0, moving: false, roll: 0, prev: g.position.clone(), lod: -1, brake: 0, speed: 0, extra: true});
+ }
  // Straßenmöbel an den vorhandenen Standorten
  const streets = window.__cityStreets;
  const sg = scene.getObjectByName('NYC signals and curved street lamps');
@@ -200,13 +210,41 @@ export async function apply(city){
   for(let i = 0; i < 3; i++) fur('bike_rack', 28 + i * 1.5, bz - 10.55, 0);
  }
 
+ // Parkleuchten (park.js): Glas ausblenden, die Leuchten-Dreiecke aus dem zusammengefassten Gusseisen-Netz per Index ausmaskieren
+ const swapped = [];
+ {
+  let pg = null; const irons = [];
+  scene.traverse(o => { if(!o.isMesh || !o.userData.parkAsset) return; if(o.material.name === 'Park lamp') pg = o; else if(o.material.color?.getHex() === 0x303b36) irons.push(o); });
+  if(pg){
+   const p = pg.geometry.attributes.position, cl = new Map();
+   for(let i = 0; i < p.count; i++){ const k = Math.round(p.getX(i) / 2) + ':' + Math.round(p.getZ(i) / 2); let c = cl.get(k); if(!c) cl.set(k, c = {x: 0, z: 0, n: 0, y: 1e9}); c.x += p.getX(i); c.z += p.getZ(i); c.n++; c.y = Math.min(c.y, p.getY(i)); }
+   const lampsP = [...cl.values()].map(c => ({x: c.x / c.n, z: c.z / c.n, y: c.y - 3.19}));
+   for(const l of lampsP) place('ped_lamp', l.x, l.y, l.z, 0, S);
+   hide(pg);
+   for(const o of irons){
+    const g = o.geometry, q = g.attributes.position; if(g.index) continue;
+    const keep = [];
+    for(let t = 0; t < q.count; t += 3){
+     let lamp = true;
+     for(let k = 0; k < 3 && lamp; k++){ const x = q.getX(t + k), y = q.getY(t + k), z = q.getZ(t + k); lamp = y > .2 && lampsP.some(l => (x - l.x) ** 2 + (z - l.z) ** 2 < .1); }
+     if(!lamp) keep.push(t, t + 1, t + 2);
+    }
+    if(keep.length === q.count) continue;
+    const m = new THREE.BufferGeometry(); for(const k in g.attributes) m.setAttribute(k, g.attributes[k]); m.setIndex(keep); m.boundingSphere = g.boundingSphere; m.boundingBox = g.boundingBox;
+    swapped.push({o, orig: g, masked: m}); o.geometry = m;
+   }
+  }
+ }
+
  // ---------- Batches anlegen
  const nVehInst = vehicles.length, nWheel = vehicles.reduce((s, v) => s + v.variant.meta.wheels.length, 0);
  const maxInst = furniture.length + nVehInst + nWheel + 4;
  const ov = sum('opaque', vtx), oi = sum('opaque', idx), gv = sum('glass', vtx), gi = sum('glass', idx);
  const opaque = new THREE.BatchedMesh(maxInst, ov, oi, opaqueMat);
  const glass = new THREE.BatchedMesh(maxInst, Math.max(3, gv), Math.max(3, gi), glassMat);
- for(const b of [opaque, glass]){ b.frustumCulled = false; b.perObjectFrustumCulled = true; b.sortObjects = b === glass; b.raycast = () => {}; b.name = 'look-props-' + (b === glass ? 'glass' : 'opaque'); b.userData.lookProps = true; }
+ // Kein Culling/Sortieren je Instanz: das lädt in three 0.187 jedes Bild die Indirekt-Textur neu und kostete gemessen ~1 ms GPU (Übersicht, DPR 2);
+ // die LOD-Wahl hält die Dreieckszahl klein, auch ohne Culling.
+ for(const b of [opaque, glass]){ b.frustumCulled = false; b.perObjectFrustumCulled = false; b.sortObjects = false; b.raycast = () => {}; b.name = 'look-props-' + (b === glass ? 'glass' : 'opaque'); b.userData.lookProps = true; }
  opaque.castShadow = true; opaque.receiveShadow = true; glass.receiveShadow = false;
  for(const v of variants){
   v.gid = v.lods.map(L => ({o: L.opaque ? opaque.addGeometry(L.opaque) : -1, g: L.glass ? glass.addGeometry(L.glass) : -1}));
@@ -236,6 +274,7 @@ export async function apply(city){
   v.r = v.variant.radius * S;
  }
  scene.add(opaque, glass);
+ setZeroed(true);
 
  // ---------- Laufzeit: LOD nach Bildgröße, Fahrzeuglage, Räder, Lichter
  const wm = new THREE.Matrix4(), rx = new THREE.Matrix4(), flip = new THREE.Matrix4().makeRotationY(Math.PI), tr = new THREE.Matrix4(), fwd = new THREE.Vector3(), d = new THREE.Vector3(), cp = new THREE.Vector3();
@@ -245,7 +284,8 @@ export async function apply(city){
   const dist = Math.max(.1, cp.distanceTo(center));
   return r / (dist * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) * H / 2;
  };
- const pickLod = px => px > 150 ? 0 : px > 36 ? 1 : 2;
+ // Schwellen in CSS-Pixeln (Bildradius), unabhängig von der Pixeldichte
+ const pickLod = px => px > 170 ? 0 : px > 48 ? 1 : 2;
  const setLod = (v, ids, lod) => {
   for(const k of ['o', 'g']){
    if(ids[k] < 0) continue;
@@ -253,13 +293,14 @@ export async function apply(city){
    if(gid >= 0){ b.setGeometryIdAt(ids[k], gid); b.setVisibleAt(ids[k], true); } else b.setVisibleAt(ids[k], false);
   }
  };
- const H = () => city.renderer.domElement.height;
+ const H = () => city.renderer.domElement.height / city.renderer.getPixelRatio();
  function update(cam){
   const night = window.__cityTime?.night ?? 0;
   const c = chan.value;
-  c[CH.headlight] = .25 + night * 5.5; c[CH.drl] = .9 + night * 1.5; c[CH.taillight] = .12 + night * 2.4; c[CH.indicator] = .03 + night * .7;
+  c[CH.headlight] = .25 + night * 5.5; c[CH.drl] = .9 + night * 1.5; c[CH.taillight] = .15 + night * 1.25; c[CH.indicator] = .02 + night * .18;
   c[CH.reverse] = 0; c[CH.interior_light] = .05 + night * 1.6; c[CH.dest_sign] = 1.1 + night * 1.0; c[CH.lamp_emitter] = .03 + night * 7;
-  c[CH.taxi_light] = .35 + night * 2.2; c[CH.screen] = .5 + night * .6;
+  c[CH.taxi_light] = .35 + night * 2.2; c[CH.screen] = .5 + night * .6; c[CH.interior_glow] = night * .75;
+  glassMat.opacity = .58 - night * .22;
   if(lenses.length >= 6){
    for(let i = 0; i < 6; i++){ const on = lenses[i].emissiveIntensity > .5; c[CH.sx_red + i] = on ? 3.2 + night * 1.5 : .02; }
    const xg = lenses[2].emissiveIntensity > .5, zg = lenses[5].emissiveIntensity > .5;
@@ -312,7 +353,7 @@ export async function apply(city){
   assets: Object.fromEntries(variants.map(v => [v.name, v.lods.map((L, i) => tri(L) + (v.wheels[i] ? v.meta.wheels.length * v.wheels[i].index.count / 3 : 0))])),
   instances: {vehicles: vehicles.length, wheels: nWheel, furniture: furniture.length,
    byAsset: [...vehicles.map(v => v.variant.name), ...furniture.map(f => f.variant.name)].reduce((o, n) => (o[n] = (o[n] || 0) + 1, o), {})},
-  hiddenOriginals: hidden.length, signalLenses: lenses.length, drawCalls: 2, envMap: !!env,
+  hiddenOriginals: hidden.length, zeroedVehicleParts: zeroed.length, parkLampMasks: swapped.length, signalLenses: lenses.length, drawCalls: 2, envMap: !!env,
   get lod(){ return lodCounts.slice(); },
   bytes: Object.values(manifest.assets).reduce((s, a) => s + (a.bytes || 0), 0),
  };
@@ -320,10 +361,13 @@ export async function apply(city){
  function setEnabled(on){
   enabled = !!on; opaque.visible = glass.visible = enabled;
   for(const o of hidden) o.visible = !enabled;
+  setZeroed(enabled);
+  for(const w of swapped) w.o.geometry = enabled ? w.masked : w.orig;
  }
  function dispose(){
   setEnabled(false);
   scene.onBeforeRender = prevHook || function(){};
+  for(const w of swapped) w.masked.setIndex(null);
   scene.remove(opaque, glass); opaque.dispose(); glass.dispose(); opaqueMat.dispose(); glassMat.dispose();
   for(const v of variants){ for(const L of v.lods){ L.opaque?.dispose(); L.glass?.dispose(); } for(const w of v.wheels) w.dispose(); }
  }

@@ -17,9 +17,9 @@ export function createScaler(opts){
   const floorLevel=minLevel<0?max:minLevel;
   if(stats.p90>opts.budgetHi&&now-lastChange>1500&&stats.level<floorLevel){
    stats.level++;lastChange=now;goodSince=0;stats.changes++;stats.last='down@'+stats.p90;win.length=0;backoff=Math.min(8,backoff*2);
-  }else if(stats.p90<opts.budgetLo&&stats.level>0){
+  }else if(stats.p95<opts.budgetLo&&stats.level>0){ // p95 unter Budget: bei 60-Hz-Vsync (16,7 ms) heißt das 'keine verpassten Bilder' → vorsichtig hochtasten
    if(!goodSince)goodSince=now;
-   if(now-goodSince>3000*backoff&&now-lastChange>3000){stats.level--;lastChange=now;goodSince=0;stats.changes++;stats.last='up@'+stats.p90;win.length=0}
+   if(now-goodSince>3000*backoff&&now-lastChange>3000){stats.level--;lastChange=now;goodSince=0;stats.changes++;stats.last='up@'+stats.p95;win.length=0;backoff=Math.max(1,backoff/2)}
   }else{goodSince=0;if(now-lastChange>20000)backoff=1}
   stats.scale=STEPS[stats.level];
   return stats.scale;

@@ -100,7 +100,8 @@ export function apply(city,options={}){
  const base=mesh.onBeforeRender;
  mesh.onBeforeRender=function(r,s,camera,...rest){
   facadeNight.value=window.__cityTime?window.__cityTime.night:0;
-  select(camera);tick();
+  // Im Schattendurchlauf (Tiefenmaterial, Kamera der Sonne) nichts auswählen: es gilt die Auswahl der Bildkamera
+  const mat=rest[1];if(!(mat&&(mat.isMeshDepthMaterial||mat.isMeshDistanceMaterial))){select(camera);tick()}
   return base.call(this,r,s,camera,...rest);
  };
  return {stats,mesh,options:opt,debug:{faces,blocks,level},

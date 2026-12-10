@@ -83,6 +83,7 @@ export interface GraphNode {
   /** Human blocker: the owner is needed here (decision, access, data …). */
   blocker?: { text: string; at: ISO; by: string; /** who checked it before it reached the owner (gate) */ reviewedBy?: string; /** the gate could not check it */ unreviewed?: boolean; changedAt?: ISO;
     /** the question in one sentence a layman understands */ question?: string; /** what the bot recommends */ recommendation?: string;
+    /** decision (owner says yes/no) or manual work (owner acts himself) */ kind?: 'entscheidung' | 'handarbeit'; /** the recommendation as it reads on a button, at most four words; for manual work: place and duration */ answer?: string;
     /** why the chief cannot decide it (one of RESERVED in bots.ts) */ reserve?: string; /** files in the node folder to show in the audience */ show?: string[];
     /** the owner moved on in an audience: the bot decides itself what becomes of it */ heardAt?: ISO };
   /** Work folders (absolute or ~/…) in which the bots of this branch may work – apply to all child nodes. */

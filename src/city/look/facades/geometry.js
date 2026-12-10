@@ -7,7 +7,7 @@ import {buildExtras} from './extras.js';
 export const PART={WALL:0,REVEAL:1,GLASS:2,FRAME:3,STONE:4,IRON:5,SIGN:6,AWNING:7};
 // wx/wy entsprechen exakt den Fensterrändern des flachen Kontext-Shaders (context-facade.js), damit die Stufen deckungsgleich sind.
 export const STYLES=[
- {name:'masonry',wx:.22,wy:.19,d:.19,sill:true,sash:true},
+ {name:'masonry',wx:.22,wy:.19,d:.32,sill:true,sash:true},
  {name:'curtain',wx:.075,wy:.09,d:.11,sill:false,sash:false},
 ];
 export const MAX_BLOCK=4;
@@ -37,7 +37,7 @@ export function makeBuilder(){
  return {quad,tri,both,box,finish};
 }
 export function buildBlock(style,nb,nf,lod){
- const S=STYLES[style],{quad,finish}=makeBuilder();
+ const S=STYLES[style],{quad,box,finish}=makeBuilder();
  const {wx,wy,d}=S,zg=.012,zf=Math.min(.05,d*.45);
  for(let cj=0;cj<nf;cj++)for(let ci=0;ci<nb;ci++){
   const X0=ci,X1=ci+1,Y0=cj,Y1=cj+1,x0=ci+wx,x1=ci+1-wx,y0=cj+wy,y1=cj+1-wy;
@@ -50,7 +50,10 @@ export function buildBlock(style,nb,nf,lod){
   quad([x1,y0,0],[x1,y0,d],[x1,y1,d],[x1,y1,0],[-1,0,0],PART.REVEAL);
   quad([x0,y0,0],[x1,y0,0],[x1,y0,d],[x0,y0,d],[0,1,0],PART.REVEAL);
   quad([x0,y1,0],[x1,y1,0],[x1,y1,d],[x0,y1,d],[0,-1,0],PART.REVEAL);
-  quad([x0,y0,zg],[x1,y0,zg],[x1,y1,zg],[x0,y1,zg],F,PART.GLASS);
+  // Schiebefenster nach New Yorker Vorbild: der obere Flügel sitzt eine Rahmenstärke weiter vorn als der untere
+  const sashY=cj+.47,zu=S.sash&&lod===0?zg+.028:zg;
+  if(S.sash&&lod===0){quad([x0,y0,zg],[x1,y0,zg],[x1,sashY,zg],[x0,sashY,zg],F,PART.GLASS);quad([x0,sashY,zu],[x1,sashY,zu],[x1,y1,zu],[x0,y1,zu],F,PART.GLASS)}
+  else quad([x0,y0,zg],[x1,y0,zg],[x1,y1,zg],[x0,y1,zg],F,PART.GLASS);
   if(lod>0)continue;
   const bx=.03,by=.025;
   // Rahmen: Vorderflächen und innere Leibungen
@@ -60,12 +63,27 @@ export function buildBlock(style,nb,nf,lod){
   for(const [a,b,c,e,n] of [
    [x0+bx,y0,x1-bx,y0+by,[0,1,0]],[x0+bx,y1-by,x1-bx,y1,[0,-1,0]],
   ]){quad([a,b,zf],[c,b,zf],[c,e,zf],[a,e,zf],F,PART.FRAME);const yi=n[1]>0?e:b;quad([a,yi,zg],[c,yi,zg],[c,yi,zf],[a,yi,zf],n,PART.FRAME)}
-  const mx=ci+.5,mw=.012;
-  quad([mx-mw,y0+by,zf],[mx+mw,y0+by,zf],[mx+mw,y1-by,zf],[mx-mw,y1-by,zf],F,PART.FRAME);
-  quad([mx-mw,y0+by,zg],[mx-mw,y0+by,zf],[mx-mw,y1-by,zf],[mx-mw,y1-by,zg],[-1,0,0],PART.FRAME);
-  quad([mx+mw,y0+by,zg],[mx+mw,y0+by,zf],[mx+mw,y1-by,zf],[mx+mw,y1-by,zg],[1,0,0],PART.FRAME);
+  if(!S.sash){
+   // Vorhangfassade: Mittelpfosten, Kämpfer über der Brüstungsscheibe und vorstehende Deckleisten auf den Pfosten
+   const mx=ci+.5,mw=.012;
+   quad([mx-mw,y0+by,zf],[mx+mw,y0+by,zf],[mx+mw,y1-by,zf],[mx-mw,y1-by,zf],F,PART.FRAME);
+   quad([mx-mw,y0+by,zg],[mx-mw,y0+by,zf],[mx-mw,y1-by,zf],[mx-mw,y1-by,zg],[-1,0,0],PART.FRAME);
+   quad([mx+mw,y0+by,zg],[mx+mw,y0+by,zf],[mx+mw,y1-by,zf],[mx+mw,y1-by,zg],[1,0,0],PART.FRAME);
+   const ty=cj+.34,tw=.011;
+   quad([x0+bx,ty-tw,zf],[x1-bx,ty-tw,zf],[x1-bx,ty+tw,zf],[x0+bx,ty+tw,zf],F,PART.FRAME);
+   quad([x0+bx,ty+tw,zg],[x1-bx,ty+tw,zg],[x1-bx,ty+tw,zf],[x0+bx,ty+tw,zf],[0,1,0],PART.FRAME);
+   quad([x0+bx,ty-tw,zg],[x1-bx,ty-tw,zg],[x1-bx,ty-tw,zf],[x0+bx,ty-tw,zf],[0,-1,0],PART.FRAME);
+   const cw=.016,cz=d+.07;
+   for(const cx of ci===0?[X0+cw,X1]:[X1]){const a=Math.max(0,cx-cw),b=Math.min(nb,cx+cw);
+    quad([a,Y0,cz],[b,Y0,cz],[b,Y1,cz],[a,Y1,cz],F,PART.FRAME);
+    quad([a,Y0,d],[a,Y0,cz],[a,Y1,cz],[a,Y1,d],[-1,0,0],PART.FRAME);quad([b,Y0,d],[b,Y0,cz],[b,Y1,cz],[b,Y1,d],[1,0,0],PART.FRAME)}
+  }
   if(S.sash){
-   const sy=cj+.47,sw=.014;
+   // Wetterschenkel: kräftiger, weil hier beide Flügel übereinandergreifen; oberer Flügelrahmen vor dem unteren
+   const sy=sashY,sw=.02;
+   quad([x0+bx,sy,zu],[x1-bx,sy,zu],[x1-bx,sy,zf+.028],[x0+bx,sy,zf+.028],[0,-1,0],PART.FRAME);
+   // Sturz aus Werkstein über der Öffnung, leicht vor der Wand
+   box(x0-.045,y1,d,x1+.045,y1+.075,d+.03,PART.STONE);
    quad([x0+bx,sy-sw,zf],[x1-bx,sy-sw,zf],[x1-bx,sy+sw,zf],[x0+bx,sy+sw,zf],F,PART.FRAME);
    quad([x0+bx,sy+sw,zg],[x1-bx,sy+sw,zg],[x1-bx,sy+sw,zf],[x0+bx,sy+sw,zf],[0,1,0],PART.FRAME);
    quad([x0+bx,sy-sw,zg],[x1-bx,sy-sw,zg],[x1-bx,sy-sw,zf],[x0+bx,sy-sw,zf],[0,-1,0],PART.FRAME);

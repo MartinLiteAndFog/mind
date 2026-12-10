@@ -170,8 +170,10 @@ export function buildKit(shops){
   // Markisen anstelle der Klotz-Markisen des Modells
   for(const a of shop.awnings){
    const b=a.bb,x0=Math.max(b.min.x,shop.x0-.15),x1=Math.min(b.max.x,shop.x1+.15);if(x1-x0<.8)continue;
-   const col=shop.awnings.length&&/canvas/i.test(a.o.material.name)?a.color:C(AWNINGS[Math.floor(shop.seed*AWNINGS.length)]);
-   awning(coarse,F,x0,x1,b.max.y,Math.min(b.max.y-.55,b.min.y),zf-.02,Math.min(1.25,Math.max(.9,b.max.z-b.min.z)),col,shop.seed);stats.awnings++;
+   const canvas=/canvas/i.test(a.o.material.name),col=canvas?a.color:C(AWNINGS[Math.floor(shop.seed*AWNINGS.length)]);
+   // Schräge Stoffmarkise: Form aus der Hülle des Modells (Schrift darauf bleibt deckungsgleich); flache Klotz-Markise: 55 cm Gefälle.
+   const sloped=b.max.y-b.min.y>.5,z0=Math.min(b.max.z,zf-.02);
+   awning(coarse,F,x0,x1,b.max.y,sloped?b.min.y+.24:b.max.y-.55,z0,sloped?z0-b.min.z:Math.min(1.25,b.max.z-b.min.z),col,shop.seed);stats.awnings++;
   }
   stats.shops++;
  }
@@ -210,5 +212,4 @@ function awning(buf,F,x0,x1,yTop,yLow,z0,proj,col,seed){
  const o={o:new THREE.Vector3(0,0,0),T:new THREE.Vector3(1,0,0),U:new THREE.Vector3(0,1,0),IN:new THREE.Vector3(0,0,1)};
  buf.box(o,x0,x1,yLow-.03,yLow+.005,z0-proj-.02,z0-proj+.02,rod);
  buf.box(o,x0,x1,yTop-.02,yTop+.04,z0-.04,z0,rod);
- for(let r=0;r<=ribs;r++){const x=x0+(x1-x0)*r/ribs;const steps=4;for(let k=0;k<steps;k++){const ta=k/steps,tb=(k+1)/steps;buf.box(o,x-.012,x+.012,yTop+(yLow-yTop)*tb-.035,yTop+(yLow-yTop)*ta-.01,z0-proj*tb,z0-proj*ta,rod)}}
 }

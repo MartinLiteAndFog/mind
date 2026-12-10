@@ -80,12 +80,18 @@ def bus_parts(a, b, lod):
     q = lod
     bev = .02 if lod < 2 else 0
     # ---------- Front: Scheibe, Rahmen, Zielanzeige, Scheinwerfer, Stoßfänger
-    a.add(cube(W - .10, .05, ROOF - .95, bev), 'trim_black', T(0, yf + .005, (ROOF + .95) / 2 - .02))
+    # Frontfläche des Lofts ist offen (siehe build): hier Rahmen um die Scheibe, Kopfteil mit Zielanzeige, Brüstung
+    a.add(cube(W - .08, .06, .44, bev), 'trim_black', T(0, yf - .01, ROOF - .19))
+    for s in (1, -1):
+        a.add(cube(.10, .06, 1.62, 0), 'trim_black', T(s * (W / 2 - .09), yf - .01, 1.83))
+    a.add(cube(W - .08, .06, .08, 0), 'trim_black', T(0, yf - .01, 1.06))
+    a.add(cube(W - .06, .10, .40, bev), 'bus_white', T(0, yf - .03, .92) )
     a.add(cube(W - .26, .03, 1.42, 0), 'glass', T(0, yf + .03, 1.80) @ R('X', math.radians(-3)))
     if lod < 2:
         a.add(cube(.045, .035, 1.42), 'trim_black', T(0, yf + .045, 1.80) @ R('X', math.radians(-3)))
     a.add(cube(1.95, .03, .26, 0), 'dest_sign', T(0, yf + .035, 2.71))
-    a.add(cube(W - .06, .10, .60, bev), 'bus_white', T(0, yf - .02, .95))  # Frontmaske unten
+    a.add(cube(W - .06, .10, .32, bev), 'bus_white', T(0, yf - .02, .55))  # Frontmaske unten
+
     a.add(cube(W - .06, .11, .26, bev), 'bus_blue', T(0, yf - .015, .72))
     for s in (1, -1):
         for k, (dx, mat_, rr) in enumerate([(.88, 'headlight', .085), (1.07, 'headlight', .085)]):
@@ -229,6 +235,20 @@ def build():
         shell = sa.to_object(nm + '_shell')
         wheels = [(s * W / 2, y, s) for y in (AXF, AXR) for s in (1, -1)]
         cut_wheel_arches(shell, wheels, R_WHEEL + .06, .34, .2)
+        # Frontdeckel oberhalb der Brüstung entfernen, damit man durch die Frontscheibe in den Innenraum sieht
+        bm = bmesh.new(); bm.from_mesh(shell.data)
+        dead = [f for f in bm.faces if f.normal.y > .9 and all(v.co.y > L / 2 - 1e-3 for v in f.verts)]
+        cut = []
+        for f in dead:
+            cut.append(f)
+        if cut:
+            zs = [v.co.z for f in cut for v in f.verts]
+            # Deckel durch eine Ebene bei z=1,02 teilen und nur den oberen Teil löschen
+            geom = list(set(e for f in cut for e in f.edges)) + cut
+            res = bmesh.ops.bisect_plane(bm, geom=geom, plane_co=(0, L / 2, 1.02), plane_no=(0, 0, 1))
+            up = [f for f in bm.faces if f.normal.y > .9 and all(v.co.y > L / 2 - 1e-3 for v in f.verts) and sum(v.co.z for v in f.verts) / len(f.verts) > 1.02]
+            bmesh.ops.delete(bm, geom=up, context='FACES')
+        bm.to_mesh(shell.data); bm.free()
         pa = Asset(nm + '_parts')
         bus_parts(pa, b, lod)
         parts = pa.to_object(nm + '_parts')

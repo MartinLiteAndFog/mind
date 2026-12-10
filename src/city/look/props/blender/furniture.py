@@ -154,6 +154,10 @@ def ped_signal(a, lod):
             a.add(bm, 'ped_walk', M)
     else:
         a.add(cube(.06, .004, .16), 'ped_walk', T(px, .107, 0))
+    # Rückseite: Versteifungsrippen, Mastschelle
+    if lod < 2:
+        for zz in (-.12, 0, .12):
+            a.add(cube(.36, .02, .025), 'signal_black', T(0, -.105, zz))
     # Halter zur Mastschelle (hinten)
     a.add(cube(.06, .14, .06), 'signal_black', T(0, -.16, .12))
     a.add(cube(.06, .14, .06), 'signal_black', T(0, -.16, -.12))

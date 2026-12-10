@@ -5,6 +5,7 @@ import { GARGANTUA_EXPERIMENT_GLSL } from './weltall/gargantua-experiment.ts';
 import { GARGANTUA_V3_GLSL } from './weltall/gargantua-v3.ts';
 import { CHANCELLOR_ID } from '../core/chancellor.ts';
 import { tr, getLang } from '../core/i18n.ts';
+import { nodeCard } from './node-card.ts';
 import { applyStateLang, takePrefetched, locale } from './lang.ts';
 import {placeOrbitLabel,labelRect,overlaps,type LabelRect,type OrbitLeader} from './orbit-labels.ts';
 import {activityLabel,activityPrompt} from '../core/activity-label.ts';
@@ -871,7 +872,12 @@ function renderCard() {
     panel.append(el('strong', '', tr('Aktueller Auftrag', 'Current task')), el('div', 'run-task', activityPrompt(message?.text) || tr('Auftrag noch nicht verfügbar', 'Task not available yet')), el('div', 'run-meta', tr('Von ', 'From ') + source + tr(' · seit ', ' · since ') + new Date(r.startedAt).toLocaleTimeString(locale(), {hour:'2-digit', minute:'2-digit'})), el('div', 'run-step', activityLabel(r.steps.at(-1)?.text, getLang())), el('div', 'run-meta', tr('Letzte Aktivität: ', 'Last activity: ') + (r.steps.at(-1) ? new Date(r.steps.at(-1)!.at).toLocaleTimeString(locale()) : tr('nicht bestätigt', 'not confirmed'))));
     parts.splice(4, 0, panel);
   }
-  card.replaceChildren(...parts.filter((x): x is Node => !!x));
+  if (!isPerson) {
+    // topic nodes: one statement on first sight, the rest behind Details (node-card.ts)
+    const runs = parts.filter((x): x is HTMLElement => x instanceof HTMLElement && x.classList.contains('run-detail'));
+    card.classList.add('nc'); if (card.dataset.for !== b.id) { card.dataset.for = b.id; card.scrollTop = 0; }
+    card.replaceChildren(...nodeCard({ u, b, kind, running: running.has(b.id), path: b.path.length > 1 ? path : null, blockers, runs, link, close, go: (id) => goTo(u.byId.get(id) ?? -1) }));
+  } else { card.classList.remove('nc'); card.replaceChildren(...parts.filter((x): x is Node => !!x)); }
   acts.replaceChildren(...[mark.buttons(b,throughBtn(b)), b.kind === 'person' ? null : (talk as { directButton?: HTMLElement }).directButton].filter((x): x is HTMLElement => !!x));   // talk to it, go through it
 }
 const ping = installPing();   // the ping wave through the galaxy (ping.ts)

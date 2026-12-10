@@ -1,0 +1,143 @@
+{
+  "name": "nick-meshy",
+  "file": "nick-meshy.glb",
+  "version": 2,
+  "units": "m",
+  "up": "+Y",
+  "forward": "+Z",
+  "height": 1.88,
+  "source": "Figure made with Meshy: rig, materials, textures and clips unchanged, LOD1/LOD2 added.",
+  "bones": {
+    "root": "Hips",
+    "hips": "Hips",
+    "head": "Head",
+    "chest": "Spine02",
+    "guitar": "Spine02"
+  },
+  "lods": [
+    {
+      "level": 0,
+      "meshes": [
+        "Nick_LOD0_Body",
+        "Nick_LOD0_Head"
+      ],
+      "triangles": 181608
+    },
+    {
+      "level": 1,
+      "meshes": [
+        "Nick_LOD1_Body",
+        "Nick_LOD1_Head"
+      ],
+      "triangles": 24102
+    },
+    {
+      "level": 2,
+      "meshes": [
+        "Nick_LOD2_Body",
+        "Nick_LOD2_Head"
+      ],
+      "triangles": 13097
+    }
+  ],
+  "clips": {
+    "Walk": {
+      "duration": 4.1667,
+      "frames": 101,
+      "loop": true,
+      "stride": 3.211,
+      "speed": 0.771,
+      "source": "Meshy Casual_Walk_inplace (613)"
+    },
+    "Run": {
+      "duration": 0.6333,
+      "frames": 16,
+      "loop": true,
+      "stride": 3.763,
+      "speed": 5.645
+    },
+    "Idle": {
+      "duration": 13.9667,
+      "frames": 336,
+      "loop": true,
+      "source": "Meshy Idle_4 (244)"
+    },
+    "IdleLook": {
+      "duration": 4.0,
+      "frames": 97,
+      "loop": true
+    },
+    "Chair_Sit_Idle_M": {
+      "duration": 10.6667,
+      "frames": 257,
+      "loop": true
+    },
+    "Sitting_Clap": {
+      "duration": 3.3333,
+      "frames": 81,
+      "loop": true
+    },
+    "Stand_to_Sit_Transition_M": {
+      "duration": 4.7333,
+      "frames": 114,
+      "loop": false
+    },
+    "Sit_to_Stand_Transition_M": {
+      "duration": 6.1667,
+      "frames": 149,
+      "loop": false
+    },
+    "Jump": {
+      "duration": 1.8667,
+      "frames": 45,
+      "loop": false,
+      "launchEnd": 0.25,
+      "landStart": 0.7
+    }
+  },
+  "sit": {
+    "down": "Stand_to_Sit_Transition_M",
+    "idle": "Chair_Sit_Idle_M",
+    "clap": "Sitting_Clap",
+    "up": "Sit_to_Stand_Transition_M",
+    "hips": 0.65,
+    "seatBelowHips": 0.1,
+    "back": 0.38
+  },
+  "textures": {
+    "body": 2048,
+    "head": 2048,
+    "format": "webp"
+  },
+  "bytes": 16927916,
+  "guitarOnBack": {
+    "x": 0.6
+  },
+  "material": {
+    "body": {
+      "sheen": 0,
+      "roughness": 0.9
+    },
+    "head": {
+      "normalScale": 0.3,
+      "roughness": 0.62
+    }
+  },
+  "poseFix": {
+    "shoulder": 0.06,
+    "arm": 0,
+    "forward": 0
+  },
+  "armHang": {
+    "upperOut": 0.05,
+    "upperFwd": -0.07,
+    "foreOut": 0.02,
+    "foreFwd": 0.24,
+    "walk": 0.35
+  },
+  "guitar": {
+    "mesh": "Nick_Guitar",
+    "strap": "Nick_Strap",
+    "source": "Meshy meshy-7.1 text-to-3d + Textur (PBR), 24k Dreiecke, Gurt in Blender"
+  }
+}

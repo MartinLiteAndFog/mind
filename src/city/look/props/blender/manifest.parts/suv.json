@@ -8,14 +8,14 @@
    "total": 16546
   },
   {
-   "body": 3442,
-   "wheel": 684,
-   "total": 6178
+   "body": 2800,
+   "wheel": 532,
+   "total": 4928
   },
   {
-   "body": 640,
-   "wheel": 130,
-   "total": 1160
+   "body": 580,
+   "wheel": 56,
+   "total": 804
   }
  ],
  "wheel": {
@@ -121,5 +121,5 @@
   ]
  ],
  "file": "suv.glb",
- "bytes": 428208
+ "bytes": 407880
 }

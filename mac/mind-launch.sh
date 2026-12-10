@@ -16,8 +16,9 @@ if ! curl -s -o /dev/null "${URL}api/health"; then
   cd "$DIR" || { osascript -e "display alert \"Mind\" message \"App folder missing: $APP\""; exit 1; }
   # Developer checkout (git): pull updates and install packages. Release package: already installed and prebuilt.
   if [ -d "$APP/.git" ]; then git -C "$APP" pull --ff-only -q >>"$LOG" 2>&1 || true; npm install --silent >>"$LOG" 2>&1; fi
-  # Built app instead of the dev server: only rebuild if the code has changed since the last build (needs the build tools).
-  if [ -x node_modules/.bin/vite ] && { [ ! -f dist/.built ] || [ -n "$(find src public index.html 3d.html vite.config.ts package.json -newer dist/.built -print -quit 2>/dev/null)" ]; }; then
+  # Built app instead of the dev server. No automatic rebuild while a built app exists: the live folder also holds files placed by hand,
+  # which a full build would delete. A build runs only for a first install (no dist/index.html) or on request (MIND_AUTOBUILD=1).
+  if [ -x node_modules/.bin/vite ] && { [ ! -f dist/index.html ] || [ "$MIND_AUTOBUILD" = 1 ]; } && { [ ! -f dist/.built ] || [ -n "$(find src public index.html 3d.html vite.config.ts package.json -newer dist/.built -print -quit 2>/dev/null)" ]; }; then
     if npm run build >>"$LOG" 2>&1; then touch dist/.built
     elif [ -f dist/index.html ]; then echo "[mind] Build failed – starting with the last working state" >>"$LOG"
     else osascript -e 'display alert "Mind" message "The app could not be built. Details: mind.log"'; exit 1; fi

@@ -1,0 +1,71 @@
+{
+  "name": "nick-v17",
+  "file": "nick-v17.glb",
+  "version": 3,
+  "units": "m",
+  "up": "+Y",
+  "forward": "+Z",
+  "height": 1.9,
+  "source": "Figure made with Meshy: rig, materials, textures and clips unchanged, LOD1/LOD2 added.",
+  "bones": {
+    "root": "Hips",
+    "hips": "Hips",
+    "head": "Head",
+    "chest": "Spine02"
+  },
+  "lods": [
+    {
+      "level": 0,
+      "triangles": 113259
+    },
+    {
+      "level": 1,
+      "triangles": 20706
+    },
+    {
+      "level": 2,
+      "triangles": 9437
+    }
+  ],
+  "clips": {
+    "Idle": {
+      "duration": 1.8667,
+      "loop": true
+    },
+    "Walk": {
+      "duration": 4.1667,
+      "loop": true,
+      "stride": 3.314,
+      "speed": 0.795
+    },
+    "Run": {
+      "duration": 0.6667,
+      "loop": true,
+      "stride": 4.07,
+      "speed": 6.1
+    },
+    "Sit_Bench": {
+      "duration": 2.8,
+      "loop": false,
+      "hold": "last"
+    }
+  },
+  "sit": {
+    "mode": "once",
+    "down": "Sit_Bench",
+    "idle": "Sit_Bench",
+    "up": "Sit_Bench",
+    "speed": 1,
+    "seatHeight": 0.48,
+    "seatFront": -0.155,
+    "benchFront": 0.2775,
+    "align": "feet",
+    "reach": 2.2
+  },
+  "guitar": false,
+  "bytes": 32465856,
+  "idleShoulders": {
+    "from": "Walk",
+    "amount": 1
+  }
+}

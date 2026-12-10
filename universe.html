@@ -30,5 +30,6 @@
   </div>
   <script type="module" src="/src/universe/entry.ts"></script>
   <script type="module" src="/src/universe/playlist.ts"></script>
+<script>(()=>{const w=document.getElementById('worlds'),a=document.getElementById('to-city');if(!w)return;if(a)a.hidden=true;const add=()=>{if(!w.children.length||w.querySelector('[data-world=city]'))return;const b=document.createElement('button');b.type='button';b.textContent='City';b.dataset.world='city';b.title='Mind City · Madison Square Park';b.onclick=()=>{location.href='/city.html'};w.append(b)};new MutationObserver(add).observe(w,{childList:true});add()})();</script>
 </body>
 </html>

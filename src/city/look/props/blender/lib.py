@@ -47,7 +47,7 @@ PALETTE = {
     'cast_iron':    (0x24292a, .60, .55, None, False),
     'concrete':     (0x8d8b84, .92, .00, None, False),
     'signal_yellow':(0xc89a2a, .50, .15, None, False),
-    'signal_black': (0x1a1c1d, .55, .20, None, False),
+    'signal_black': (0x24282a, .55, .30, None, False),
     'hydrant_body': (0xb5b8b8, .48, .65, None, False),
     'hydrant_cap':  (0x2a2c2e, .55, .55, None, False),
     'basket_green': (0x2e4a3a, .60, .45, None, False),
@@ -65,7 +65,7 @@ PALETTE = {
     # Lichter: eigene emissive Materialien mit sprechenden Namen
     'headlight':    (0xd6dadc, .10, .30, 0xfff3e0, False),
     'drl':          (0xd6dadc, .10, .30, 0xf2f6ff, False),
-    'taillight':    (0x7a0d0f, .15, .10, 0xff1a10, False),
+    'taillight':    (0x7a0d0f, .15, .10, 0xff0603, False),
     'indicator':    (0xb86a10, .20, .10, 0xff9a1a, False),
     'reverse':      (0xc8cacc, .15, .10, 0xfff8ee, False),
     'interior_light':(0xc9ccc8, .40, .00, 0xf4f6ff, False),
@@ -414,7 +414,7 @@ def render(name, objs, view='34', extra=None, size=(1000, 700), samples=24, nigh
     # Boden
     gm = bpy.data.meshes.new('ground')
     bm = bmesh.new(); bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=max(8, rad * 6)); bm.to_mesh(gm); bm.free()
-    g = bpy.data.objects.new('ground', gm); sc.collection.objects.link(g)
+    g = bpy.data.objects.new('ground', gm); sc.collection.objects.link(g); g.location.z = min(0, lo.z)
     gmat = bpy.data.materials.new('ground_mat'); gmat.use_nodes = True
     gp = gmat.node_tree.nodes['Principled BSDF']; gp.inputs['Base Color'].default_value = (*srgb(0x5a5a57), 1); gp.inputs['Roughness'].default_value = .9
     gm.materials.append(gmat)

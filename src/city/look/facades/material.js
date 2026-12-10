@@ -23,6 +23,19 @@ const fragMain=`
  vec3 wallCol=mix(masonry,curtain,modern);wallCol*=.91+.14*fHash(vec2(fcell.y,fs*77.));
  vec3 base=mix(diffuseColor.rgb,wallCol,.94);
  int part=int(vFPart+.5);
+ // Laibungsschatten, gerechnet statt aus der Schattenkarte (deren Raster ist gröber als die Laibung tief):
+ // Sonne im Fassadenraum; Glas und Rahmen liegen hinter der Wandebene, Sturz und Gewände verschatten sie schräg.
+ float fShade=0.;
+ #if NUM_DIR_LIGHTS>0
+ if((part==2||part==3)&&fcell.y>-.5){
+  vec3 sl=directionalLights[0].direction;vec3 ss=vec3(dot(sl,normalize(vFT)),dot(sl,normalize(vFB)),dot(sl,normalize(vFN)));
+  if(ss.z>.03){
+   vec2 om=mix(vec2(.22,.19),vec2(.075,.09),modern);float od=mix(.32,.11,modern)-(part==3?.05:0.);
+   vec2 oq=fp+od*ss.xy/ss.z/vFCell;vec2 oe=min(oq-om,1.-om-oq)*vFCell;
+   fShade=(1.-smoothstep(-.012,.012,min(oe.x,oe.y)))*(1.-uFacadeNight);
+  }
+ }
+ #endif
  vec2 metric=fq*vFCell;
  float px=max(fwidth(metric.x),fwidth(metric.y));
  if(part==0||part==1){
@@ -67,8 +80,9 @@ const fragMain=`
   else{vec2 e=min(fp,1.-fp);float inset=smoothstep(.0,.012,e.x-.09)*smoothstep(.0,.012,fp.y-.775)*smoothstep(.0,.012,.925-fp.y);sc=mix(sc*.55,sc,inset);fRough=.45;fEmit=sc*step(.45,sh)*uFacadeNight*.9*inset;}
   diffuseColor.rgb=sc;
  }else if(part==3){
-  float painted=step(.5,fHash(vec2(fs*91.,3.)))*(1.-modern);
+  float painted=step(.3,fHash(vec2(fs*91.,3.)))*(1.-modern);
   diffuseColor.rgb=mix(vec3(.085,.09,.095),vec3(.66,.64,.60),painted);fRough=mix(.38,.6,painted);fMetal=mix(.7,0.,painted);
+  diffuseColor.rgb*=1.-.6*fShade;
  }else{
   // Glas: Blick in einen Raum hinter jeder Scheibe
   vec3 V=isOrthographic?vec3(0.,0.,-1.):normalize(-vViewPosition);
@@ -102,7 +116,16 @@ const fragMain=`
   float dayAmb=mix(.30,.48,shop)*(1.-uFacadeNight);
   vec3 interior=ic*(dayAmb+lit*uFacadeNight*mix(vec3(1.55,1.12,.66),vec3(1.7,1.55,1.3),shop)+(1.-lit)*uFacadeNight*.012);
   vec3 blindLight=blindCol*(dayAmb*1.5+lit*uFacadeNight*vec3(1.0,.74,.42)*.8);
-  fEmit=mix(interior,blindLight,blind);
+  fEmit=mix(interior,blindLight,blind)*mix(1.,mix(1.22,.62,fShade),(1.-uFacadeNight)*step(.5,float(NUM_DIR_LIGHTS)));
+  // Himmelsspiegelung: flach gesehene Scheiben (von der Straße nach oben) spiegeln den hellen Himmel, steil gesehene zeigen den Raum
+  {vec3 Vr=isOrthographic?vec3(0.,0.,1.):V;vec3 Nn=normalize(vFN);if(dot(Nn,Vr)<0.)Nn=-Nn;
+   vec3 vUp=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz);vec3 R=reflect(-Vr,Nn);float up=dot(R,vUp);
+   float fr=.07+.93*pow(1.-clamp(dot(Nn,Vr),0.,1.),4.);
+   vec3 sky=mix(vec3(.74,.82,.92),vec3(.22,.40,.78),pow(clamp(up,0.,1.),.5));
+   float cl=fNoise(vec2(dot(R,normalize(vFT))*2.2+fs*3.,up*3.1));sky=mix(sky,vec3(.96,.96,.94),smoothstep(.52,.78,cl)*.65);
+   vec3 env=mix(vec3(.09,.09,.10),sky,smoothstep(-.08,.18,up));
+   float pane=.92+.16*fHash(fcell*3.1+fs*11.); // jede Scheibe steht minimal anders
+   fEmit=fEmit*(1.-fr*.7)+env*fr*pane*.6*(1.-uFacadeNight);}
   vec3 glassCol=mix(vec3(.074,.10,.118),vec3(.24,.33,.40),clamp(fp.y*.76+variation*.35,0.,1.));
   diffuseColor.rgb=mix(glassCol*.30,blindCol*.5,blind*.5)*(1.-.75*uFacadeNight);
   fRough=.11;fMetal=0.;
@@ -135,6 +158,6 @@ export function createFacadeMaterial(clayColor){
    .replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\n metalnessFactor=fMetal;')
    .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=fEmit;');
  };
- m.customProgramCacheKey=()=>'look-facade-cluster-v3';
+ m.customProgramCacheKey=()=>'look-facade-cluster-v6';
  return m;
 }

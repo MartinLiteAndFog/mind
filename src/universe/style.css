@@ -202,3 +202,80 @@ body.embedded #credit { display: none; }
   .vox-ui .vox-pill{padding:0 6px;font-size:9px!important}
   .vox-ui .vox-menu{top:calc(env(safe-area-inset-top) + 31px)}
 }
+
+/* ---------- node set card (node-card.ts): the audience "matter" layout ---------- */
+#card.nc { width: min(400px, calc(100vw - 28px)); padding: 18px 20px 16px; border-radius: 16px; background: rgba(8, 10, 24, 0.78); border-color: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: 0 18px 48px -18px rgba(0, 0, 0, .8); scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--accent) 35%, transparent) transparent; }
+#card.nc ::selection { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+#card.nc .nc-kind { margin-right: 26px; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: color-mix(in srgb, var(--text) 68%, transparent); }
+#card.nc .nc-kind.running { color: var(--active); }
+#card.nc .nc-title { margin: 6px 22px 4px 0; font-size: clamp(26px, 2.5vw, 34px); line-height: 1.08; font-weight: 650; letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere; }
+#card.nc .nc-path { margin-top: 2px; font-size: 12.5px; line-height: 1.6; color: color-mix(in srgb, var(--text) 62%, transparent); opacity: 1; }
+#card.nc .nc-say { margin-top: 14px; padding: 13px 15px; border-radius: 14px; background: rgba(14, 18, 34, .72); border: 1px solid rgba(214, 226, 255, .16); font-size: 16.5px; line-height: 1.42; overflow-wrap: anywhere; max-height: 34vh; overflow: auto; }
+#card.nc .nc-say.ask { border-color: color-mix(in srgb, var(--blocker) 55%, transparent); background: color-mix(in srgb, var(--blocker) 9%, rgba(14, 18, 34, .78)); }
+#card.nc .nc-say-label { display: block; margin-bottom: 5px; font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: color-mix(in srgb, var(--text) 60%, transparent); }
+#card.nc .nc-say.ask .nc-say-label { color: color-mix(in srgb, var(--blocker) 70%, var(--text)); }
+#card.nc .nc-meta { margin-top: 9px; font-size: 12px; color: color-mix(in srgb, var(--text) 58%, transparent); }
+#card.nc .run-detail { margin-top: 12px; border-radius: 12px; }
+
+#card.nc .nc-best { margin-top: 12px; padding: 12px 14px 13px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--active) 30%, transparent); background: color-mix(in srgb, var(--active) 6%, rgba(10, 14, 24, .7)); }
+#card.nc .nc-best-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+#card.nc .nc-best-label { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: color-mix(in srgb, var(--active) 72%, var(--text)); }
+#card.nc .nc-best-src { border: 0; background: none; padding: 0; font: inherit; font-size: 12px; color: var(--accent); cursor: pointer; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#card.nc .nc-best-src:hover { text-decoration: underline; text-underline-offset: 3px; }
+#card.nc .nc-best-name { margin-top: 4px; font-size: 16px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+#card.nc .nc-stats { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 14px; margin-top: 10px; }
+#card.nc .nc-rec { display: block; margin-top: 9px; padding-top: 9px; border-top: 1px solid rgba(214, 226, 255, .14); font-size: .86em; color: color-mix(in srgb, var(--text) 82%, transparent); }
+#card.nc .nc-rec::before { content: 'Empfehlung'; display: block; margin-bottom: 3px; font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: color-mix(in srgb, var(--text) 58%, transparent); }
+#card.nc .nc-stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+#card.nc .nc-stat b { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#card.nc .nc-stat span { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: color-mix(in srgb, var(--text) 56%, transparent); }
+#card.nc .up b, #card.nc b.up, #card.nc .nc-stat.up b { color: var(--active); }
+#card.nc .down b, #card.nc b.down, #card.nc .nc-stat.down b { color: color-mix(in srgb, var(--blocker) 78%, var(--text)); }
+
+#card.nc .nc-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
+#card.nc .nc-foot .tomap { margin: 0; padding: 7px 13px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); font-size: 12.5px; }
+#card.nc .nc-foot .tomap:hover { text-decoration: none; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+#card.nc .nc-more { display: inline-flex; align-items: center; gap: 9px; padding: 8px 15px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--text); font: inherit; font-size: 13.5px; cursor: pointer; transition: background .18s cubic-bezier(.16, 1, .3, 1), border-color .18s; }
+#card.nc .nc-more:hover, #card.nc .nc-more.on { background: color-mix(in srgb, var(--accent) 24%, transparent); border-color: color-mix(in srgb, var(--accent) 65%, transparent); }
+#card.nc .nc-caret { width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); transition: transform .22s cubic-bezier(.16, 1, .3, 1); }
+#card.nc .nc-more.on .nc-caret { transform: translateY(2px) rotate(-135deg); }
+#card.nc :is(.nc-more, .nc-tab, .nc-kid, .nc-best-src, .tomap, .close):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+#card.nc .nc-panel { margin-top: 12px; animation: nc-open .26s cubic-bezier(.16, 1, .3, 1); }
+#card.nc .nc-panel[hidden] { display: none; }
+@keyframes nc-open { from { opacity: 0; transform: translateY(-6px); clip-path: inset(0 0 100% 0); } to { opacity: 1; transform: none; clip-path: inset(0); } }
+@media (prefers-reduced-motion: reduce) { #card.nc .nc-panel { animation: none; } #card.nc .nc-caret, #card.nc .nc-more { transition: none; } }
+#card.nc .nc-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+#card.nc .nc-tab { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); background: none; color: color-mix(in srgb, var(--text) 78%, transparent); font: inherit; font-size: 12.5px; cursor: pointer; }
+#card.nc .nc-tab:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+#card.nc .nc-tab.on { background: color-mix(in srgb, var(--accent) 26%, transparent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); color: var(--text); }
+#card.nc .nc-tab i { font-style: normal; font-size: 11px; font-variant-numeric: tabular-nums; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--text) 14%, transparent); }
+#card.nc .nc-tab.up i { background: color-mix(in srgb, var(--active) 24%, transparent); color: var(--active); }
+#card.nc .nc-tab.down i { background: color-mix(in srgb, var(--blocker) 26%, transparent); color: color-mix(in srgb, var(--blocker) 70%, var(--text)); }
+#card.nc .nc-pane { margin-top: 10px; }
+#card.nc .nc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
+#card.nc .nc-list li { display: grid; grid-template-columns: 16px 1fr; column-gap: 6px; font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere; }
+#card.nc .nc-sign { font-weight: 700; color: color-mix(in srgb, var(--text) 55%, transparent); }
+#card.nc .nc-todo { grid-column: 2; margin-top: 2px; font-size: 12.5px; color: color-mix(in srgb, var(--accent) 80%, var(--text)); }
+#card.nc .nc-todo::before { content: '→ '; }
+#card.nc .nc-about, #card.nc .nc-basis { margin: 0; font-size: 13.5px; line-height: 1.5; max-width: 68ch; color: color-mix(in srgb, var(--text) 86%, transparent); overflow-wrap: anywhere; }
+#card.nc .nc-basis { margin-top: 10px; font-size: 12px; color: color-mix(in srgb, var(--text) 60%, transparent); }
+#card.nc .nc-orbit { display: grid; gap: 7px; }
+#card.nc .nc-orbit .blocker { margin-top: 0; }
+#card.nc .nc-runner { display: grid; grid-template-columns: 20px 1fr auto; gap: 8px; align-items: baseline; padding: 7px 0; border-top: 1px solid rgba(214, 226, 255, .1); font-size: 13.5px; }
+#card.nc .nc-runner:first-child { border-top: 0; padding-top: 0; }
+#card.nc .nc-rank { font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--text) 50%, transparent); }
+#card.nc .nc-runner b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#card.nc .nc-kids { display: flex; flex-wrap: wrap; gap: 6px; }
+#card.nc .nc-kids .nc-meta { flex-basis: 100%; margin-top: 4px; }
+#card.nc .nc-kid { padding: 5px 11px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); background: none; color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#card.nc .nc-kid:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+#card.nc .nc-kid.ask { border-color: color-mix(in srgb, var(--blocker) 60%, transparent); }
+@media (max-width: 700px) { #card.nc { padding: 14px 15px 13px; } #card.nc .nc-title { font-size: 24px; } #card.nc .nc-say { font-size: 15px; max-height: 14dvh; } }
+
+/* best strategy as standing information: one quiet line */
+#card.nc .nc-best { display: flex; align-items: baseline; gap: 10px; margin-top: 12px; padding: 9px 0 0; border: 0; border-top: 1px solid rgba(214, 226, 255, .14); border-radius: 0; background: none; font-size: 12.5px; }
+#card.nc .nc-best-label { flex: none; font-size: 10.5px; }
+#card.nc .nc-best-name { flex: 1; min-width: 0; margin: 0; font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: color-mix(in srgb, var(--text) 84%, transparent); }
+#card.nc .nc-best > b { flex: none; font-variant-numeric: tabular-nums; }
+#card.nc .nc-runners .nc-best-src { display: block; max-width: 100%; margin-top: 8px; }

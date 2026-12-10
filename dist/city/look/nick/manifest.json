@@ -1,0 +1,149 @@
+{
+ "name": "nick",
+ "file": "nick.glb",
+ "version": 1,
+ "units": "m",
+ "up": "+Y",
+ "forward": "+Z",
+ "height": 1.88,
+ "note": "Am Ort animiert; Schrittlaenge in Modellmetern je vollem Zyklus (zwei Schritte).",
+ "bones": {
+  "count": 44,
+  "deform": 42,
+  "root": "root",
+  "hips": "hips",
+  "head": "head",
+  "chest": "upperchest",
+  "guitar": "guitar",
+  "names": [
+   "root",
+   "hips",
+   "spine",
+   "chest",
+   "upperchest",
+   "neck",
+   "head",
+   "shoulder_L",
+   "upperarm_L",
+   "forearm_L",
+   "hand_L",
+   "thumb1_L",
+   "thumb2_L",
+   "index1_L",
+   "index2_L",
+   "middle1_L",
+   "middle2_L",
+   "ring1_L",
+   "ring2_L",
+   "pinky1_L",
+   "pinky2_L",
+   "thigh_L",
+   "shin_L",
+   "foot_L",
+   "toe_L",
+   "shoulder_R",
+   "upperarm_R",
+   "forearm_R",
+   "hand_R",
+   "thumb1_R",
+   "thumb2_R",
+   "index1_R",
+   "index2_R",
+   "middle1_R",
+   "middle2_R",
+   "ring1_R",
+   "ring2_R",
+   "pinky1_R",
+   "pinky2_R",
+   "thigh_R",
+   "shin_R",
+   "foot_R",
+   "toe_R",
+   "guitar"
+  ]
+ },
+ "lods": [
+  {
+   "level": 0,
+   "meshes": [
+    "Nick_LOD0_Body",
+    "Nick_LOD0_Hair"
+   ],
+   "triangles": 34529
+  },
+  {
+   "level": 1,
+   "meshes": [
+    "Nick_LOD1_Body",
+    "Nick_LOD1_Hair"
+   ],
+   "triangles": 12000
+  },
+  {
+   "level": 2,
+   "meshes": [
+    "Nick_LOD2_Body",
+    "Nick_LOD2_Hair"
+   ],
+   "triangles": 2967
+  }
+ ],
+ "clips": {
+  "Walk": {
+   "duration": 0.8333,
+   "frames": 26,
+   "loop": true,
+   "stride": 1.46,
+   "speed": 1.752,
+   "drop": 0.0471
+  },
+  "Run": {
+   "duration": 0.5667,
+   "frames": 18,
+   "loop": true,
+   "stride": 2.4,
+   "speed": 4.2353,
+   "drop": 0.0276
+  },
+  "StrafeLeft": {
+   "duration": 0.7,
+   "frames": 22,
+   "loop": true,
+   "stride": 1.12,
+   "speed": 1.6,
+   "drop": 0.0201
+  },
+  "StrafeRight": {
+   "duration": 0.7,
+   "frames": 22,
+   "loop": true,
+   "stride": 1.12,
+   "speed": 1.6,
+   "drop": 0.0232
+  },
+  "Idle": {
+   "duration": 6.0,
+   "frames": 181,
+   "loop": true
+  },
+  "Jump": {
+   "duration": 1.0,
+   "frames": 31,
+   "loop": false,
+   "launchEnd": 0.08,
+   "landStart": 0.62
+  }
+ },
+ "footSlide": {
+  "Walk": 0.0017,
+  "Run": 0.0004,
+  "StrafeLeft": 0.0087,
+  "StrafeRight": 0.0089
+ },
+ "textures": {
+  "body": 1024,
+  "hair": 512,
+  "format": "webp"
+ },
+ "bytes": 3623944
+}

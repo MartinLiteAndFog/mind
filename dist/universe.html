@@ -8,11 +8,12 @@
   <link rel="manifest" href="/universe.webmanifest" />
   <link rel="apple-touch-icon" href="/mind-192.png" />
   <meta name="theme-color" content="#03040b" />
-  <script type="module" crossorigin src="/assets/universe-DYZVvECe.js"></script>
+  <script type="module" crossorigin src="/assets/universe-BlGwLSxB.js"></script>
   <link rel="modulepreload" crossorigin href="/assets/modulepreload-polyfill-B5Qt9EMX.js">
-  <link rel="modulepreload" crossorigin href="/assets/playlist-bEuC3gKx.js">
+  <link rel="modulepreload" crossorigin href="/assets/preload-helper-BlTxHScW.js">
+  <link rel="modulepreload" crossorigin href="/assets/playlist-DkwuYlmm.js">
   <link rel="stylesheet" crossorigin href="/assets/playlist-CW8AGtli.css">
-  <link rel="stylesheet" crossorigin href="/assets/universe-C0ltFsba.css">
+  <link rel="stylesheet" crossorigin href="/assets/universe-CeCf8x7s.css">
 </head>
 <body>
   <canvas id="sky"></canvas>
@@ -32,5 +33,6 @@
       <div class="hint">Ziehen dreht · Rad zoomt · W A S D bewegt · Klick fliegt an · / schreibt · ⌫ zurück</div>
     </form>
   </div>
+<script>(()=>{const w=document.getElementById('worlds'),a=document.getElementById('to-city');if(!w)return;if(a)a.hidden=true;const add=()=>{if(!w.children.length||w.querySelector('[data-world=city]'))return;const b=document.createElement('button');b.type='button';b.textContent='City';b.dataset.world='city';b.title='Mind City · Madison Square Park';b.onclick=()=>{location.href='/city.html'};w.append(b)};new MutationObserver(add).observe(w,{childList:true});add()})();</script>
 </body>
 </html>
