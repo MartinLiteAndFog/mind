@@ -838,3 +838,14 @@ body.offline #map { opacity:.55; }
 #pop .empty-talk i { font-style:normal; color:#222; }
 #pop .okline .okbtn { padding:3px 10px; letter-spacing:0; }
 .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+
+/* Input row like the chat: one round button on the right – voice when empty, send when there is text */
+#pop .row.ask .ic.send, #pop .row.ask .ic#mic { width:28px; height:28px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; margin-left:4px; cursor:pointer; flex:none; }
+#pop .row.ask .ic#mic { background:#111; color:#fff; font-size:0; }
+#pop .row.ask .ic#mic:hover, #pop .row.ask .ic.send:hover { background:#000; }
+#pop .row.ask .ic#mic.rec { background:#e5484d; }
+#pop .row.ask:not(.has-text) .ic.send { display:none; }
+#pop .row.ask.has-text .ic#mic:not(.rec) { display:none; }
+
+/* The open tile lies above the voice layer and the small voice ring, so neither covers text and buttons */
+#pop { z-index:13; }

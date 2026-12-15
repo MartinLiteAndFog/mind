@@ -101,6 +101,8 @@ function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, 
   parent?.appendChild(e);
   return e;
 }
+const MIC_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>';
+
 function note(msg: string) {
   const n = $('note');
   n.textContent = msg;
@@ -2034,7 +2036,7 @@ function personProfileHtml(n:GraphNode){
  (requests.length?'<section class="person-section person-minus"><h4><i>−</i> '+tr('Gesuche','Requests')+'</h4>'+requests.map(q=>'<div class="person-request"><div>'+esc(q.text)+'</div>'+(q.simulation?'<small>'+tr('Simulation – keine echte Anfrage','Simulation – not a real request')+'</small>':'')+'<button data-a="request-activate" data-request="'+esc(q.id)+'">'+tr('Weg finden','Find a path')+'</button></div>').join('')+resultHtml+'</section>':'')+
  '<details class="person-section person-settings"><summary>'+tr('Gesuch hinzufügen','Add request')+'</summary><div class="row"><input id="person-request-input" placeholder="'+tr('Neue Anfrage …','New request …')+'"><button data-a="request-add">'+tr('Speichern','Save')+'</button></div></details>'+
  '<details class="person-section person-settings"><summary>'+tr('Skill-Farbe & Aktivität bearbeiten','Edit skill colour & activity')+'</summary><div class="row"><span class="skill-swatch" style="background:'+skillColor(primarySkill(n).sector,primarySkill(n).position)+'"></span><select id="person-sector">'+skillSectors.map(x=>'<option value="'+esc(x)+'"'+(x===primarySkill(n).sector?' selected':'')+'>'+esc(sectorName(x))+'</option>').join('')+'</select></div><div class="row"><input id="person-primary-skill" value="'+esc(n.connectionPrimarySkill??primarySkill(n).label)+'" placeholder="'+tr('Hauptskill','Main skill')+'"><button data-a="skill-save">'+tr('Speichern','Save')+'</button></div><div class="row"><select id="person-activity-kind"><option value="email">'+tr('E-Mail','Email')+'</option><option value="call">'+tr('Telefonat','Phone call')+'</option><option value="meeting">'+tr('Treffen','Meeting')+'</option><option value="message">'+tr('Nachricht','Message')+'</option><option value="reported">'+tr('Kürzlicher Kontakt','Recent contact')+'</option><option value="mention">'+tr('Erwähnung','Mention')+'</option><option value="research">'+tr('Recherche','Research')+'</option></select><button data-a="activity-add">'+tr('Heute erfassen','Log today')+'</button></div></details>'+
- '</div><div class="foot person-note-foot"><div class="livebar" id="livebar" hidden></div><div class="row ask"><textarea id="prompt" rows="2" placeholder="'+tr('Notiz zu ','Note on ')+esc(n.title)+' …" aria-label="'+tr('Notiz zum Kontakt','Note on the contact')+'"></textarea><button type="button" id="mic" data-a="mic" title="'+tr('Spracheingabe','Voice input')+'" aria-label="'+tr('Spracheingabe','Voice input')+'">🎤</button><button type="button" data-a="send" title="'+tr('Notiz speichern','Save note')+'" aria-label="'+tr('Notiz speichern','Save note')+'">↑</button></div></div>';
+ '</div><div class="foot person-note-foot"><div class="livebar" id="livebar" hidden></div><div class="row ask"><textarea id="prompt" rows="2" placeholder="'+tr('Notiz zu ','Note on ')+esc(n.title)+' …" aria-label="'+tr('Notiz zum Kontakt','Note on the contact')+'"></textarea><button type="button" id="mic" data-a="mic" title="'+tr('Spracheingabe','Voice input')+'" aria-label="'+tr('Spracheingabe','Voice input')+'">'+MIC_SVG+'</button><button type="button" data-a="send" title="'+tr('Notiz speichern','Save note')+'" aria-label="'+tr('Notiz speichern','Save note')+'">↑</button></div></div>';
 }
 /** One click to the person: opens the owner's own mail, WhatsApp, messages or phone app. Missing details are asked for once and stored on the contact. */
 async function reachPerson(id:string,kind:string,edit=false){
@@ -2100,8 +2102,8 @@ function renderPop() {
       ${nodeMenuHtml(n.id, !!n.isBot)}
       ${childInput ? `<div class="row"><input id="child-title" placeholder="${tr('Name des Unterknotens ↵', 'Name of the sub-node ↵')}"></div>` : ''}
       <div class="body">${n.remote ? mirrorHtml(n) : ''}<div class="mini" data-a="totop" title="${tr('Zur Kurzlage', 'To the short status')}">${miniLine(n.id)}</div>${linkAskHtml(n.id)}${todosHtml(n.id, !!n.isBot)}${detailsHtml(n)}${archiveHtml(n)}</div>
-      ${n.isBot || n.remote ? `<div class="foot"><div class="livebar" id="livebar" hidden></div><div class="row ask"><input id="prompt" placeholder="${n.remote ? tr(`Nachricht an den Bot bei ${esc(n.remote.origin)}…`, `Message to the bot at ${esc(n.remote.origin)}…`) : tr(`Mit ${esc(n.title)} sprechen…`, `Talk to ${esc(n.title)}…`)}" autocomplete="off"><span class="ic" data-a="mic" id="mic" title="${tr('Spracheingabe', 'Voice input')}">🎤</span><span class="ic send" data-a="send" title="${tr('Senden (Enter)', 'Send (Enter)')}">↑</span></div></div>`
-        : chefOf(n.id) ? `<div class="foot"><div class="livebar" id="livebar" hidden></div><div class="row ask"><input id="prompt" placeholder="${tr(`Frage zu ${esc(n.title)} an ${esc(nodeById(s, chefOf(n.id)!)?.title)}…`, `Question about ${esc(n.title)} to ${esc(nodeById(s, chefOf(n.id)!)?.title)}…`)}" autocomplete="off"><span class="ic" data-a="mic" id="mic" title="${tr('Spracheingabe', 'Voice input')}">🎤</span><span class="ic send" data-a="send" title="${tr('Senden (Enter)', 'Send (Enter)')}">↑</span></div></div>` : ''}`;
+      ${n.isBot || n.remote ? `<div class="foot"><div class="livebar" id="livebar" hidden></div><div class="row ask"><input id="prompt" placeholder="${n.remote ? tr(`Nachricht an den Bot bei ${esc(n.remote.origin)}…`, `Message to the bot at ${esc(n.remote.origin)}…`) : tr(`Mit ${esc(n.title)} sprechen…`, `Talk to ${esc(n.title)}…`)}" autocomplete="off"><span class="ic" data-a="mic" id="mic" title="${tr('Spracheingabe', 'Voice input')}">${MIC_SVG}</span><span class="ic send" data-a="send" title="${tr('Senden (Enter)', 'Send (Enter)')}">↑</span></div></div>`
+        : chefOf(n.id) ? `<div class="foot"><div class="livebar" id="livebar" hidden></div><div class="row ask"><input id="prompt" placeholder="${tr(`Frage zu ${esc(n.title)} an ${esc(nodeById(s, chefOf(n.id)!)?.title)}…`, `Question about ${esc(n.title)} to ${esc(nodeById(s, chefOf(n.id)!)?.title)}…`)}" autocomplete="off"><span class="ic" data-a="mic" id="mic" title="${tr('Spracheingabe', 'Voice input')}">${MIC_SVG}</span><span class="ic send" data-a="send" title="${tr('Senden (Enter)', 'Send (Enter)')}">↑</span></div></div>` : ''}`;
     pop.classList.toggle('focus', !popBack() && !showsProfile(n.id));
     pop.classList.toggle('big', big && !minimized);
     pop.classList.toggle('min', minimized);
@@ -2122,7 +2124,7 @@ function renderPop() {
       ${menuOpen ? `<div class="menu">${s.promptPresets.map((t, i) => `<div data-preset="${i}">${esc(t)}</div>`).join('')}<div data-a="save-preset" style="color:var(--mut)">${tr('Eingabe als Vorlage speichern', 'Save input as template')}</div></div>` : ''}
       <div class="foot"><div class="livebar" id="livebar" hidden></div><div class="row ask">
         <input id="prompt" placeholder="${tr('Was soll der Bot auf dieser Branch tun?', 'What should the bot do on this branch?')}" autocomplete="off">
-        <span class="ic" data-a="mic" id="mic" title="${tr('Spracheingabe', 'Voice input')}">🎤</span><span class="ic send" data-a="send" title="${tr('Senden (Enter)', 'Send (Enter)')}">↑</span>
+        <span class="ic" data-a="mic" id="mic" title="${tr('Spracheingabe', 'Voice input')}">${MIC_SVG}</span><span class="ic send" data-a="send" title="${tr('Senden (Enter)', 'Send (Enter)')}">↑</span>
         <span class="ic plus" data-a="plus" title="${tr('Vorlage als dauerhafte Anweisung für diese Branch', 'Template as a standing instruction for this branch')}">+</span>
       </div></div>`;
   }
@@ -3975,6 +3977,7 @@ function a11yPop(pop: HTMLElement) {
     const t = e.getAttribute('title');
     if (t) { e.setAttribute('role', 'note'); e.setAttribute('aria-label', t); }
   });
+  pop.querySelectorAll<HTMLElement>('.row.ask').forEach(syncAskRow);
   const prompt = pop.querySelector<HTMLInputElement>('#prompt');
   if (prompt && !prompt.getAttribute('aria-label')) prompt.setAttribute('aria-label', prompt.placeholder.replace(/…$/, ''));
 }
@@ -4000,3 +4003,15 @@ function focusNodeInMap(id: string | null) {
     g.focus({ preventScroll: true });
   });
 }
+
+
+// Input row like the chat: empty → voice button, as soon as there is text → send button in the same place.
+function syncAskRow(row: HTMLElement) {
+  const inp = row.querySelector<HTMLInputElement | HTMLTextAreaElement>('input,textarea');
+  row.classList.toggle('has-text', !!inp?.value.trim());
+}
+for (const type of ['input', 'keyup', 'change'] as const)
+  $('pop').addEventListener(type, (ev) => {
+    const row = (ev.target as HTMLElement).closest<HTMLElement>('.row.ask');
+    if (row) syncAskRow(row);
+  });
