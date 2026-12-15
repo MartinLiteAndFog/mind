@@ -24,7 +24,7 @@ export function uncovered({ files, npmTest, discovered }) {
   return files.filter((f) => {
     if (EXEMPT[f]) return false;
     if (runByRunner.has(f)) return false;
-    if (/^scripts\/e2e\/[^/]+\.test\.mjs$/.test(f)) return false; // glob in `npm test`
+    if (/^scripts\/(e2e|teilen)\/[^/]+\.test\.mjs$/.test(f)) return false; // globs in `npm test`
     if (/^deploy\/.*test_[^/]*\.py$/.test(f)) return !npmTest.includes("unittest");
     return !npmTest.includes(f);
   });
