@@ -8,7 +8,7 @@
     "start": "vite --port 5181",
     "build": "tsc --noEmit && vite build",
     "serve": "tsx src/server/standalone.ts",
-    "test": "node --import tsx --test scripts/e2e/*.test.mjs && node scripts/e2e/run.mjs --unit && node --import tsx scripts/test-bot-routing.ts && node --import tsx scripts/strata-selftest.ts && node --import tsx scripts/api-routes.test.ts && node scripts/check-city-massing-cache.mjs && node scripts/verify-city-massing-cache.mjs && python3 -m unittest discover -s deploy/linux-private/compute -p 'test_*.py'",
+    "test": "node --import tsx --test scripts/e2e/*.test.mjs scripts/teilen/*.test.mjs && node scripts/e2e/run.mjs --unit && node --import tsx scripts/test-bot-routing.ts && node --import tsx scripts/strata-selftest.ts && node --import tsx scripts/api-routes.test.ts && node scripts/check-city-massing-cache.mjs && node scripts/verify-city-massing-cache.mjs && python3 -m unittest discover -s deploy/linux-private/compute -p 'test_*.py'",
     "e2e": "node scripts/e2e/run.mjs"
   },
   "dependencies": {

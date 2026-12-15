@@ -4,7 +4,7 @@
 //     and bots/owner can ask the bots of a shared branch.
 import { NETWORK_ROOT, NETWORK_RELATIONS, networkSnapshot, peerAnchor, ensureNetwork, localPeople, type NetworkSnapshot } from '../core/network-sharing.ts';
 import { randomBytes, createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync, readdirSync, rmSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync, readdirSync, rmSync, realpathSync, lstatSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { readState, writeState, DATA_DIR } from './store.ts';
 import { syncPrivateState } from './private-sync.ts';
@@ -14,7 +14,7 @@ import { nodeById, descendants, children, touch } from '../core/graph.ts';
 import { OWNER_ID, OWNER, tr } from '../core/i18n.ts';
 import type { GraphState, GraphNode } from '../core/model.ts';
 import { readSecrets, writeSecrets, connectorToken, handleMcp } from './mcp.ts';
-import { mutate, startRun, listNodeFiles, hiddenFor, addMessage, dgCommand, readNodeFile, nodeFilePath } from './bots.ts';
+import { host, type HubHost } from './hub-host.ts';
 import { checkPartnerTarget, checkFilePath, checkFileWrite, checkReadPath } from './share-write.ts';
 
 type HubCfg = { url: string; key?: string; mindId: string; secret: string; enabled: boolean; owned?: Record<string, string>; done?: string[] };
@@ -27,6 +27,15 @@ const G = globalThis as unknown as { __mindHub?: { gen: number; ok: boolean; err
 G.__mindHub ??= { gen: 0, ok: false, err: '', lastPoll: '', shares: [] };
 const H = G.__mindHub;
 let privateSyncStatus='pending';
+// The bot engine is handed in (hub-host.ts), not imported: this module must not depend on bots.ts.
+const mutate: HubHost['mutate'] = (fn) => host().mutate(fn);
+const startRun: HubHost['startRun'] = (a, wait) => host().startRun(a, wait);
+const listNodeFiles: HubHost['listNodeFiles'] = (id) => host().listNodeFiles(id);
+const hiddenFor: HubHost['hiddenFor'] = (s, actor, id) => host().hiddenFor(s, actor, id);
+const addMessage: HubHost['addMessage'] = (m) => host().addMessage(m);
+const dgCommand: HubHost['dgCommand'] = (b) => host().dgCommand(b);
+const readNodeFile: HubHost['readNodeFile'] = (id, rel) => host().readNodeFile(id, rel);
+const nodeFilePath: HubHost['nodeFilePath'] = (id, rel) => host().nodeFilePath(id, rel);
 const S = () => normalize(readState() ?? starterState());
 
 function cfg(): HubCfg | null {
@@ -220,6 +229,11 @@ export async function unshareBranch(rootId: string) {
   mutate((st) => { const x = nodeById(st, rootId); if (x) delete x.sharedAs; });
 }
 
+/** File names a partner may see: allowed by the read check, inside the folder; a listing error shows nothing (fail closed). */
+function sharedFiles(id: string): string[] {
+  try { return listNodeFiles(id).map((f) => f.path).filter((f) => checkReadPath(f) === null && insideNode(id, f)).slice(0, 40); } catch { return []; }
+}
+
 /** Snapshot of a shared branch: structure, status, decisions, recent conversations, file names – no private sub-branches. */
 function snapshotOf(s: GraphState, rootId: string) {
   const ids = (rootId===NETWORK_ROOT?[rootId]:[rootId, ...descendants(s, rootId)]).filter((id) => !hiddenFor(s, '__partner__', id) && !nodeById(s, id)?.remote);
@@ -234,7 +248,7 @@ function snapshotOf(s: GraphState, rootId: string) {
       return {
         id, parent: id === rootId ? null : parent, title: n.title, type: n.type, summary: rootId===NETWORK_ROOT?'Shared contact overview':n.summary, openPoints: rootId===NETWORK_ROOT?[]:n.openPoints,
         todos: rootId!==NETWORK_ROOT&&n.todos ? { pos: n.todos.pos, neg: n.todos.neg } : null, okNext: rootId===NETWORK_ROOT?null:n.okNext?.text ?? null, bot: rootId!==NETWORK_ROOT&&!!n.isBot,
-        files: rootId===NETWORK_ROOT?[]:listNodeFiles(id).map((f) => f.path).filter((f) => !/^(CLAUDE|AGENTS)\.md$/.test(f)).slice(0, 40),
+        files: rootId===NETWORK_ROOT?[]:sharedFiles(id),
         msgs: rootId===NETWORK_ROOT?[]:s.botMessages.filter((m) => m.to === id || m.from === id).slice(-6).map((m) => ({ at: m.at, from: title(m.from), text: m.text.slice(0, 1500) })),
       };
     }),
@@ -318,9 +332,15 @@ function insideNode(nodeId: string, rel: string): boolean {
   const p = nodeFilePath(nodeId, rel);
   if (!p) return false;
   const root = nodeFilePath(nodeId, 'x')!.slice(0, -1); // Ordner des Knotens mit abschließendem /
+  // The folder (or sub-folder) of a new file may not exist yet: resolve the nearest existing ancestor instead.
+  // lstat sees a dangling symlink as existing, realpath then throws and the path is refused.
+  const resolved = (q: string): string => {
+    try { lstatSync(q); } catch { return resolved(dirname(q)); } // not there at all: look at its parent
+    return realpathSync(q);
+  };
   try {
-    const realRoot = realpathSync(root);
-    const realTarget = existsSync(p) ? realpathSync(p) : realpathSync(dirname(p));
+    const realRoot = resolved(root);
+    const realTarget = resolved(p);
     return realTarget === realRoot || realTarget.startsWith(realRoot + '/');
   } catch { return false; }
 }

@@ -25,8 +25,13 @@ const source = (f) => readFileSync(join(scriptsDir, f), "utf8");
 const usesBrowser = (f) => /chromium\.launch/.test(source(f));
 const needsSnapshotDir = (f) => /process\.argv\[2\]/.test(source(f)) && usesBrowser(f);
 
-/** "e2e" needs the test server (reads MIND_E2E_URL), "unit" runs on its own. */
-export const kindOf = (f) => (source(f).includes("base-url.cjs") ? "e2e" : "unit");
+/** "e2e" needs the shared test server (reads MIND_E2E_URL), "own" starts its own servers (marker line
+ *  `// e2e: own-servers`, e.g. a hub plus several Minds), "unit" runs on its own. */
+export const kindOf = (f) => {
+  const src = source(f);
+  if (src.includes("// e2e: own-servers")) return "own";
+  return src.includes("base-url.cjs") ? "e2e" : "unit";
+};
 
 export function discover({ chromeAvailable = browserAvailable(), kind } = {}) {
   const run = [];
@@ -79,7 +84,10 @@ function runScript(file, env) {
 async function main() {
   const args = process.argv.slice(2);
   const unit = args.includes("--unit");
-  const { run, skipped } = discover({ kind: unit ? "unit" : "e2e" });
+  const found = discover({ kind: unit ? "unit" : "e2e" });
+  const own = unit ? { run: [], skipped: [] } : discover({ kind: "own" });
+  const run = [...found.run, ...own.run];
+  const skipped = [...found.skipped, ...own.skipped];
   const filter = args.find((a) => !a.startsWith("--"));
   const todo = filter ? run.filter((f) => f.includes(filter)) : run;
   if (args.includes("--list")) {
@@ -92,7 +100,7 @@ async function main() {
   const results = [];
   try {
     for (const f of todo) {
-      const r = await runScript(f, mind ? { ...process.env, MIND_E2E_URL: mind.url } : process.env);
+      const r = await runScript(f, mind && kindOf(f) === "e2e" ? { ...process.env, MIND_E2E_URL: mind.url } : process.env);
       results.push(r);
       console.log(`${r.ok ? "PASS" : "FAIL"} ${f} (${r.seconds} s)`);
       if (!r.ok) console.log(r.tail.replace(/^/gm, "    "));
