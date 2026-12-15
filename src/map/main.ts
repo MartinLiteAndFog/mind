@@ -105,6 +105,8 @@ function note(msg: string) {
   const n = $('note');
   n.textContent = msg;
   n.hidden = false;
+  const live = document.getElementById('pop-live');
+  if (live) { live.textContent = ''; setTimeout(() => (live.textContent = msg), 50); }
   clearTimeout((n as unknown as { t: number }).t);
   (n as unknown as { t: number }).t = window.setTimeout(() => (n.hidden = true), 4000);
 }
@@ -1566,7 +1568,7 @@ function modelHead(id: string) {
   const hasChat = ms.some((m) => m.runtime === 'chat');
   const win = `<span class="ic" data-a="big" title="${big ? tr('Verkleinern', 'Make smaller') : tr('Groß ansehen', 'View large')}">${big ? '⤡' : '⤢'}</span><span class="ic" data-a="nmenu" title="${tr('Mehr', 'More')}">⋯</span><span class="ic" data-a="min" title="${minimized ? tr('Wieder öffnen', 'Reopen') : tr('Minimieren', 'Minimize')}">${minimized ? '▢' : '–'}</span><span class="ic" data-a="close" title="${tr('Schließen (Esc)', 'Close (Esc)')}">×</span>`;
   // Row 1: name + window buttons · row 2: models (full width) + bot actions
-  return `<div class="mhead mh2"><div class="mrow1"><span class="mtitle" data-rename="${esc(id)}" title="${tr('Doppelklick: umbenennen', 'Double-click: rename')}">${esc(nodeById(S(), id)?.title)}</span><span class="sp"></span>${win}</div><div class="mrow2"><span class="dd-btn" data-a="mset" title="${esc(ms.map(mlabel).join(' + '))} – ${tr('Modell, Denkstufe, Zugriff', 'model, reasoning level, access')}">${ms.map(short).map(esc).join(' + ')}${ms.length ? `<i class="eff">· ${esc(EFFORTS().find((e) => e[0] === effortOf(id))?.[1] ?? '')}${nodeById(S(), id)?.private ? tr(' · privat', ' · private') : ''}</i>` : ''} ${CHEV}</span><span class="ic plus" data-a="mmore" title="${tr('weiteres Modell (Abstimmung)', 'another model (vote)')}">+</span>${hasChat ? `<span class="where chat" title="${tr('Dieser Bot arbeitet im Chat: Aufträge warten, bis du sie dort abholst', 'This bot works in the chat: tasks wait until you pick them up there')}">Chat</span><span class="ic" data-a="open-chat" title="${tr('Chat öffnen', 'Open chat')}">↗</span>` : ms.some((m) => m.runtime === 'claude' || m.runtime === 'codex') ? `<span class="where mac" title="${tr('Dieser Bot arbeitet selbst auf deinem Mac (dein Abo). Hier im Fenster mit ihm sprechen – Mikrofon in der Mind-App.', 'This bot works on its own on your Mac (your subscription). Talk to it here in the window – microphone in the Mind app.')}">Mac</span><span class="ic" data-a="open-chat" title="${nodeById(S(), id)?.agentProfile?.chatUrl ? tr('Gespeicherten Chat dieses Bots öffnen', "Open this bot's saved chat") : tr(`Mit diesem Bot im ${ms.every((m) => m.runtime === 'codex') ? 'ChatGPT' : 'Claude'}-Chat weiterarbeiten (Start-Auftrag wird mitgegeben)`, `Continue with this bot in ${ms.every((m) => m.runtime === 'codex') ? 'ChatGPT' : 'Claude'} chat (start task included)`)}">↗</span>` : ''}<span class="sp"></span>${id === root(S()) ? `<span class="ic act" data-a="cleanup" title="${tr('Aufräumen: Zusammenfassungen und Kurzlagen verdichten, Erledigtes schließen, Doppeltes zusammenführen – mit Vorschau', 'Tidy up: condense summaries and short status, close finished items, merge duplicates – with preview')}">🧹</span>` : ''}<span class="ic act" data-a="update" title="${tr('Aktualisieren: Lage prüfen, Daten und Arbeitsanweisung pflegen, Unter-Bots anstoßen', 'Update: check the situation, maintain data and work instruction, nudge sub-bots')}">↻</span><span class="ic ${nodeMenu === 'instr' ? 'on' : ''}" data-a="instr" title="${tr('Arbeitsanweisung dieses Bereichs', 'Work instruction of this area')}">≡</span></div></div>`;
+  return `<div class="mhead mh2"><div class="mrow1"><span class="mtitle" data-rename="${esc(id)}" title="${tr('Doppelklick: umbenennen', 'Double-click: rename')}">${esc(nodeById(S(), id)?.title)}</span><span class="sp"></span>${win}</div><div class="mrow2"><span class="dd-btn" data-a="mset" title="${esc(ms.map(mlabel).join(' + '))} – ${tr('Modell, Denkstufe, Zugriff', 'model, reasoning level, access')}">${ms.map(short).map(esc).join(' + ')}${ms.length ? `<i class="eff">· ${esc(EFFORTS().find((e) => e[0] === effortOf(id))?.[1] ?? '')}${nodeById(S(), id)?.private ? tr(' · privat', ' · private') : ''}</i>` : ''} ${CHEV}</span><span class="ic plus" data-a="mmore" title="${tr('weiteres Modell (Abstimmung)', 'another model (vote)')}">+</span>${hasChat ? `<span class="where chat" title="${tr('Dieser Bot arbeitet im Chat: Aufträge warten, bis du sie dort abholst', 'This bot works in the chat: tasks wait until you pick them up there')}">Chat</span><span class="ic" data-a="open-chat" title="${tr('Chat öffnen', 'Open chat')}">↗</span>` : ms.some((m) => m.runtime === 'claude' || m.runtime === 'codex') ? `<span class="where mac" title="${tr('Dieser Bot arbeitet selbst auf deinem Mac (dein Abo). Hier im Fenster mit ihm sprechen – Mikrofon in der Mind-App.', 'This bot works on its own on your Mac (your subscription). Talk to it here in the window – microphone in the Mind app.')}">${tr('auf Mac', 'on Mac')}</span><span class="ic" data-a="open-chat" title="${nodeById(S(), id)?.agentProfile?.chatUrl ? tr('Gespeicherten Chat dieses Bots öffnen', "Open this bot's saved chat") : tr(`Mit diesem Bot im ${ms.every((m) => m.runtime === 'codex') ? 'ChatGPT' : 'Claude'}-Chat weiterarbeiten (Start-Auftrag wird mitgegeben)`, `Continue with this bot in ${ms.every((m) => m.runtime === 'codex') ? 'ChatGPT' : 'Claude'} chat (start task included)`)}">↗</span>` : ''}<span class="sp"></span>${id === root(S()) ? `<span class="ic act" data-a="cleanup" title="${tr('Aufräumen: Zusammenfassungen und Kurzlagen verdichten, Erledigtes schließen, Doppeltes zusammenführen – mit Vorschau', 'Tidy up: condense summaries and short status, close finished items, merge duplicates – with preview')}">🧹</span>` : ''}<span class="ic act" data-a="update" title="${tr('Aktualisieren: Lage prüfen, Daten und Arbeitsanweisung pflegen, Unter-Bots anstoßen', 'Update: check the situation, maintain data and work instruction, nudge sub-bots')}">↻</span><span class="ic ${nodeMenu === 'instr' ? 'on' : ''}" data-a="instr" title="${tr('Arbeitsanweisung dieses Bereichs', 'Work instruction of this area')}">≡</span></div></div>`;
 }
 
 function botSourceMenu(id: string) {
@@ -1661,6 +1663,11 @@ function chefOf(id: string): string | null {
   return null;
 }
 
+function emptyTalkHtml(id: string) {
+  const t = nodeById(S(), id)?.title ?? '';
+  return `<div class="empty-talk">${tr(`Noch kein Gespräch mit ${esc(t)}. Schreib unten, zum Beispiel: <i>„Was steht als Nächstes an?“</i>`, `No conversation with ${esc(t)} yet. Write below, for example: <i>"What is next?"</i>`)}</div>`;
+}
+
 function detailsHtml(n: { id: string; summary: string; openPoints: string[]; isBot?: boolean }) {
   const chef = n.isBot ? null : chefOf(n.id);
   const f = n.isBot ? (m: BotMessage) => m.to === n.id || m.from === n.id : (m: BotMessage) => m.about === n.id;
@@ -1683,7 +1690,7 @@ function detailsHtml(n: { id: string; summary: string; openPoints: string[]; isB
   const news = S().log.filter((l) => l.nodeId === n.id && Date.parse(l.at) > since && !/^(Lauf|Run) |Modell im Chat|Model in chat/.test(l.text)).slice(-4).reverse();
   const newsHtml = news.length ? `<div class="news"><div class="grp">${tr('Neu', 'New')}</div>${news.map((l) => `<div class="nw${newsOpen.has(l.at) ? ' open' : ''}" data-a="news" data-id="${esc(l.at)}"><i>${esc(new Date(l.at).toLocaleString(LOC(), { weekday: 'short', hour: '2-digit', minute: '2-digit' }))}</i> ${esc(l.text.replace(new RegExp(`^(${[OWNER_ID, ...OWNER_ALIASES].join('|')}): `), '').replace(/^[a-z0-9-]+: /, ''))}</div>`).join('')}</div>` : '';
   return `${newsHtml}${filesHtml}${n.summary ? `<div class="stand ${detailsOpen ? 'full' : ''}" data-a="details" title="${tr('Klicken: ganz lesen', 'Click: read in full')}">${md(n.summary)}</div>` : ''}
-    ${recent}
+    ${recent || (n.isBot && !all.length ? emptyTalkHtml(n.id) : '')}
     ${hasMore ? `<div class="more-btn" data-a="details">${detailsOpen ? CHEV.replace('M1 1l4 4 4-4', 'M1 5l4-4 4 4') : CHEV} ${[older ? tr(`${older} ältere Nachrichten`, `${older} older messages`) : '', n.openPoints.length ? tr(`${n.openPoints.length} offene Punkte`, `${n.openPoints.length} open points`) : '', decs.length ? tr(`${decs.length} Entscheidungen`, `${decs.length} decisions`) : '', instr ? tr('Arbeitsanweisung', 'Work instruction') : ''].filter(Boolean).join(' · ')}</div>` : ''}
     ${detailsOpen ? `<div class="details">
       ${instr ? `<div class="instr"><div class="grp">${tr('Arbeitsanweisung', 'Work instruction')} · ${esc(instr.at.slice(0, 10))} · ${esc(who(instr.by))} · <b class="lnk" data-a="instr">${tr('bearbeiten', 'edit')}</b></div>${md(instr.text).replace(/\n/g, '<br>')}</div>` : ''}
@@ -1932,7 +1939,7 @@ function okLineHtml(id: string) {
   if (!n.okNext) return '';
   const busy = liveRuns.some((r) => r.nodeId === id && r.status === 'läuft');
   const q = n.okBudget ?? 0;
-  return `<div class="okline" title="${tr(`Was ${esc(n.title)} tut, wenn du OK gibst (Stand ${esc(n.okNext.at.slice(0, 16).replace('T', ' '))})`, `What ${esc(n.title)} does when you give OK (as of ${esc(n.okNext.at.slice(0, 16).replace('T', ' '))})`)}"><span class="okl">${tr('Bei OK:', 'On OK:')}</span><b>${esc(n.okNext.text)}</b>${q ? `<i>${q - okUsedToday(id)}/${q}</i>` : ''}<span class="okbtn${busy ? ' off' : ''}" data-a="ok" title="${busy ? tr('Bot arbeitet gerade', 'Bot is working right now') : tr('Freigeben – der Bot führt das jetzt aus', 'Approve – the bot runs this now')}">OK</span></div>`;
+  return `<div class="okline" title="${tr(`Was ${esc(n.title)} tut, wenn du OK gibst (Stand ${esc(n.okNext.at.slice(0, 16).replace('T', ' '))})`, `What ${esc(n.title)} does when you give OK (as of ${esc(n.okNext.at.slice(0, 16).replace('T', ' '))})`)}"><span class="okl">${tr('Nächster Schritt:', 'Next step:')}</span><b>${esc(n.okNext.text)}</b>${q ? `<i>${q - okUsedToday(id)}/${q}</i>` : ''}<span class="okbtn${busy ? ' off' : ''}" data-a="ok" title="${busy ? tr('Bot arbeitet gerade', 'Bot is working right now') : tr('Freigeben – der Bot führt das jetzt aus', 'Approve – the bot runs this now')}">${busy ? tr('Läuft …', 'Running …') : tr('Freigeben', 'Approve')}</span></div>`;
 }
 
 function ownerRouteHtml(n:GraphNode){
@@ -2074,6 +2081,7 @@ function renderPop() {
   const vals = new Map<string, string>();
   if (same) pop.querySelectorAll<HTMLInputElement>('input[id],textarea[id]').forEach((el) => vals.set(el.id, el.value));
   const inputFocusId = same ? (document.activeElement as HTMLElement | null)?.id || null : null;
+  const ctrlFocus = same ? (document.activeElement as HTMLElement | null)?.closest('#pop [data-a]')?.getAttribute('data-a') ?? null : null;
   const keepScroll = (pop.querySelector('.body') as HTMLElement | null)?.scrollTop ?? 0;
   pop.dataset.key = key;
   let html = '';
@@ -2124,12 +2132,14 @@ function renderPop() {
   pop.classList.toggle('person-popup',sel.kind==='node'&&showsProfile(sel.id));
   if(sel.kind==='node'){const n=nodeById(s,sel.id);if(n?.isBot&&netPlane()&&n.id!==root(s)&&contactIds.has(n.id)&&!showsProfile(n.id))html+=`<div class="mut person-switch"><b class="lnk" data-a="personview">👤 ${tr('Kontaktprofil ansehen','View contact profile')}</b></div>`;}
   setPop(pop, html, same);
+  a11yPop(pop);
   if (sel.kind !== 'node') pop.classList.remove('min', 'big');
   pop.hidden = false;
   placePop();
   for (const [id, v] of vals) { const el = document.getElementById(id) as HTMLInputElement | null; if (el && !el.value) el.value = v; }
   const inp = (document.getElementById(inputFocusId ?? '') ?? (same || pop.classList.contains('person-popup') ? null : document.getElementById('prompt') ?? document.getElementById('child-title'))) as HTMLInputElement | null;
   inp?.focus();
+  if (ctrlFocus && !(document.activeElement as HTMLElement | null)?.matches('input,textarea')) pop.querySelector<HTMLElement>(`[data-a="${CSS.escape(ctrlFocus)}"]`)?.focus();
   // Chat behaviour: scroll down on new messages or running work, at the top when opening (short status first)
   const body = pop.querySelector('.body') as HTMLElement | null;
   const mini = pop.querySelector('.mini') as HTMLElement | null;
@@ -3409,7 +3419,7 @@ $('pop').addEventListener('click', async (ev) => {
     nodeMenu = null; note(tr('Aktualisieren-Prompt gespeichert – gilt für alle Bots.', 'Update prompt saved – applies to all bots.')); commit(false);
   } else if (a === 'uprompt-reset') {
     (document.getElementById('uprompt-text') as HTMLTextAreaElement).value = defaultUpdatePrompt();
-  } else if (a === 'close') { delete $('pop').dataset.dragged; sel = null; minimized = false; modelMenu = false; nodeMenu = null; rec?.stop(); draw();
+  } else if (a === 'close') { const back = sel?.kind === 'node' ? sel.id : null; delete $('pop').dataset.dragged; sel = null; minimized = false; modelMenu = false; nodeMenu = null; rec?.stop(); draw(); focusNodeInMap(back);
   } else if (a === 'min') { minimized = !minimized; modelMenu = false; nodeMenu = null; renderPop();
   } else if (a === 'big') { big = !big; minimized = false; renderPop();
   } else if (a === 'pop-back') { try { localStorage.setItem('mind-pop-back', popBack() ? '0' : '1'); } catch { /* */ } renderPop();
@@ -3580,7 +3590,8 @@ document.addEventListener('keydown', (ev) => {
     if (modelMenu || nodeMenu || menuOpen) { modelMenu = false; nodeMenu = null; menuOpen = false; renderPop(); return; }
     if (big) { big = false; renderPop(); return; }
     if (focusId) { setFocus(null); return; }
-    sel = null; rec?.stop(); draw();
+    const back = sel?.kind === 'node' ? sel.id : null;
+    sel = null; rec?.stop(); draw(); focusNodeInMap(back);
   }
 });
 
@@ -3938,3 +3949,54 @@ installOrbit();
   }, 2600);
   (window as unknown as { __map: unknown }).__map = { store, sel: () => sel };
 })();
+
+
+// ───────── Bot tile: name, role, state, keyboard (WCAG 2.2 AA) ─────────
+// The tile is rebuilt as HTML strings; this pass turns every clickable element into a named, focusable button.
+function a11yPop(pop: HTMLElement) {
+  const n = sel?.kind === 'node' ? nodeById(S(), sel.id) : null;
+  pop.setAttribute('role', 'region');
+  pop.setAttribute('aria-label', n ? (n.isBot ? tr(`Bot ${n.title}`, `Bot ${n.title}`) : n.title) : tr('Verbindung', 'Connection'));
+  const pressed: Record<string, boolean> = { 'pop-back': popBack(), big, instr: nodeMenu === 'instr' };
+  pop.querySelectorAll<HTMLElement>('[data-a],[data-preset],[data-ctask],[data-copen]').forEach((e) => {
+    if (e.matches('button,a[href],input,textarea,select,label')) return;
+    e.setAttribute('role', 'button');
+    e.tabIndex = 0;
+    const text = (e.innerText || '').trim();
+    const title = (e.getAttribute('title') || '').trim();
+    if (title && (!/[\p{L}\p{N}]{2}/u.test(text) || text.length < 3)) e.setAttribute('aria-label', title);
+    if (e.classList.contains('off')) e.setAttribute('aria-disabled', 'true');
+    const a = e.dataset.a ?? '';
+    if (a in pressed) e.setAttribute('aria-pressed', String(pressed[a]));
+    if (a === 'mset') e.setAttribute('aria-expanded', String(modelMenu === 'set'));
+    if (a === 'nmenu') e.setAttribute('aria-expanded', String(nodeMenu === 'menu'));
+  });
+  pop.querySelectorAll<HTMLElement>('.where').forEach((e) => {
+    const t = e.getAttribute('title');
+    if (t) { e.setAttribute('role', 'note'); e.setAttribute('aria-label', t); }
+  });
+  const prompt = pop.querySelector<HTMLInputElement>('#prompt');
+  if (prompt && !prompt.getAttribute('aria-label')) prompt.setAttribute('aria-label', prompt.placeholder.replace(/…$/, ''));
+}
+
+// Enter and Space press the focused tile button, exactly like a click.
+$('pop').addEventListener('keydown', (ev) => {
+  const t = ev.target as HTMLElement;
+  if ((ev.key === 'Enter' || ev.key === ' ') && t.getAttribute('role') === 'button' && !t.matches('input,textarea,button,a[href]')) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (t.getAttribute('aria-disabled') !== 'true') t.click();
+  }
+}, true);
+
+// After closing the tile the keyboard lands on the node it belonged to, not at the top of the page.
+function focusNodeInMap(id: string | null) {
+  if (!id) return;
+  requestAnimationFrame(() => {
+    const g = document.querySelector<SVGGElement>(`#nodes g[data-node="${CSS.escape(id)}"]`);
+    if (!g) return;
+    g.setAttribute('tabindex', '-1');
+    g.setAttribute('aria-label', nodeById(S(), id)?.title ?? id);
+    g.focus({ preventScroll: true });
+  });
+}
