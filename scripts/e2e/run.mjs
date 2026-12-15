@@ -47,6 +47,9 @@ export function discover({ chromeAvailable = existsSync(CHROME), kind } = {}) {
   return { run, skipped };
 }
 
+/** One line that says how much was really checked, so a green run cannot hide skipped scripts. */
+export const summaryLine = (ran, skipped) => `geprüft: ${ran} von ${ran + skipped} Skripten`;
+
 function runScript(file, env) {
   return new Promise((resolve) => {
     const started = Date.now();
@@ -97,7 +100,8 @@ async function main() {
     await mind?.stop();
   }
   const failed = results.filter((r) => !r.ok);
-  console.log(`\n${results.length - failed.length} passed, ${failed.length} failed, ${skipped.length} skipped`);
+  console.log(`\n${summaryLine(results.length, skipped.length)}`);
+  console.log(`${results.length - failed.length} passed, ${failed.length} failed, ${skipped.length} skipped`);
   for (const s of skipped) console.log(`  skipped ${s.file}: ${s.reason}`);
   return failed.length ? 1 : 0;
 }
