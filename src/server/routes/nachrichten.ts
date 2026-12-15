@@ -5,7 +5,7 @@ import { emailAuthorized, emailIngest, emailStatus } from '../email-unread.ts';
 import { requestPreview, nextPreview, finishPreview, pollPreview } from '../whatsapp-preview.ts';
 import { waAuthorized, waIngest, waStatus } from '../whatsapp-unread.ts';
 import { readState } from '../store.ts';
-import { body, send, t } from './http.ts';
+import { body, send } from './http.ts';
 
 /** Routen dieses Moduls. true = beantwortet, false = nächstes Modul. */
 export async function handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
