@@ -1,0 +1,10 @@
+{
+  "extraKnownMarketplaces": {
+    "ui-ux-behaves": {
+      "source": { "source": "github", "repo": "lohbrandt/ui-ux-behaves" }
+    }
+  },
+  "enabledPlugins": {
+    "ui-ux-behaves@ui-ux-behaves": true
+  }
+}
