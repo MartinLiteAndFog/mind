@@ -1,0 +1,163 @@
+{
+  "schema": "quant-decision-graph",
+  "version": 2,
+  "revision": 1,
+  "nodes": [
+    {
+      "id": "owner",
+      "title": "Test Owner",
+      "type": "Thema",
+      "summary": "Centre: your areas as branches, sub-topics below.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": null,
+      "createdAt": "2026-12-15T06:41:16.953Z",
+      "isBot": true
+    },
+    {
+      "id": "fixture-1",
+      "title": "Fixture topic 1",
+      "type": "topic",
+      "summary": "Synthetic test node.",
+      "status": "offen",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "fixture-2",
+      "title": "Fixture topic 2",
+      "type": "topic",
+      "summary": "Synthetic test node.",
+      "status": "offen",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "fixture-3",
+      "title": "Fixture topic 3",
+      "type": "topic",
+      "summary": "Synthetic test node.",
+      "status": "offen",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "fixture-4",
+      "title": "Fixture topic 4",
+      "type": "topic",
+      "summary": "Synthetic test node.",
+      "status": "offen",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "fixture-5",
+      "title": "Fixture topic 5",
+      "type": "topic",
+      "summary": "Synthetic test node.",
+      "status": "offen",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "fixture-6",
+      "title": "Fixture topic 6",
+      "type": "topic",
+      "summary": "Synthetic test node.",
+      "status": "offen",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "fixture-7",
+      "title": "Fixture topic 7",
+      "type": "topic",
+      "summary": "Synthetic test node.",
+      "status": "offen",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "fixture-8",
+      "title": "Fixture topic 8",
+      "type": "topic",
+      "summary": "Synthetic test node.",
+      "status": "offen",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "fixture-9",
+      "title": "Fixture topic 9",
+      "type": "topic",
+      "summary": "Synthetic test node.",
+      "status": "offen",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "fixture-10",
+      "title": "Fixture topic 10",
+      "type": "topic",
+      "summary": "Synthetic test node.",
+      "status": "offen",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "fixture-11",
+      "title": "Fixture topic 11",
+      "type": "topic",
+      "summary": "Synthetic test node.",
+      "status": "offen",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "fixture-12",
+      "title": "Fixture topic 12",
+      "type": "topic",
+      "summary": "Synthetic test node.",
+      "status": "offen",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    }
+  ],
+  "edges": [],
+  "sources": [],
+  "runs": [],
+  "decisions": [],
+  "delegations": [],
+  "agentTasks": [],
+  "legacyExports": [],
+  "branchPrompts": [],
+  "botMessages": [],
+  "promptPresets": [
+    "Check whether there is anything new on this branch.",
+    "Summarize anew what has been done on this branch so far."
+  ],
+  "log": [
+    {
+      "at": "2026-12-15T06:41:16.953Z",
+      "nodeId": null,
+      "kind": "seed",
+      "text": "New Mind install."
+    }
+  ],
+  "view": {
+    "focus": "owner",
+    "depth": 4,
+    "expanded": [],
+    "collapsed": [],
+    "camera": null,
+    "pinned": {},
+    "selected": null,
+    "history": []
+  },
+  "globalInstruction": "- Each bot works freely in its realm: its own node, its sub-nodes and work folders (code, Python, PDFs, web).\n- Outside its realm it asks its chief (dg request); at the top the owner decides in the cockpit.\n- Emails, sharing and invitations only as drafts – nothing is sent before an OK.\n- No money, payments or live systems without an explicit OK.\n- Delete only to the trash, never permanently.\n- Every answer ends with \"On OK I will: …\" – the next step, carried out once someone says OK.",
+  "lang": "en",
+  "setup": {
+    "done": false,
+    "at": "2026-12-15T06:41:16.953Z"
+  }
+}
