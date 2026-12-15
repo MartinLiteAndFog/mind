@@ -1,10 +1,11 @@
+const {baseUrl}=require('./e2e/base-url.cjs');
 // Isolated hardware profiling of the served City; no live writes.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 let pw;try{pw=require('playwright')}catch{for(const d of fs.readdirSync(path.join(os.homedir(),'.npm','_npx'))){try{pw=require(path.join(os.homedir(),'.npm','_npx',d,'node_modules','playwright'));break}catch{}}}
 (async()=>{const b=await pw.chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
 try{const p=await b.newPage({viewport:{width:1250,height:800},deviceScaleFactor:1});
 let errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error'&&!m.location().url.endsWith('favicon.ico'))errors.push(m.text().slice(0,200))});
-await p.goto('http://127.0.0.1:5180/city.html?layout=real&quality=city&hour=13',{waitUntil:'domcontentloaded'});
+await p.goto(baseUrl()+'/city.html?layout=real&quality=city&hour=13',{waitUntil:'domcontentloaded'});
 await p.waitForFunction(()=>window.__cityFlight?.stats.ready&&!window.__cityFlight.flying&&window.__cityNick,{},{timeout:120000});
 const info=await p.evaluate(()=>{
  const c=window.__mindCity,r=c.renderer,g=r.getContext(),e=g.getExtension('WEBGL_debug_renderer_info');

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const {baseUrl}=require('./e2e/base-url.cjs');
 // Look-Team shopfronts: zusätzliche Blickwinkel und Szenen-Abfragen. Gleiche Sperre wie look-shot.cjs.
 // node scripts/look-shopfronts-shot.cjs <out> [--off] [--dpr n] [--eval datei.js] [--views name:hour:x:z:dragX:dragY:walkMs:key,...]
 //  views: Nick wird bei (x,z) abgesetzt, Kamera per Rechtsziehen gedreht (dragX px -> yaw), optional gelaufen (walkMs mit key w/a/s/d).
@@ -7,7 +8,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 let pw;try{pw=require('playwright')}catch{const b=path.join(os.homedir(),'.npm','_npx');for(const d of fs.readdirSync(b)){try{pw=require(path.join(b,d,'node_modules','playwright'));break}catch{}}}
 const a=process.argv.slice(2),out=a[0];
 const opt=k=>{const i=a.indexOf(k);return i<0?null:a[i+1]},off=a.includes('--off'),dpr=Number(opt('--dpr')||1);
-const url=`http://127.0.0.1:5180/city-look-shopfronts.html?layout=real&hour=12&quality=auto${off?'&look=off':''}`;
+const url=`${baseUrl()}/city-look-shopfronts.html?layout=real&hour=12&quality=auto${off?'&look=off':''}`;
 const LOCK='/tmp/city-look-browser.lock',sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const views=(opt('--views')||'').split(',').filter(Boolean).map(s=>{const [name,hour,x,z,dx,dy,walk,key]=s.split(':');return{name,hour:+hour,x:+x,z:+z,dx:+dx||0,dy:+dy||0,walk:+walk||0,key:key||'w'}});
 (async()=>{

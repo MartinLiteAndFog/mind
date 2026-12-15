@@ -1,3 +1,4 @@
+const {baseUrl}=require('./e2e/base-url.cjs');
 // Isolated hardware profiling of the served City; no live writes.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const dir=process.argv[2];if(!dir)throw Error('snapshot dir required');
@@ -7,7 +8,7 @@ try{const p=await b.newPage({viewport:{width:1250,height:800},deviceScaleFactor:
 let errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error'&&!m.location().url.endsWith('favicon.ico'))errors.push(m.text().slice(0,200))});
 const html=fs.readFileSync(path.join(dir,'city.html'),'utf8').replace(/\/src\/city\/prototype\.js(?:\?[^"']*)?/, '/city/prototype.js');
 await p.route('**/city.html*',r=>r.fulfill({body:html,contentType:'text/html'}));await p.route('**/city/prototype.js*',r=>r.fulfill({path:path.join(dir,'profile.js'),contentType:'text/javascript'}));
-await p.goto('http://127.0.0.1:5180/city.html?layout=real&quality=city&hour=13',{waitUntil:'domcontentloaded'});
+await p.goto(baseUrl()+'/city.html?layout=real&quality=city&hour=13',{waitUntil:'domcontentloaded'});
 await p.waitForFunction(()=>window.__cityFlight?.stats.ready&&!window.__cityFlight.flying&&window.__cityNick,{},{timeout:120000});
 const info=await p.evaluate(()=>{
  const c=window.__mindCity,r=c.renderer,g=r.getContext(),e=g.getExtension('WEBGL_debug_renderer_info');

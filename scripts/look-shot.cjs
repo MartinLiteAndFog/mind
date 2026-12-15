@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const {baseUrl}=require('./e2e/base-url.cjs');
 // Look-Team: Bilder und Messwerte in festen Ansichten. Liest nur; baut und veröffentlicht nichts.
 // node scripts/look-shot.cjs <paket|base> <ausgabeordner> [--off] [--dpr 1|2] [--poses a,b] [--hour-night 21.5]
 // Ansichten: overviewDay, streetDay, streetNight, overviewNight. Ein Browser zur Zeit (Sperre), headless mit echter GPU.
@@ -9,7 +10,7 @@ const a=process.argv.slice(2),pkg=a[0],out=a[1];if(!pkg||!out){console.error('us
 const opt=k=>{const i=a.indexOf(k);return i<0?null:a[i+1]},off=a.includes('--off'),dpr=Number(opt('--dpr')||1),nightHour=Number(opt('--hour-night')||21.5);
 const poses=(opt('--poses')||'overviewDay,streetDay,streetNight,overviewNight').split(',');
 const page0=pkg==='base'?'city.html':'city-look-'+pkg+'.html';
-const url=`http://127.0.0.1:5180/${page0}?layout=real&hour=12&quality=${opt('--quality')||'auto'}${off?'&look=off':''}`;
+const url=`${baseUrl()}/${page0}?layout=real&hour=12&quality=${opt('--quality')||'auto'}${off?'&look=off':''}`;
 const LOCK='/tmp/city-look-browser.lock';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const q=(v,p)=>{const s=[...v].sort((x,y)=>x-y);return s.length?+s[Math.min(s.length-1,Math.floor((s.length-1)*p))].toFixed(2):null};

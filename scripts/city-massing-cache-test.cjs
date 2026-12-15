@@ -1,3 +1,4 @@
+const {baseUrl}=require('./e2e/base-url.cjs');
 // Agent C: compare frozen v61 source bundles, intercept only isolated browser.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {performance}=require('node:perf_hooks'),{createHash}=require('node:crypto');
@@ -12,7 +13,7 @@ await page.route('**/city.html*',r=>r.fulfill({body:html,contentType:'text/html'
 await page.route('**/city/prototype.js*',r=>r.fulfill({path:path.join(dir,mode==='base'?'base.js':'cached.js'),contentType:'text/javascript'}));
 await page.route('**/city/manhattan-cache-v2-*',r=>mode==='fallback'?r.fulfill({status:200,body:'invalid gzip'}):r.fulfill({path:path.join(dir,'assets',fs.readdirSync(path.join(dir,'assets')).find(n=>n.startsWith('manhattan-cache-v2-'))),contentType:'application/octet-stream'}));
 const t=performance.now();
-await page.goto('http://127.0.0.1:5180/city.html?layout=real&hour=12&quality=city'+(mode==='island'?'#manhattan':'#madison'),{waitUntil:'domcontentloaded'});
+await page.goto(baseUrl()+'/city.html?layout=real&hour=12&quality=city'+(mode==='island'?'#manhattan':'#madison'),{waitUntil:'domcontentloaded'});
 await page.waitForFunction(()=>window.__mindCity&&window.__cityFlight,{},{timeout:120000,polling:100});
 const sceneMs=Math.round(performance.now()-t);
 await page.waitForFunction(()=>window.__cityFlight?.stats.ready&&!window.__cityFlight.flying&&document.querySelector('#loading').classList.contains('hidden'),{},{timeout:120000,polling:100});

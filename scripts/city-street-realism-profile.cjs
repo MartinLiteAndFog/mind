@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const {baseUrl}=require('./e2e/base-url.cjs');
 // Agent C: read-only measurement of served City. Does not rebuild or publish.
 const fs=require('node:fs');
 const path=require('node:path');
@@ -12,7 +13,7 @@ let pw; try{pw=require('playwright')}catch{
  }
 }
 if(!pw)throw Error('Playwright not available; set up local dependency');
-const url=process.env.CITY_URL||'http://127.0.0.1:5180/city.html?layout=real&hour=12&quality=city';
+const url=process.env.CITY_URL||baseUrl()+'/city.html?layout=real&hour=12&quality=city';
 const duration=Number(process.env.CITY_SAMPLE_MS||4000);
 const software=process.env.CITY_SOFTWARE==='1';
 const out=process.env.CITY_REPORT||'/tmp/city-perf-baseline.json';

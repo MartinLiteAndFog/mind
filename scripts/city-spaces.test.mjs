@@ -1,3 +1,4 @@
+import baseUrlModule from './e2e/base-url.cjs';const {baseUrl}=baseUrlModule;
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {pilotSpaces,assignSpaces,validateSpaces,PILOT_BIN} from '../src/city/city-spaces.js';
@@ -9,7 +10,7 @@ const rooms=pilotSpaces({props:f.properties,ring});assert.equal(rooms.length,5);
 for(let i=1;i<rooms.length;i++)assert.ok(Math.abs(rooms[i].envelope.min[1]-rooms[i-1].envelope.max[1])<1e-8);
 assert.ok(rooms.every(r=>r.camera.position[2]<r.facade.planeZ&&r.camera.target[2]>r.facade.planeZ));
 assert.ok(rooms.every(r=>!r.openable));assert.deepEqual(pilotSpaces({props:{BIN:'wrong'},ring}),[]);
-const state=await fetch('http://127.0.0.1:5180/api/state').then(r=>{assert.ok(r.ok);return r.json()});
+const state=await fetch(baseUrl()+'/api/state').then(r=>{assert.ok(r.ok);return r.json()});
 // Use existing actual node IDs only; this read-only test supplies a sample pool,
 // not the production building assignment. No titles/IDs written to disk or log.
 const candidates=state.nodes.filter(n=>n.type!=='Person'&&n.id!=='owner'&&typeof n.title==='string').slice(0,12);

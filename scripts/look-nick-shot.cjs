@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const {baseUrl}=require('./e2e/base-url.cjs');
 // Look-Paket nick: Nahbilder der Strassenfigur in Bewegung (Stand, Gehen, Laufen, Seitschritt, Sprung) + Messwerte.
 // node scripts/look-nick-shot.cjs <ausgabeordner> [--off] [--orbit px] [--quality auto]
 // Gleiche Browsersperre wie look-shot.cjs (/tmp/city-look-browser.lock), ein Browser, kurze Laufzeit.
@@ -7,7 +8,7 @@ let pw;try{pw=require('playwright')}catch{const b=path.join(os.homedir(),'.npm',
 if(!pw)throw Error('Playwright fehlt');
 const a=process.argv.slice(2),out=a[0];if(!out){console.error('usage: look-nick-shot.cjs <out> [--off] [--orbit px]');process.exit(1)}
 const opt=k=>{const i=a.indexOf(k);return i<0?null:a[i+1]},off=a.includes('--off'),orbit=Number(opt('--orbit')||0);
-const url=`http://127.0.0.1:5180/city-look-nick.html?layout=real&hour=12&quality=${opt('--quality')||'auto'}${off?'&look=off':''}${opt('--extra')?'&'+opt('--extra'):''}`;
+const url=`${baseUrl()}/city-look-nick.html?layout=real&hour=12&quality=${opt('--quality')||'auto'}${off?'&look=off':''}${opt('--extra')?'&'+opt('--extra'):''}`;
 const LOCK='/tmp/city-look-browser.lock';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{

@@ -1,3 +1,4 @@
+const {baseUrl}=require('./e2e/base-url.cjs');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 let pw;try{pw=require('playwright')}catch{for(const d of fs.readdirSync(path.join(os.homedir(),'.npm','_npx'))){try{pw=require(path.join(os.homedir(),'.npm','_npx',d,'node_modules','playwright'));break}catch{}}}
 const bundle=process.argv[2];if(!bundle)throw Error('Usage: node scripts/city-proxy-test.cjs <isolated bundle>');
@@ -8,7 +9,7 @@ await p.route('**/city/prototype.js*',r=>r.fulfill({path:bundle,contentType:'tex
 // Deliberately slow massing fetch to cover the initially interactive district.
 await p.route('**/city/manhattan-massing.json',async r=>{await new Promise(res=>setTimeout(res,1200));await r.continue()});
 await p.addInitScript(()=>{window.__proxyTest=[];function tick(){const f=window.__cityFlight?.stats,l=document.getElementById('loading');if(f&&l){const x={ready:f.ready,detail:f.detailVisible,proxy:f.proxyVisible,cover:!l.classList.contains('hidden'),mode:f.mode,tiles:f.tiles};const a=window.__proxyTest;if(!a.length||JSON.stringify(a.at(-1))!==JSON.stringify(x))a.push(x)}requestAnimationFrame(tick)}requestAnimationFrame(tick)});
-await p.goto('http://127.0.0.1:5180/city.html?layout=real&view=facades&hour=13&quality=city');
+await p.goto(baseUrl()+'/city.html?layout=real&view=facades&hour=13&quality=city');
 await p.waitForFunction(()=>window.__cityFlight?.stats.ready&&!window.__cityFlight.flying,{},{timeout:120000});
 await p.waitForTimeout(500);
 const startup=await p.evaluate(()=>window.__proxyTest);
