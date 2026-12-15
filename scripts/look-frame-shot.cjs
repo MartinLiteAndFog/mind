@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const {baseUrl}=require('./e2e/base-url.cjs');
 // Look-Team frame: wie look-shot.cjs, zusaetzlich --query 'a=1&b=2' (an die URL), --eval datei.js (Ausdruck wird je Ansicht ausgewertet, Ergebnis in report.poses[x].probe)
 // und --hour-day 12. Nutzt dieselbe Sperre /tmp/city-look-browser.lock. Liest nur; baut und veroeffentlicht nichts.
 // Ansichten: overviewDay, streetDay, streetNight, overviewNight. Ein Browser zur Zeit (Sperre), headless mit echter GPU.
@@ -10,7 +11,7 @@ const opt=k=>{const i=a.indexOf(k);return i<0?null:a[i+1]},off=a.includes('--off
 const poses=(opt('--poses')||'overviewDay,streetDay,streetNight,overviewNight').split(',');
 const page0=pkg==='base'?'city.html':'city-look-'+pkg+'.html';
 const dayHour=Number(opt('--hour-day')||12),extra=opt('--query')?'&'+opt('--query'):'',probeSrc=opt('--eval')?fs.readFileSync(opt('--eval'),'utf8'):null;
-const url=`http://127.0.0.1:5180/${page0}?layout=real&hour=${dayHour}&quality=${opt('--quality')||'auto'}${off?'&look=off':''}${extra}`;
+const url=`${baseUrl()}/${page0}?layout=real&hour=${dayHour}&quality=${opt('--quality')||'auto'}${off?'&look=off':''}${extra}`;
 const LOCK='/tmp/city-look-browser.lock';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const q=(v,p)=>{const s=[...v].sort((x,y)=>x-y);return s.length?+s[Math.min(s.length-1,Math.floor((s.length-1)*p))].toFixed(2):null};

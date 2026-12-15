@@ -1,11 +1,12 @@
 #!/usr/bin/env node
+const {baseUrl}=require('./e2e/base-url.cjs');
 // Look-Paket props: Nahaufnahmen (Bus, Taxi, Ampel, Laterne, Möbel) mit eigener Kamera. Gleiche Browsersperre wie look-shot.cjs.
 // node scripts/look-props-shot.cjs <out> [--off] [--dpr 1|2] [--views a,b] [--night] [--eval "js"]
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 let pw;try{pw=require('playwright')}catch{const b=path.join(os.homedir(),'.npm','_npx');for(const d of fs.readdirSync(b)){try{pw=require(path.join(b,d,'node_modules','playwright'));break}catch{}}}
 const a=process.argv.slice(2),out=a[0];const opt=k=>{const i=a.indexOf(k);return i<0?null:a[i+1]};
 const off=a.includes('--off'),dpr=Number(opt('--dpr')||1),night=a.includes('--night');
-const url=`http://127.0.0.1:5180/city-look-props.html?layout=real&hour=12&quality=auto${off?'&look=off':''}`;
+const url=`${baseUrl()}/city-look-props.html?layout=real&hour=12&quality=auto${off?'&look=off':''}`;
 const LOCK='/tmp/city-look-browser.lock',sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // Ansichten: follow = Index in __mindCity.cars (oder 'bus'), off = Kamera-Versatz im Fahrzeugrahmen; sonst feste Weltkoordinaten
 const VIEWS={

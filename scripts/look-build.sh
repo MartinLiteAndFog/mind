@@ -1,6 +1,6 @@
 #!/bin/sh
 # Look-Team: baut eine Vorschau NUR für ein Look-Paket. Fasst dist/city und city.html nicht an.
-# Aufruf: scripts/look-build.sh <paket>   ->  http://127.0.0.1:5180/city-look-<paket>.html?layout=real&hour=12&quality=auto
+# Aufruf: scripts/look-build.sh <paket>   ->  ${MIND_E2E_URL:-<server from npm run e2e>}/city-look-<paket>.html?layout=real&hour=12&quality=auto
 set -e
 cd "$(dirname "$0")/.."
 P="$1"

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const {baseUrl}=require('./e2e/base-url.cjs');
 // Look facades: Probe für das Überblenden (Bild mitten im Wechsel) und für den Schattenwurf der Fassadenteile. Nur lesend.
 // node scripts/look-facades-fade.cjs <out>
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
@@ -15,7 +16,7 @@ const LOCK='/tmp/city-look-browser.lock',sleep=ms=>new Promise(r=>setTimeout(r,m
   for(const mode of ['fade','shadow']){
    const page=await browser.newPage({viewport:{width:1460,height:820},deviceScaleFactor:1});
    page.on('pageerror',e=>res.errors.push(String(e).slice(0,400)));
-   await page.goto('http://127.0.0.1:5180/city-look-facades.html?layout=real&hour=15&quality=auto'+(mode==='shadow'?'&facadeShadows=1':''),{waitUntil:'load',timeout:120000});
+   await page.goto(baseUrl()+'/city-look-facades.html?layout=real&hour=15&quality=auto'+(mode==='shadow'?'&facadeShadows=1':''),{waitUntil:'load',timeout:120000});
    await page.waitForFunction(()=>window.__look&&window.__look.facades&&window.__look.facades.debug,{},{timeout:120000,polling:150});
    await page.waitForTimeout(1500);
    const r=await page.evaluate(async mode=>{

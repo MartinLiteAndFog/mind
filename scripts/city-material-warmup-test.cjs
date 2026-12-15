@@ -1,3 +1,4 @@
+const {baseUrl}=require('./e2e/base-url.cjs');
 // Agent C: frozen-source bundle only, no write to served files.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {performance}=require('node:perf_hooks'),{createHash}=require('node:crypto');
@@ -19,7 +20,7 @@ const configs=process.env.CITY_C_VARIANTS?process.env.CITY_C_VARIANTS.split(',')
   await page.route('**/city/prototype.js*',r=>r.fulfill({path:bundle,contentType:'text/javascript'}));
   await page.addInitScript(()=>{window.__cLoadGaps=[];let last=0;function tick(now){if(window.__mindCity&&!window.__cityFlight?.stats.ready){if(last)window.__cLoadGaps.push(now-last);last=now}else last=0;requestAnimationFrame(tick)}requestAnimationFrame(tick)});
   const started=performance.now();
-  await page.goto('http://127.0.0.1:5180/city.html?layout=real&view=facades&hour=13&quality=city'+flags);
+  await page.goto(baseUrl()+'/city.html?layout=real&view=facades&hour=13&quality=city'+flags);
   await page.waitForFunction(()=>window.__mindCity&&window.__cityFlight,{},{timeout:120000});
   const sceneMs=Math.round(performance.now()-started);
   await page.waitForFunction(()=>window.__cityFlight?.stats.ready&&!window.__cityFlight.flying&&document.querySelector('#loading').classList.contains('hidden'),{},{timeout:120000});

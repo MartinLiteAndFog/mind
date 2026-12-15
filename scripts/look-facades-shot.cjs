@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const {baseUrl}=require('./e2e/base-url.cjs');
 // Look facades: freie Kamera vor ausgewählten Kontextfassaden, Paket an/aus im selben Bundle. Nur lesend.
 // node scripts/look-facades-shot.cjs <out> [--dpr 1]
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
@@ -15,7 +16,7 @@ const LOCK='/tmp/city-look-browser.lock',sleep=ms=>new Promise(r=>setTimeout(r,m
  try{
   const page=await browser.newPage({viewport:{width:1460,height:820},deviceScaleFactor:dpr});
   page.on('pageerror',e=>res.errors.push(String(e).slice(0,400)));page.on('console',m=>{if(m.type()==='error')res.errors.push(m.text().slice(0,300))});
-  await page.goto('http://127.0.0.1:5180/city-look-all.html?layout=real&hour=12&quality=auto',{waitUntil:'load',timeout:120000});
+  await page.goto(baseUrl()+'/city-look-all.html?layout=real&hour=12&quality=auto',{waitUntil:'load',timeout:120000});
   await page.waitForFunction(()=>window.__look&&window.__look.facades,{},{timeout:120000,polling:150});
   res.look=await page.evaluate(()=>window.__look.facades.error||window.__look.facades.stats);
   await page.waitForTimeout(1500);

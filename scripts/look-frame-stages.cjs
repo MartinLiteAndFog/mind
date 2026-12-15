@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const {baseUrl}=require('./e2e/base-url.cjs');
 // Look-Team frame: Stufen einzeln messen – EINE Seite, Konfigurationen werden zur Laufzeit umgeschaltet und
 // abwechselnd (Runden) gemessen, damit fremde GPU-Last und Taktschwankungen sich herausmitteln.
 // node scripts/look-frame-stages.cjs <out> [--dpr 1|2] [--poses overviewDay,streetDay] [--rounds 2] [--configs off,shadows,+ao,...] [--query a=b]
@@ -20,7 +21,7 @@ const ALL={off:null,
  bloomFlag:{shadows:1,ao:1,sky:1,fog:1,bloom:1,bloomDebug:2},
  csm:{shadows:1,ao:1,sky:1,fog:1,bloom:1,shadowMode:'csm'}};
 const configs=(opt('--configs')||'off,shadows,post,ao,sky,fog,all').split(',');
-const url=`http://127.0.0.1:5180/city-look-frame.html?layout=real&hour=12&quality=auto&frame.adaptive=0${opt('--query')?'&'+opt('--query'):''}`;
+const url=`${baseUrl()}/city-look-frame.html?layout=real&hour=12&quality=auto&frame.adaptive=0${opt('--query')?'&'+opt('--query'):''}`;
 const LOCK='/tmp/city-look-browser.lock',sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const q=(v,p)=>{const s=[...v].sort((x,y)=>x-y);return s.length?+s[Math.min(s.length-1,Math.floor((s.length-1)*p))].toFixed(2):null};
 (async()=>{

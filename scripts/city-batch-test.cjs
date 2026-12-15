@@ -1,3 +1,4 @@
+const {baseUrl}=require('./e2e/base-url.cjs');
 // Isolated comparison of frozen source bundles; does not modify or publish City.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {performance}=require('node:perf_hooks'),{createHash}=require('node:crypto');
@@ -17,7 +18,7 @@ const median=a=>a.length?[...a].sort((a,b)=>a-b)[Math.floor(a.length/2)]:null;
   await page.route('**/city/prototype.js*',r=>r.fulfill({path:path.join(dir,variant+'.js'),contentType:'text/javascript'}));
   await page.addInitScript(()=>{window.__loadTrace={gaps:[],last:0};function tick(t){const a=window.__loadTrace;if(window.__mindCity&&!window.__cityFlight?.stats.ready){if(a.last)a.gaps.push(t-a.last);a.last=t}else a.last=0;requestAnimationFrame(tick)}requestAnimationFrame(tick)});
   const t=performance.now();
-  await page.goto('http://127.0.0.1:5180/city.html?layout=real&hour=12&quality=city');
+  await page.goto(baseUrl()+'/city.html?layout=real&hour=12&quality=city');
   await page.waitForFunction(()=>window.__mindCity&&window.__cityFlight,{},{timeout:120000});
   const sceneMs=Math.round(performance.now()-t);
   await page.waitForFunction(()=>window.__cityFlight?.stats.ready&&!window.__cityFlight.flying&&document.querySelector('#loading').classList.contains('hidden'),{},{timeout:120000});

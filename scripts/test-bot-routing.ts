@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { routeAuto, autoFallback, sourceConnectors, SOURCE_CONNECTORS } from '../src/core/bot-routing.ts';
 import { defaultProfile, createTask } from '../src/core/agents.ts';
-import { buildSeedState } from '../src/core/seed-legacy.ts';
+import { starterState } from '../src/core/seed.ts';
 assert.equal(routeAuto('Was ist das?', 'low').model, 'haiku');
 assert.equal(routeAuto('Analysiere die Daten', 'medium').model, 'sonnet');
 assert.equal(routeAuto('Analysiere die Daten', 'max').model, 'opus');
@@ -13,7 +13,10 @@ assert.equal(autoFallback(routeAuto('Lies Gmail'), 'Lies Gmail', [...SOURCE_CONN
 assert.equal(autoFallback(routeAuto('Was ist das?'), 'Was ist das?', ['web'], false).runtime, 'claude');
 assert.deepEqual(sourceConnectors({...defaultProfile(), sourceConnectors: []}), []);
 assert.deepEqual(sourceConnectors(defaultProfile()), [...SOURCE_CONNECTORS]);
-const s = buildSeedState();
+// The legacy seed is not part of the public package: build the state from the starter state.
+const s = starterState();
+s.nodes.push({ id: 'quant', title: 'Quant', type: 'topic', summary: 'Test node', openPoints: [], sourceIds: [], lastWorkedAt: null, createdAt: new Date().toISOString() } as (typeof s.nodes)[number]);
+s.sources.push({ id: 'src-test', title: 'Test source', kind: 'note', date: null, link: '', path: null, location: 'test', excerpt: null });
 const n = s.nodes.find(n => n.id === 'quant')!;
 n.sourceIds = [s.sources[0].id];
 n.agentProfile = {...defaultProfile(), sourceMode: 'selected', allowedSourceIds: []};

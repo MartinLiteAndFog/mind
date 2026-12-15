@@ -1,3 +1,4 @@
+const {baseUrl}=require('./e2e/base-url.cjs');
 // Isolated live-browser A/B. No dist, source entrypoint, or server mutation.
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
@@ -11,7 +12,7 @@ execFileSync(path.join(root,'node_modules/.bin/esbuild'),[path.join(root,'src/ci
  try{
  const p=await b.newPage({viewport:{width:1460,height:820},deviceScaleFactor:1});
  const errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error')errors.push({message:m.text().slice(0,200),url:m.location().url})});
- await p.goto('http://127.0.0.1:5180/city.html?layout=real&hour=12&quality=city',{waitUntil:'domcontentloaded'});
+ await p.goto(baseUrl()+'/city.html?layout=real&hour=12&quality=city',{waitUntil:'domcontentloaded'});
  await p.waitForFunction(()=>window.__cityFlight?.stats.ready&&!window.__cityFlight.flying&&document.querySelector('#loading').classList.contains('hidden'),{},{timeout:120000});
  await p.addScriptTag({path:path.join(tmp,'probe.js')});
  const report=await p.evaluate(async()=>{
