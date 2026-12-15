@@ -229,6 +229,11 @@ export async function unshareBranch(rootId: string) {
   mutate((st) => { const x = nodeById(st, rootId); if (x) delete x.sharedAs; });
 }
 
+/** File names a partner may see: allowed by the read check, inside the folder; a listing error shows nothing (fail closed). */
+function sharedFiles(id: string): string[] {
+  try { return listNodeFiles(id).map((f) => f.path).filter((f) => checkReadPath(f) === null && insideNode(id, f)).slice(0, 40); } catch { return []; }
+}
+
 /** Snapshot of a shared branch: structure, status, decisions, recent conversations, file names – no private sub-branches. */
 function snapshotOf(s: GraphState, rootId: string) {
   const ids = (rootId===NETWORK_ROOT?[rootId]:[rootId, ...descendants(s, rootId)]).filter((id) => !hiddenFor(s, '__partner__', id) && !nodeById(s, id)?.remote);
@@ -243,7 +248,7 @@ function snapshotOf(s: GraphState, rootId: string) {
       return {
         id, parent: id === rootId ? null : parent, title: n.title, type: n.type, summary: rootId===NETWORK_ROOT?'Shared contact overview':n.summary, openPoints: rootId===NETWORK_ROOT?[]:n.openPoints,
         todos: rootId!==NETWORK_ROOT&&n.todos ? { pos: n.todos.pos, neg: n.todos.neg } : null, okNext: rootId===NETWORK_ROOT?null:n.okNext?.text ?? null, bot: rootId!==NETWORK_ROOT&&!!n.isBot,
-        files: rootId===NETWORK_ROOT?[]:listNodeFiles(id).map((f) => f.path).filter((f) => !/^(CLAUDE|AGENTS)\.md$/.test(f)).slice(0, 40),
+        files: rootId===NETWORK_ROOT?[]:sharedFiles(id),
         msgs: rootId===NETWORK_ROOT?[]:s.botMessages.filter((m) => m.to === id || m.from === id).slice(-6).map((m) => ({ at: m.at, from: title(m.from), text: m.text.slice(0, 1500) })),
       };
     }),

@@ -7,7 +7,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startMind } from "./e2e/server.mjs";
@@ -178,6 +178,29 @@ test("4b. a symlink inside the node folder is no way out (existing target or dan
   } finally {
     rmSync(outside, { recursive: true, force: true });
   }
+});
+
+test("4c. the shared file list hides bot memory files like the read check does", async () => {
+  writeFileSync(nodeFile(open, "CLAUDE.local.md"), "private bot memory");
+  writeFileSync(nodeFile(open, "visible.md"), "ok");
+  assert.equal((await dg(a, "share-with", "fixture-1", bId, w.id, r.id, "--write", bId, w.id)).code, 200);
+  const listed = async () => {
+    await sendJson(a, "POST", "/api/hub/sync", {});
+    await sendJson(b, "POST", "/api/hub/sync", {});
+    const mirror = (await getJson(b, "/api/state")).body.nodes.find((n) => n.remote?.origId === open);
+    return mirror.remote.files.map((f) => f.path ?? f);
+  };
+  // the symlinks left by test 4b must neither leak nor break the list
+  const withLinks = await listed();
+  assert.ok(
+    !withLinks.includes("CLAUDE.local.md") && !withLinks.some((f) => f.startsWith("escape")),
+    JSON.stringify(withLinks),
+  );
+  rmSync(nodeFile(open, "escape"));
+  rmSync(nodeFile(open, "dangling"));
+  const files = await listed();
+  assert.ok(files.includes("visible.md"), JSON.stringify(files));
+  assert.ok(!files.includes("CLAUDE.local.md"), JSON.stringify(files));
 });
 
 test("5. the owner withdraws write permission; the partner's next write is refused", async () => {
