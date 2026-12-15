@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { SKIPPED, discover, scriptsDir } from "./run.mjs";
+import { SKIPPED, discover, kindOf, scriptsDir } from "./run.mjs";
 
 test("every skip entry names an existing script and gives a reason", () => {
   for (const [file, reason] of Object.entries(SKIPPED)) {
@@ -40,6 +40,14 @@ test("browser scripts that need a snapshot folder argument are skipped with that
 test("Look-build scripts are skipped with that reason", () => {
   const { skipped } = discover({ chromeAvailable: true });
   assert.ok(skipped.some((s) => s.file === "look-skyline-test.cjs" && /Look build/.test(s.reason)));
+});
+
+test("scripts that start their own servers carry the marker and are neither unit nor shared-server e2e", () => {
+  assert.equal(kindOf("teilen-rechte.test.mjs"), "own");
+  const own = discover({ kind: "own" }).run;
+  assert.ok(own.includes("teilen-rechte.test.mjs"));
+  assert.ok(!discover({ kind: "unit" }).run.includes("teilen-rechte.test.mjs"));
+  assert.ok(!discover({ kind: "e2e" }).run.includes("teilen-rechte.test.mjs"));
 });
 
 test("scripts without a server need are unit scripts, the rest e2e", () => {
