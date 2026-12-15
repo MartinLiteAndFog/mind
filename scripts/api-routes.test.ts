@@ -92,6 +92,21 @@ test('ROUTEN stimmt mit dem Quelltext überein (api.ts + routes/*.ts)', () => {
   assert.deepEqual(paareAusQuelltext(quellen()), ROUTEN.map(([m, p]) => `${m} ${p}`).sort());
 });
 
+test('jede_route_genau_einmal', () => {
+  const dir = join(HIER, '..', 'src', 'server');
+  const rd = join(dir, 'routes');
+  const dateien = existsSync(rd) ? readdirSync(rd).filter((x) => x.endsWith('.ts') && x !== 'http.ts').sort() : [];
+  assert.ok(dateien.length > 0, 'src/server/routes/ enthält keine Routen-Dateien');
+  const paare = dateien.map((f) => ({ f, paare: new Set(paareAusQuelltext(readFileSync(join(rd, f), 'utf8'))) }));
+  for (const [m, p] of ROUTEN) {
+    const in_ = paare.filter((x) => x.paare.has(`${m} ${p}`)).map((x) => x.f);
+    assert.equal(in_.length, 1, `${m} ${p}: steht in ${in_.length} routes-Dateien (${in_.join(', ') || 'keiner'}), erwartet genau 1`);
+  }
+  const api = readFileSync(join(dir, 'api.ts'), 'utf8');
+  const literale = [...api.matchAll(/['"`](\/api\/[^'"`]*)['"`]/g)].map((m) => m[1]).filter((l) => l !== '/api/');
+  assert.deepEqual(literale, [], `api.ts enthält noch Routen-Literale: ${literale.join(', ')}`);
+});
+
 test('jedes ROUTEN-Paar hat einen Golden-Fall oder steht in AUSNAHMEN', () => {
   const faelle = alleFaelle();
   const hat = ([m, p]: [string, string]) => faelle.some((f) => {
