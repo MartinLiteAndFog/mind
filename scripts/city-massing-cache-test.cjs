@@ -2,10 +2,10 @@ const {baseUrl}=require('./e2e/base-url.cjs');
 // Agent C: compare frozen v61 source bundles, intercept only isolated browser.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {performance}=require('node:perf_hooks'),{createHash}=require('node:crypto');
-let pw;try{pw=require('playwright')}catch{for(const d of fs.readdirSync(path.join(os.homedir(),'.npm','_npx'))){try{pw=require(path.join(os.homedir(),'.npm','_npx',d,'node_modules','playwright'));break}catch{}}}
+const pw=require('./e2e/browser.cjs').playwright();
 const dir=process.argv[2];if(!dir||!pw)throw Error('snapshot dir required');
 const html=fs.readFileSync(path.join(dir,'city.html'),'utf8').replace(/\/src\/city\/prototype\.js(?:\?[^"']*)?/, '/city/prototype.js');
-(async()=>{const browser=await pw.chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});const results=[],pixels={};
+(async()=>{const browser=await pw.chromium.launch({executablePath:require('./e2e/browser.cjs').chromePath(),headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});const results=[],pixels={};
 try{for(const mode of ['base','cached','cached','base','fallback','island']){
 const page=await browser.newPage({viewport:{width:1250,height:800},deviceScaleFactor:1});
 let errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error'&&!m.location().url.endsWith('favicon.ico')&&!m.location().url.includes('manhattan-cache-v2-'))errors.push(m.text().slice(0,200))});

@@ -5,7 +5,7 @@ const {baseUrl}=require('./e2e/base-url.cjs');
 //  views: Nick wird bei (x,z) abgesetzt, Kamera per Rechtsziehen gedreht (dragX px -> yaw), optional gelaufen (walkMs mit key w/a/s/d).
 //  --eval: Datei mit einem JS-Ausdruck (async erlaubt), Ergebnis landet in out/eval.json.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-let pw;try{pw=require('playwright')}catch{const b=path.join(os.homedir(),'.npm','_npx');for(const d of fs.readdirSync(b)){try{pw=require(path.join(b,d,'node_modules','playwright'));break}catch{}}}
+const pw=require('./e2e/browser.cjs').playwright();
 const a=process.argv.slice(2),out=a[0];
 const opt=k=>{const i=a.indexOf(k);return i<0?null:a[i+1]},off=a.includes('--off'),dpr=Number(opt('--dpr')||1);
 const url=`${baseUrl()}/city-look-shopfronts.html?layout=real&hour=12&quality=auto${off?'&look=off':''}`;
@@ -15,7 +15,7 @@ const views=(opt('--views')||'').split(',').filter(Boolean).map(s=>{const [name,
  for(let i=0;;i++){try{fs.mkdirSync(LOCK);break}catch{try{if(Date.now()-fs.statSync(LOCK).mtimeMs>6*60e3)fs.rmdirSync(LOCK)}catch{};if(i>720)throw Error('Sperre');await sleep(1000)}}
  const free=()=>{try{fs.rmdirSync(LOCK)}catch{}};process.on('exit',free);process.on('SIGINT',()=>process.exit(1));
  fs.mkdirSync(out,{recursive:true});
- const browser=await pw.chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ const browser=await pw.chromium.launch({executablePath:require('./e2e/browser.cjs').chromePath(),headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
  const res={url,errors:[],views:{}};
  try{
   const page=await browser.newPage({viewport:{width:1460,height:820},deviceScaleFactor:dpr});

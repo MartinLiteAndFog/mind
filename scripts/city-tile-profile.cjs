@@ -2,13 +2,13 @@ const {baseUrl}=require('./e2e/base-url.cjs');
 // Isolated live-browser A/B. No dist, source entrypoint, or server mutation.
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
-let pw;try{pw=require('playwright')}catch{for(const d of fs.readdirSync(path.join(os.homedir(),'.npm','_npx'))){try{pw=require(path.join(os.homedir(),'.npm','_npx',d,'node_modules','playwright'));break}catch{}}}
+const pw=require('./e2e/browser.cjs').playwright();
 if(!pw)throw Error('Playwright unavailable');
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'city-c-profile-'));
 const root=process.cwd();
 execFileSync(path.join(root,'node_modules/.bin/esbuild'),[path.join(root,'src/city/city-tile-culling.js'),'--bundle','--format=iife','--global-name=CityTileTest','--outfile='+path.join(tmp,'probe.js')]);
 (async()=>{
- const b=await pw.chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ const b=await pw.chromium.launch({executablePath:require('./e2e/browser.cjs').chromePath(),headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
  try{
  const p=await b.newPage({viewport:{width:1460,height:820},deviceScaleFactor:1});
  const errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error')errors.push({message:m.text().slice(0,200),url:m.location().url})});
