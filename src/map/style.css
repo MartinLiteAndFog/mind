@@ -830,3 +830,22 @@ body.offline #map { opacity:.55; }
 #pop.focus .best .bv.run, #pop.focus .best .tdmeta, #pop.focus .best .bv .fw, #pop.focus .best .bv .rk, #pop.focus .todos, #pop.focus .stand, #pop.focus .decs, #pop.focus .files, #pop.focus .news, #pop.focus .archive, #pop.focus .mini, #pop.focus .openpts { display:none; }
 #pop.focus .best .bv.top { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #pop.min .pfocus, #pop.min .pback-t { display:none; }
+
+/* Bot tile: keyboard focus, empty state, screen-reader-only text */
+#pop [role="button"]:focus-visible, #pop input:focus-visible, #nodes g[data-node]:focus-visible { outline:2px solid #2563eb; outline-offset:2px; border-radius:6px; }
+#pop [role="button"]:focus:not(:focus-visible) { outline:none; }
+#pop .empty-talk { font-size:12.5px; color:#555; background:#f7f7f3; border-radius:8px; padding:9px 11px; margin:4px 0 6px; line-height:1.45; }
+#pop .empty-talk i { font-style:normal; color:#222; }
+#pop .okline .okbtn { padding:3px 10px; letter-spacing:0; }
+.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+
+/* Input row like the chat: one round button on the right – voice when empty, send when there is text */
+#pop .row.ask .ic.send, #pop .row.ask .ic#mic { width:28px; height:28px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; margin-left:4px; cursor:pointer; flex:none; }
+#pop .row.ask .ic#mic { background:#111; color:#fff; font-size:0; }
+#pop .row.ask .ic#mic:hover, #pop .row.ask .ic.send:hover { background:#000; }
+#pop .row.ask .ic#mic.rec { background:#e5484d; }
+#pop .row.ask:not(.has-text) .ic.send { display:none; }
+#pop .row.ask.has-text .ic#mic:not(.rec) { display:none; }
+
+/* The open tile lies above the voice layer and the small voice ring, so neither covers text and buttons */
+#pop { z-index:13; }
