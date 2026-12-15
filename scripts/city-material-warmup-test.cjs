@@ -1,13 +1,14 @@
+const {baseUrl}=require('./e2e/base-url.cjs');
 // Agent C: frozen-source bundle only, no write to served files.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {performance}=require('node:perf_hooks'),{createHash}=require('node:crypto');
-let pw;try{pw=require('playwright')}catch{for(const d of fs.readdirSync(path.join(os.homedir(),'.npm','_npx'))){try{pw=require(path.join(os.homedir(),'.npm','_npx',d,'node_modules','playwright'));break}catch{}}}
+const pw=require('./e2e/browser.cjs').playwright();
 const dir=process.argv[2];if(!dir||!pw)throw Error('Usage: node scripts/city-material-warmup-test.cjs <snapshot-dir>');
 const html=fs.readFileSync(path.join(dir,'city.html'),'utf8').replace(/\/src\/city\/prototype\.js(?:\?[^"']*)?/, '/city/prototype.js');
 const median=a=>a.length?[...a].sort((a,b)=>a-b)[Math.floor(a.length/2)]:null;
 const configs=process.env.CITY_C_VARIANTS?process.env.CITY_C_VARIANTS.split(','):['base','finish','glazing','both'];
 (async()=>{
- const browser=await pw.chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ const browser=await pw.chromium.launch({executablePath:require('./e2e/browser.cjs').chromePath(),headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
  const results={};
  try{for(const key of configs){
   const flags=({base:'',finish:'&cFinishes=1',glazing:'&cGlazing=1',both:'&cFinishes=1&cGlazing=1',candidate:'&cFinishes=1&cGlazing=1'})[key];
@@ -19,7 +20,7 @@ const configs=process.env.CITY_C_VARIANTS?process.env.CITY_C_VARIANTS.split(',')
   await page.route('**/city/prototype.js*',r=>r.fulfill({path:bundle,contentType:'text/javascript'}));
   await page.addInitScript(()=>{window.__cLoadGaps=[];let last=0;function tick(now){if(window.__mindCity&&!window.__cityFlight?.stats.ready){if(last)window.__cLoadGaps.push(now-last);last=now}else last=0;requestAnimationFrame(tick)}requestAnimationFrame(tick)});
   const started=performance.now();
-  await page.goto('http://127.0.0.1:5180/city.html?layout=real&view=facades&hour=13&quality=city'+flags);
+  await page.goto(baseUrl()+'/city.html?layout=real&view=facades&hour=13&quality=city'+flags);
   await page.waitForFunction(()=>window.__mindCity&&window.__cityFlight,{},{timeout:120000});
   const sceneMs=Math.round(performance.now()-started);
   await page.waitForFunction(()=>window.__cityFlight?.stats.ready&&!window.__cityFlight.flying&&document.querySelector('#loading').classList.contains('hidden'),{},{timeout:120000});

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
+const {baseUrl}=require('./e2e/base-url.cjs');
 // Look-Team frame: Stufen einzeln messen – EINE Seite, Konfigurationen werden zur Laufzeit umgeschaltet und
 // abwechselnd (Runden) gemessen, damit fremde GPU-Last und Taktschwankungen sich herausmitteln.
 // node scripts/look-frame-stages.cjs <out> [--dpr 1|2] [--poses overviewDay,streetDay] [--rounds 2] [--configs off,shadows,+ao,...] [--query a=b]
 // Gleiche Sperre wie look-shot.cjs (/tmp/city-look-browser.lock). Liest nur; baut nichts.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-let pw;try{pw=require('playwright')}catch{const b=path.join(os.homedir(),'.npm','_npx');for(const d of fs.readdirSync(b)){try{pw=require(path.join(b,d,'node_modules','playwright'));break}catch{}}}
+const pw=require('./e2e/browser.cjs').playwright();
 const a=process.argv.slice(2),out=a[0];const opt=k=>{const i=a.indexOf(k);return i<0?null:a[i+1]};
 const dpr=Number(opt('--dpr')||1),rounds=Number(opt('--rounds')||2),poses=(opt('--poses')||'overviewDay,streetDay').split(','),nightHour=21.5;
 // Konfigurationen: Stufen kumulativ (jede misst den Zuschlag der vorigen dazu)
@@ -20,14 +21,14 @@ const ALL={off:null,
  bloomFlag:{shadows:1,ao:1,sky:1,fog:1,bloom:1,bloomDebug:2},
  csm:{shadows:1,ao:1,sky:1,fog:1,bloom:1,shadowMode:'csm'}};
 const configs=(opt('--configs')||'off,shadows,post,ao,sky,fog,all').split(',');
-const url=`http://127.0.0.1:5180/city-look-frame.html?layout=real&hour=12&quality=auto&frame.adaptive=0${opt('--query')?'&'+opt('--query'):''}`;
+const url=`${baseUrl()}/city-look-frame.html?layout=real&hour=12&quality=auto&frame.adaptive=0${opt('--query')?'&'+opt('--query'):''}`;
 const LOCK='/tmp/city-look-browser.lock',sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const q=(v,p)=>{const s=[...v].sort((x,y)=>x-y);return s.length?+s[Math.min(s.length-1,Math.floor((s.length-1)*p))].toFixed(2):null};
 (async()=>{
  for(let i=0;;i++){try{fs.mkdirSync(LOCK);break}catch{try{if(Date.now()-fs.statSync(LOCK).mtimeMs>6*60e3)fs.rmdirSync(LOCK)}catch{};if(i>720)throw Error('Browsersperre nicht frei');await sleep(1000)}}
  const free=()=>{try{fs.rmdirSync(LOCK)}catch{}};process.on('exit',free);process.on('SIGINT',()=>process.exit(1));process.on('SIGTERM',()=>process.exit(1));
  fs.mkdirSync(out,{recursive:true});
- const browser=await pw.chromium.launch({executablePath:process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ const browser=await pw.chromium.launch({executablePath:require('./e2e/browser.cjs').chromePath(),headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
  const res={url,dpr,rounds,at:new Date().toISOString(),errors:[],poses:{}};
  try{
   const page=await browser.newPage({viewport:{width:1460,height:820},deviceScaleFactor:dpr});

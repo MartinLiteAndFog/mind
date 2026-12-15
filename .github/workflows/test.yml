@@ -1,0 +1,26 @@
+name: Tests
+
+on:
+  pull_request:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Unit scripts, server tests and the guard against a fixed port
+      - run: npm test
+      # Test server with synthetic data; the summary lists every skipped script with its reason.
+      # Browser scripts need the macOS Chrome app or a frozen snapshot and are skipped here
+      # (see scripts/e2e/run.mjs). Add `npx playwright install --with-deps chromium` once one runs in CI.
+      - run: npm run e2e

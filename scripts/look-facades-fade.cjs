@@ -1,21 +1,22 @@
 #!/usr/bin/env node
+const {baseUrl}=require('./e2e/base-url.cjs');
 // Look facades: Probe für das Überblenden (Bild mitten im Wechsel) und für den Schattenwurf der Fassadenteile. Nur lesend.
 // node scripts/look-facades-fade.cjs <out>
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-let pw;try{pw=require('playwright')}catch{const b=path.join(os.homedir(),'.npm','_npx');for(const d of fs.readdirSync(b)){try{pw=require(path.join(b,d,'node_modules','playwright'));break}catch{}}}
+const pw=require('./e2e/browser.cjs').playwright();
 const out=process.argv[2];if(!out){console.error('usage');process.exit(1)}
 const LOCK='/tmp/city-look-browser.lock',sleep=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{
  for(let i=0;;i++){try{fs.mkdirSync(LOCK);break}catch{try{if(Date.now()-fs.statSync(LOCK).mtimeMs>6*60e3)fs.rmdirSync(LOCK)}catch{};if(i>720)throw Error('Sperre');await sleep(1000)}}
  process.on('exit',()=>{try{fs.rmdirSync(LOCK)}catch{}});
  fs.mkdirSync(out,{recursive:true});
- const browser=await pw.chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ const browser=await pw.chromium.launch({executablePath:require('./e2e/browser.cjs').chromePath(),headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
  const res={errors:[],shots:{}};
  try{
   for(const mode of ['fade','shadow']){
    const page=await browser.newPage({viewport:{width:1460,height:820},deviceScaleFactor:1});
    page.on('pageerror',e=>res.errors.push(String(e).slice(0,400)));
-   await page.goto('http://127.0.0.1:5180/city-look-facades.html?layout=real&hour=15&quality=auto'+(mode==='shadow'?'&facadeShadows=1':''),{waitUntil:'load',timeout:120000});
+   await page.goto(baseUrl()+'/city-look-facades.html?layout=real&hour=15&quality=auto'+(mode==='shadow'?'&facadeShadows=1':''),{waitUntil:'load',timeout:120000});
    await page.waitForFunction(()=>window.__look&&window.__look.facades&&window.__look.facades.debug,{},{timeout:120000,polling:150});
    await page.waitForTimeout(1500);
    const r=await page.evaluate(async mode=>{

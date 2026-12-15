@@ -13,7 +13,7 @@ for(const e of lib.list.slice(0,64)){
   if(dot>=0)bad++;
  }
  assert.equal(bad,0,'winding');
- const bb=g.boundingBox;assert(bb.min.z>=-1e-6&&bb.max.z<=S.d+.06&&bb.max.x<=e.nb+.031&&bb.max.y<=e.nf+1e-6);
+ const bb=g.boundingBox,reach=S.sash?.06:.07;/* Vorhangfassade: Deckleisten stehen .07 vor der Wand (geometry.js cz=d+.07), Masonry-Sturz und Sohlbank höchstens .06 */assert(bb.min.z>=-1e-6&&bb.max.z<=S.d+reach+1e-6&&bb.max.x<=e.nb+.031&&bb.max.y<=e.nf+1e-6);
  const cells=e.nb*e.nf;if(e.lod===1)assert.equal(e.triangles,cells*18+8);
 }
 const l0=buildBlock(0,4,4,0),l1=buildBlock(0,4,4,1);

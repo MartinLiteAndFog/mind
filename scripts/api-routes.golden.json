@@ -1,0 +1,576 @@
+{
+  "GET /api/health": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "dataDir",
+      "ok"
+    ]
+  },
+  "GET /api/rev": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "revision"
+    ]
+  },
+  "GET /api/state": {
+    "status": 404,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "GET /api/agent/reports": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "array"
+    ]
+  },
+  "GET /api/usage/24h": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "byBot",
+      "byModel",
+      "byRound"
+    ]
+  },
+  "GET /api/usage": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "abo",
+      "api",
+      "apiByUtcDay",
+      "by",
+      "cliUsdCumulativeIgnored",
+      "from",
+      "groups",
+      "records",
+      "to",
+      "total",
+      "unknown"
+    ]
+  },
+  "GET /api/usage/billing": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "array"
+    ]
+  },
+  "GET /api/governance/bureaucracy": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "activeBotNodes",
+      "adminWaitPct",
+      "completedRunRecords",
+      "duplicateWorkPct",
+      "forwardingPct",
+      "from",
+      "gateReviews",
+      "incompleteUsageRecords",
+      "legacyUsageRecords",
+      "maxObservedManagementChain",
+      "measuredTokens",
+      "meteredRunCoveragePct",
+      "note",
+      "officeNodes",
+      "officeRuns",
+      "officeTokenSharePct",
+      "officeTokens",
+      "perOffice",
+      "targets",
+      "to"
+    ]
+  },
+  "GET /api/governance/tournament": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "baseline",
+      "candidates",
+      "finalists",
+      "holdoutTasks",
+      "proposedApiBudgetEur",
+      "qualifyingTasks",
+      "repeats",
+      "sizes",
+      "status",
+      "structures",
+      "weights"
+    ]
+  },
+  "GET /api/governance/research-arena": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "status"
+    ]
+  },
+  "GET /api/cleanup": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "nightly",
+      "preview",
+      "running",
+      "undo"
+    ]
+  },
+  "GET /api/hub": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "configured",
+      "connected",
+      "enabled",
+      "error",
+      "lastPoll",
+      "mcpUrl",
+      "privateSync",
+      "shares",
+      "url"
+    ]
+  },
+  "GET /api/connector": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "enabled",
+      "error",
+      "fails",
+      "fixed",
+      "fixedHost",
+      "hub",
+      "lastOk",
+      "mcpUrl",
+      "running",
+      "url",
+      "urlChangedAt"
+    ]
+  },
+  "GET /api/legatio/reader-mode": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "mode"
+    ]
+  },
+  "GET /api/bot/runs": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "array"
+    ]
+  },
+  "GET /api/chat/pending": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "array"
+    ]
+  },
+  "GET /api/auto": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "idleHours",
+      "nodeId",
+      "oks",
+      "on",
+      "queued",
+      "since",
+      "stopReason",
+      "waiting"
+    ]
+  },
+  "GET /api/ping": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "legatio",
+      "phase"
+    ]
+  },
+  "GET /api/legatio/results": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "array"
+    ]
+  },
+  "GET /api/node-files?id=nichtda": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "array"
+    ]
+  },
+  "GET /api/unbekannt": {
+    "status": 404,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "fallthrough DELETE /api/state": {
+    "status": 404,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "fallthrough DELETE /api/hub": {
+    "status": 404,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "nicht-api GET /nicht-api (next)": {
+    "status": 0,
+    "type": "next()",
+    "keys": []
+  },
+  "extern Host evil.example (403)": {
+    "status": 403,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "extern cf-ray (403)": {
+    "status": 403,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/cleanup/apply (catch)": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/contact-note/analyze": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/skill-spectrum": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/agent/tasks/x": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON PUT /api/state": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/bot/run": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/cleanup/undo": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/network-share": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/hub/write": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON PUT /api/hub/file": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON PUT /api/hub": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON PUT /api/connector": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON PUT /api/claude/settings": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/claude/ui-result": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/claude/chat": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/tts": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON PUT /api/tts/settings": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/audienz": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/chat/discard": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/open": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/bot/update": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/bot/new-section": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/bot/cancel": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/ok": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/ok-fill": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/blockers/refresh": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/ping": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON PUT /api/auto": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/dg": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON PUT /api/legatio/reader-mode": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/usage/billing": {
+    "status": 400,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ohne Origin POST /api/hub/owner-web (403)": {
+    "status": 403,
+    "type": "application/json",
+    "keys": [
+      "ok"
+    ]
+  },
+  "ohne Origin POST /api/governance/research-arena (403)": {
+    "status": 403,
+    "type": "application/json",
+    "keys": [
+      "error",
+      "ok"
+    ]
+  },
+  "ohne Origin POST /api/email/preview (403)": {
+    "status": 403,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "Methode GET /api/email/preview (403)": {
+    "status": 403,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ohne Origin POST /api/whatsapp/preview/request (403)": {
+    "status": 403,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "Methode GET /api/whatsapp/preview/x (405)": {
+    "status": 405,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "fremder Origin GET /api/messages/events (403)": {
+    "status": 403,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "fremder Origin GET /api/email/unread (403)": {
+    "status": 403,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "fremder Origin GET /api/whatsapp/unread (403)": {
+    "status": 403,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "Methode PUT /api/whatsapp/unread (405)": {
+    "status": 405,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "fallthrough GET /api/ok": {
+    "status": 404,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "fallthrough DELETE /api/legatio/reader-mode": {
+    "status": 404,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "GET /api/why ohne Frage (400)": {
+    "status": 400,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "GET /api/node-raw unbekannte Datei (404)": {
+    "status": 404,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "GET /api/node-file unbekannte Datei": {
+    "status": 400,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  }
+}

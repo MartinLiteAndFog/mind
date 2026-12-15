@@ -1,12 +1,13 @@
+const {baseUrl}=require('./e2e/base-url.cjs');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-let pw;try{pw=require('playwright')}catch{for(const d of fs.readdirSync(path.join(os.homedir(),'.npm','_npx'))){try{pw=require(path.join(os.homedir(),'.npm','_npx',d,'node_modules','playwright'));break}catch{}}}
+const pw=require('./e2e/browser.cjs').playwright();
 const dir=process.argv[2];if(!dir||!pw)throw Error('snapshot dir required');
-(async()=>{const browser=await pw.chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+(async()=>{const browser=await pw.chromium.launch({executablePath:require('./e2e/browser.cjs').chromePath(),headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
 try{const p=await browser.newPage({viewport:{width:1250,height:800},deviceScaleFactor:1});
 let errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error'&&!m.location().url.endsWith('favicon.ico'))errors.push(m.text().slice(0,1000))});
 const html=fs.readFileSync(path.join(dir,'city.html'),'utf8').replace(/\/src\/city\/prototype\.js(?:\?[^"']*)?/, '/city/prototype.js');
 await p.route('**/city.html*',r=>r.fulfill({body:html,contentType:'text/html'}));await p.route('**/city/prototype.js*',r=>r.fulfill({path:path.join(dir,'review.js'),contentType:'text/javascript'}));
-await p.goto('http://127.0.0.1:5180/city.html?layout=real&quality=city&hour=13',{waitUntil:'domcontentloaded'});
+await p.goto(baseUrl()+'/city.html?layout=real&quality=city&hour=13',{waitUntil:'domcontentloaded'});
 await p.waitForFunction(()=>window.__cSpaceTest&&window.__cityFlight?.stats.ready&&!window.__cityFlight.flying,{},{timeout:120000});
 await p.locator('#pause').click();
 const result=await p.evaluate(()=>{

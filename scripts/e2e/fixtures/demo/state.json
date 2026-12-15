@@ -1,0 +1,1925 @@
+{
+  "schema": "quant-decision-graph",
+  "version": 2,
+  "revision": 1,
+  "nodes": [
+    {
+      "id": "owner",
+      "title": "Demo Owner",
+      "type": "Thema",
+      "summary": "Zentrum der Demo: erfundene Bereiche mit Beispielinhalten.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": null,
+      "createdAt": "2026-12-15T07:26:27.296Z",
+      "isBot": true
+    },
+    {
+      "id": "garten",
+      "title": "Garten & Haus",
+      "type": "Thema",
+      "summary": "Beispielbereich „Garten & Haus“ der Demo.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-12T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "plane": 0,
+      "isBot": true,
+      "okNext": {
+        "text": "Beetplan als Entwurf anlegen",
+        "at": "2026-12-14T09:00:00.000Z",
+        "by": "garten"
+      },
+      "todos": {
+        "pos": [
+          "Tomaten haben gut getragen",
+          "Kompost läuft"
+        ],
+        "neg": [
+          "Regentonne tropft"
+        ],
+        "at": "2026-12-14T09:00:00.000Z",
+        "by": "garten"
+      }
+    },
+    {
+      "id": "garten-1",
+      "title": "Hochbeet planen",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Hochbeet planen.",
+      "openPoints": [
+        "Hochbeet planen: nächsten Schritt festlegen"
+      ],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-05T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "garten-2",
+      "title": "Regentonne anschließen",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Regentonne anschließen.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-06T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "garten-3",
+      "title": "Wintergemüse",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Wintergemüse.",
+      "openPoints": [
+        "Wintergemüse: nächsten Schritt festlegen"
+      ],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-07T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "garten-4",
+      "title": "Kompost anlegen",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Kompost anlegen.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-08T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "garten-5",
+      "title": "Werkzeug ordnen",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Werkzeug ordnen.",
+      "openPoints": [
+        "Werkzeug ordnen: nächsten Schritt festlegen"
+      ],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-09T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "reisen",
+      "title": "Reisen",
+      "type": "Thema",
+      "summary": "Beispielbereich „Reisen“ der Demo.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-12T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "plane": 0
+    },
+    {
+      "id": "reisen-1",
+      "title": "Küstenweg im Frühjahr",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Küstenweg im Frühjahr.",
+      "openPoints": [
+        "Küstenweg im Frühjahr: nächsten Schritt festlegen"
+      ],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-05T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "reisen-2",
+      "title": "Bahnreise Nordland",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Bahnreise Nordland.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-06T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "blocker": {
+        "text": "Fährverbindung muss entschieden werden.",
+        "at": "2026-12-13T09:00:00.000Z",
+        "by": "reisen",
+        "question": "Soll die Fähre oder der Zug gebucht werden?",
+        "recommendation": "Zug, weil flexibler",
+        "kind": "entscheidung",
+        "answer": "Zug buchen"
+      }
+    },
+    {
+      "id": "reisen-3",
+      "title": "Packliste",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Packliste.",
+      "openPoints": [
+        "Packliste: nächsten Schritt festlegen"
+      ],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-07T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "reisen-4",
+      "title": "Unterkünfte vergleichen",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Unterkünfte vergleichen.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-08T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "reisen-5",
+      "title": "Reisekasse",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Reisekasse.",
+      "openPoints": [
+        "Reisekasse: nächsten Schritt festlegen"
+      ],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-09T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "reisen-6",
+      "title": "Fotos sortieren",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Fotos sortieren.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-10T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "reisen-7",
+      "title": "Reiseapotheke",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Reiseapotheke.",
+      "openPoints": [
+        "Reiseapotheke: nächsten Schritt festlegen"
+      ],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-11T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "lernen",
+      "title": "Lernen & Sprachen",
+      "type": "Thema",
+      "summary": "Beispielbereich „Lernen & Sprachen“ der Demo.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-12T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "plane": 1
+    },
+    {
+      "id": "lernen-1",
+      "title": "Spanisch Grundlagen",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Spanisch Grundlagen.",
+      "openPoints": [
+        "Spanisch Grundlagen: nächsten Schritt festlegen"
+      ],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-05T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "lernen-2",
+      "title": "Statistik wiederholen",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Statistik wiederholen.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-06T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "lernen-3",
+      "title": "Lesekreis Sachbuch",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Lesekreis Sachbuch.",
+      "openPoints": [
+        "Lesekreis Sachbuch: nächsten Schritt festlegen"
+      ],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-07T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "lernen-4",
+      "title": "Notizen-System",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Notizen-System.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-08T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "lernen-5",
+      "title": "Vortrag vorbereiten",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Vortrag vorbereiten.",
+      "openPoints": [
+        "Vortrag vorbereiten: nächsten Schritt festlegen"
+      ],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-09T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "musik",
+      "title": "Musik & Kultur",
+      "type": "Thema",
+      "summary": "Beispielbereich „Musik & Kultur“ der Demo.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-12T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "plane": 1,
+      "sharedAs": "share-demo-musik"
+    },
+    {
+      "id": "musik-1",
+      "title": "Chorprobe Mittwoch",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Chorprobe Mittwoch.",
+      "openPoints": [
+        "Chorprobe Mittwoch: nächsten Schritt festlegen"
+      ],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-05T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "musik-2",
+      "title": "Konzert im Park",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Konzert im Park.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-06T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "musik-3",
+      "title": "Heimaufnahme Gitarre",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Heimaufnahme Gitarre.",
+      "openPoints": [
+        "Heimaufnahme Gitarre: nächsten Schritt festlegen"
+      ],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-07T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "musik-4",
+      "title": "Plattenregal sortieren",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Plattenregal sortieren.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-08T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "gesundheit",
+      "title": "Gesundheit & Sport",
+      "type": "Thema",
+      "summary": "Beispielbereich „Gesundheit & Sport“ der Demo.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-12T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "plane": 2
+    },
+    {
+      "id": "gesundheit-1",
+      "title": "Laufplan zehn Kilometer",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Laufplan zehn Kilometer.",
+      "openPoints": [
+        "Laufplan zehn Kilometer: nächsten Schritt festlegen"
+      ],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-05T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "gesundheit-2",
+      "title": "Schlaf-Protokoll",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Schlaf-Protokoll.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-06T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "gesundheit-3",
+      "title": "Mobilität Morgenroutine",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Mobilität Morgenroutine.",
+      "openPoints": [
+        "Mobilität Morgenroutine: nächsten Schritt festlegen"
+      ],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-07T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "gesundheit-4",
+      "title": "Check-up-Termin",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Check-up-Termin.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-08T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "gesundheit-5",
+      "title": "Ernährung umstellen",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Ernährung umstellen.",
+      "openPoints": [
+        "Ernährung umstellen: nächsten Schritt festlegen"
+      ],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-09T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "gesundheit-6",
+      "title": "Wanderung Wochenende",
+      "type": "Thema",
+      "summary": "Erfundener Unterpunkt: Wanderung Wochenende.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-10T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "quant",
+      "title": "Quant",
+      "type": "Thema",
+      "summary": "Erfundene Handelsforschung für die Vorführung.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-14T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "plane": 1,
+      "instruction": {
+        "text": "Nur Beispielrechnungen, keine echten Märkte.",
+        "at": "2026-12-02T09:00:00.000Z",
+        "by": "owner"
+      }
+    },
+    {
+      "id": "strategien",
+      "title": "Strategien",
+      "type": "Thema",
+      "summary": "Arbeitsplatz „Strategien“ im Demo-Büro.",
+      "openPoints": [
+        "Kosten im Modell prüfen",
+        "Zeitraum verlängern"
+      ],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-13T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "todos": {
+        "pos": [
+          "Momentum zeigt stabile Vorwärtswerte"
+        ],
+        "neg": [
+          "Breakout hat hohen Drawdown"
+        ],
+        "at": "2026-12-13T09:00:00.000Z",
+        "by": "demo"
+      }
+    },
+    {
+      "id": "allocation",
+      "title": "Allocation",
+      "type": "Thema",
+      "summary": "Arbeitsplatz „Allocation“ im Demo-Büro.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-13T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "blocker": {
+        "text": "Gewichtung braucht eine Entscheidung.",
+        "at": "2026-12-13T09:00:00.000Z",
+        "by": "demo",
+        "question": "Gleich gewichten oder nach Risiko?",
+        "kind": "entscheidung",
+        "answer": "Nach Risiko"
+      }
+    },
+    {
+      "id": "live-produkt",
+      "title": "Live & Produkt",
+      "type": "Thema",
+      "summary": "Arbeitsplatz „Live & Produkt“ im Demo-Büro.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-13T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "okNext": {
+        "text": "Beispiel-Bericht als Entwurf erstellen",
+        "at": "2026-12-14T09:00:00.000Z",
+        "by": "demo"
+      }
+    },
+    {
+      "id": "werkstatt-code-daten-ablage",
+      "title": "Werkstatt, Code, Daten, Ablage",
+      "type": "Thema",
+      "summary": "Arbeitsplatz „Werkstatt, Code, Daten, Ablage“ im Demo-Büro.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-13T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "momentum-demo",
+      "title": "Momentum Demo",
+      "type": "Strategie",
+      "summary": "Erfundene Beispielstrategie Momentum Demo.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-11T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "best": {
+        "top": {
+          "name": "Momentum Demo A",
+          "profitEur": 1240,
+          "sharpe": 0.9,
+          "maxDdPct": -18.5,
+          "forward": "ja",
+          "basis": "Erfundene Zahlen, nur zur Ansicht."
+        },
+        "runners": [
+          {
+            "name": "Momentum Demo B",
+            "profitEur": 868,
+            "sharpe": 0.72,
+            "maxDdPct": -22.5,
+            "forward": "offen"
+          },
+          {
+            "name": "Momentum Demo C",
+            "profitEur": 620,
+            "sharpe": 0.54,
+            "maxDdPct": -26.5,
+            "forward": "nein"
+          }
+        ],
+        "at": "2026-12-12T09:00:00.000Z",
+        "by": "demo"
+      }
+    },
+    {
+      "id": "mean-reversion-demo",
+      "title": "Mean Reversion Demo",
+      "type": "Strategie",
+      "summary": "Erfundene Beispielstrategie Mean Reversion Demo.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-11T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "best": {
+        "top": {
+          "name": "Mean Reversion Demo A",
+          "profitEur": 860,
+          "sharpe": 0.7,
+          "maxDdPct": -12.1,
+          "forward": "ja",
+          "basis": "Erfundene Zahlen, nur zur Ansicht."
+        },
+        "runners": [
+          {
+            "name": "Mean Reversion Demo B",
+            "profitEur": 602,
+            "sharpe": 0.56,
+            "maxDdPct": -16.1,
+            "forward": "offen"
+          },
+          {
+            "name": "Mean Reversion Demo C",
+            "profitEur": 430,
+            "sharpe": 0.42,
+            "maxDdPct": -20.1,
+            "forward": "nein"
+          }
+        ],
+        "at": "2026-12-12T09:00:00.000Z",
+        "by": "demo"
+      }
+    },
+    {
+      "id": "breakout-demo",
+      "title": "Breakout Demo",
+      "type": "Strategie",
+      "summary": "Erfundene Beispielstrategie Breakout Demo.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-11T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "best": {
+        "top": {
+          "name": "Breakout Demo A",
+          "profitEur": 420,
+          "sharpe": 0.4,
+          "maxDdPct": -25.3,
+          "forward": "ja",
+          "basis": "Erfundene Zahlen, nur zur Ansicht."
+        },
+        "runners": [
+          {
+            "name": "Breakout Demo B",
+            "profitEur": 294,
+            "sharpe": 0.32,
+            "maxDdPct": -29.3,
+            "forward": "offen"
+          },
+          {
+            "name": "Breakout Demo C",
+            "profitEur": 210,
+            "sharpe": 0.24,
+            "maxDdPct": -33.3,
+            "forward": "nein"
+          }
+        ],
+        "at": "2026-12-12T09:00:00.000Z",
+        "by": "demo"
+      }
+    },
+    {
+      "id": "netzwerken",
+      "title": "Netzwerk",
+      "type": "Thema",
+      "summary": "Erfundene Kontakte der Demo.",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-10T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "plane": 2
+    },
+    {
+      "id": "familie",
+      "title": "Familie",
+      "type": "Thema",
+      "summary": "",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-10T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "freunde",
+      "title": "Freunde",
+      "type": "Thema",
+      "summary": "",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-10T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "bekanntschaften",
+      "title": "Bekanntschaften",
+      "type": "Thema",
+      "summary": "",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-10T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "geschaeftskontakte",
+      "title": "Geschäftskontakte",
+      "type": "Thema",
+      "summary": "",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-10T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "zuordnung-offen",
+      "title": "Weitere Kontakte",
+      "type": "Thema",
+      "summary": "",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-10T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "person-1",
+      "title": "Mira Beispiel",
+      "type": "Person",
+      "summary": "Tischlerei und Möbelreparatur",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-10T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "connectionCloseness": 1,
+      "connectionSector": "Handwerk & Technik",
+      "connectionSkills": [
+        {
+          "sector": "Handwerk & Technik",
+          "label": "Tischlerin",
+          "source": "Owner"
+        }
+      ],
+      "connectionPrimarySkill": "Tischlerin",
+      "connectionShare": true,
+      "connectionContact": {
+        "email": "person-1@example.org"
+      },
+      "connectionInterests": [
+        "Gärten"
+      ],
+      "connectionActivity": [
+        {
+          "kind": "email",
+          "at": "2026-12-03T09:00:00.000Z"
+        }
+      ],
+      "connectionNow": {
+        "text": "Arbeitet gerade an: Tischlerin – Beispielprojekt 1",
+        "at": "2026-12-12T09:00:00.000Z",
+        "by": "owner"
+      },
+      "connectionNeed": {
+        "text": "Sucht Unterstützung bei einem Beispielvorhaben",
+        "at": "2026-12-12T09:00:00.000Z",
+        "by": "owner"
+      },
+      "connectionHighlight": true
+    },
+    {
+      "id": "person-2",
+      "title": "Jonas Muster",
+      "type": "Person",
+      "summary": "Wohnungsbau und Umbau",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-10T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "connectionCloseness": 2,
+      "connectionSector": "Architektur & Design",
+      "connectionSkills": [
+        {
+          "sector": "Architektur & Design",
+          "label": "Architekt",
+          "source": "Owner"
+        }
+      ],
+      "connectionPrimarySkill": "Architekt",
+      "connectionShare": true,
+      "connectionContact": {
+        "email": "person-2@example.org"
+      },
+      "connectionInterests": [
+        "Gärten",
+        "Musik"
+      ],
+      "connectionActivity": [
+        {
+          "kind": "call",
+          "at": "2026-12-04T09:00:00.000Z"
+        }
+      ],
+      "connectionNow": {
+        "text": "Arbeitet gerade an: Architekt – Beispielprojekt 2",
+        "at": "2026-12-12T09:00:00.000Z",
+        "by": "owner"
+      },
+      "connectionNeed": {
+        "text": "Sucht Unterstützung bei einem Beispielvorhaben",
+        "at": "2026-12-12T09:00:00.000Z",
+        "by": "owner"
+      }
+    },
+    {
+      "id": "person-3",
+      "title": "Lea Probe",
+      "type": "Person",
+      "summary": "Ausstellungen und Workshops",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-10T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "connectionCloseness": 2,
+      "connectionSector": "Kunst & Kultur",
+      "connectionSkills": [
+        {
+          "sector": "Kunst & Kultur",
+          "label": "Malerin",
+          "source": "Owner"
+        }
+      ],
+      "connectionPrimarySkill": "Malerin",
+      "connectionShare": true,
+      "connectionContact": {
+        "email": "person-3@example.org"
+      },
+      "connectionInterests": [
+        "Gärten",
+        "Musik",
+        "Reisen"
+      ],
+      "connectionActivity": [
+        {
+          "kind": "meeting",
+          "at": "2026-12-05T09:00:00.000Z"
+        }
+      ],
+      "connectionNow": {
+        "text": "Arbeitet gerade an: Malerin – Beispielprojekt 3",
+        "at": "2026-12-12T09:00:00.000Z",
+        "by": "owner"
+      },
+      "connectionNeed": {
+        "text": "Sucht Unterstützung bei einem Beispielvorhaben",
+        "at": "2026-12-12T09:00:00.000Z",
+        "by": "owner"
+      }
+    },
+    {
+      "id": "person-4",
+      "title": "Tobias Demo",
+      "type": "Person",
+      "summary": "Spanisch für Anfänger",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-10T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "connectionCloseness": 4,
+      "connectionSector": "Bildung & Sprachen",
+      "connectionSkills": [
+        {
+          "sector": "Bildung & Sprachen",
+          "label": "Sprachlehrer",
+          "source": "Owner"
+        }
+      ],
+      "connectionPrimarySkill": "Sprachlehrer",
+      "connectionShare": true,
+      "connectionContact": {
+        "email": "person-4@example.org"
+      },
+      "connectionInterests": [
+        "Gärten"
+      ],
+      "connectionActivity": [
+        {
+          "kind": "message",
+          "at": "2026-12-06T09:00:00.000Z"
+        }
+      ],
+      "connectionNow": {
+        "text": "Arbeitet gerade an: Sprachlehrer – Beispielprojekt 4",
+        "at": "2026-12-12T09:00:00.000Z",
+        "by": "owner"
+      }
+    },
+    {
+      "id": "person-5",
+      "title": "Nora Test",
+      "type": "Person",
+      "summary": "Rücken und Mobilität",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-10T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "connectionCloseness": 1,
+      "connectionSector": "Gesundheit",
+      "connectionSkills": [
+        {
+          "sector": "Gesundheit",
+          "label": "Physiotherapeutin",
+          "source": "Owner"
+        }
+      ],
+      "connectionPrimarySkill": "Physiotherapeutin",
+      "connectionShare": false,
+      "connectionContact": {
+        "email": "person-5@example.org"
+      },
+      "connectionInterests": [
+        "Gärten",
+        "Musik"
+      ],
+      "connectionActivity": [
+        {
+          "kind": "email",
+          "at": "2026-12-07T09:00:00.000Z"
+        }
+      ],
+      "connectionNow": {
+        "text": "Arbeitet gerade an: Physiotherapeutin – Beispielprojekt 5",
+        "at": "2026-12-12T09:00:00.000Z",
+        "by": "owner"
+      }
+    },
+    {
+      "id": "person-6",
+      "title": "Elias Platz",
+      "type": "Person",
+      "summary": "Vorsorge und Anlagen",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-10T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "connectionCloseness": 5,
+      "connectionSector": "Business & Investment",
+      "connectionSkills": [
+        {
+          "sector": "Business & Investment",
+          "label": "Finanzberater",
+          "source": "Owner"
+        }
+      ],
+      "connectionPrimarySkill": "Finanzberater",
+      "connectionShare": false,
+      "connectionContact": {
+        "email": "person-6@example.org"
+      },
+      "connectionInterests": [
+        "Gärten",
+        "Musik",
+        "Reisen"
+      ],
+      "connectionActivity": [
+        {
+          "kind": "call",
+          "at": "2026-12-08T09:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "person-7",
+      "title": "Sara Fiktiv",
+      "type": "Person",
+      "summary": "Kleine Galerien",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-10T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "connectionCloseness": 4,
+      "connectionSector": "Kunst & Kultur",
+      "connectionSkills": [
+        {
+          "sector": "Kunst & Kultur",
+          "label": "Kuratorin",
+          "source": "Owner"
+        }
+      ],
+      "connectionPrimarySkill": "Kuratorin",
+      "connectionShare": false,
+      "connectionContact": {
+        "email": "person-7@example.org"
+      },
+      "connectionInterests": [
+        "Gärten"
+      ],
+      "connectionActivity": [
+        {
+          "kind": "meeting",
+          "at": "2026-12-09T09:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "person-8",
+      "title": "Paul Vorlage",
+      "type": "Person",
+      "summary": "Haustechnik",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-10T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "connectionCloseness": 3,
+      "connectionSector": "Handwerk & Technik",
+      "connectionSkills": [
+        {
+          "sector": "Handwerk & Technik",
+          "label": "Elektriker",
+          "source": "Owner"
+        }
+      ],
+      "connectionPrimarySkill": "Elektriker",
+      "connectionShare": false,
+      "connectionContact": {
+        "email": "person-8@example.org"
+      },
+      "connectionInterests": [
+        "Gärten",
+        "Musik"
+      ],
+      "connectionActivity": [
+        {
+          "kind": "message",
+          "at": "2026-12-10T09:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "person-9",
+      "title": "Ida Skizze",
+      "type": "Person",
+      "summary": "Gärten und Parks",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-10T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "connectionCloseness": 5,
+      "connectionSector": "Architektur & Design",
+      "connectionSkills": [
+        {
+          "sector": "Architektur & Design",
+          "label": "Landschaftsplanerin",
+          "source": "Owner"
+        }
+      ],
+      "connectionPrimarySkill": "Landschaftsplanerin",
+      "connectionShare": false,
+      "connectionContact": {
+        "email": "person-9@example.org"
+      },
+      "connectionInterests": [
+        "Gärten",
+        "Musik",
+        "Reisen"
+      ],
+      "connectionActivity": []
+    },
+    {
+      "id": "person-10",
+      "title": "Kai Entwurf",
+      "type": "Person",
+      "summary": "Laufgruppen",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-10T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "connectionCloseness": 5,
+      "connectionSector": "Gesundheit",
+      "connectionSkills": [
+        {
+          "sector": "Gesundheit",
+          "label": "Trainer",
+          "source": "Owner"
+        }
+      ],
+      "connectionPrimarySkill": "Trainer",
+      "connectionShare": false,
+      "connectionContact": {
+        "email": "person-10@example.org"
+      },
+      "connectionInterests": [
+        "Gärten"
+      ],
+      "connectionActivity": []
+    },
+    {
+      "id": "person-11",
+      "title": "Anja Modell",
+      "type": "Person",
+      "summary": "Grundschule",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-10T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "connectionCloseness": 1,
+      "connectionSector": "Bildung & Sprachen",
+      "connectionSkills": [
+        {
+          "sector": "Bildung & Sprachen",
+          "label": "Lehrerin",
+          "source": "Owner"
+        }
+      ],
+      "connectionPrimarySkill": "Lehrerin",
+      "connectionShare": false,
+      "connectionContact": {
+        "email": "person-11@example.org"
+      },
+      "connectionInterests": [
+        "Gärten",
+        "Musik"
+      ],
+      "connectionActivity": []
+    },
+    {
+      "id": "person-12",
+      "title": "Ben Beispiel",
+      "type": "Person",
+      "summary": "Kleine Start-ups",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-10T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "connectionCloseness": 2,
+      "connectionSector": "Business & Investment",
+      "connectionSkills": [
+        {
+          "sector": "Business & Investment",
+          "label": "Gründer",
+          "source": "Owner"
+        }
+      ],
+      "connectionPrimarySkill": "Gründer",
+      "connectionShare": false,
+      "connectionContact": {
+        "email": "person-12@example.org"
+      },
+      "connectionInterests": [
+        "Gärten",
+        "Musik",
+        "Reisen"
+      ],
+      "connectionActivity": []
+    },
+    {
+      "id": "partner-garten",
+      "title": "Gartenprojekt von Partnerin Beispiel",
+      "type": "Thema",
+      "summary": "Spiegel eines geteilten Zweigs (nur lesbar).",
+      "openPoints": [],
+      "sourceIds": [],
+      "lastWorkedAt": "2026-12-10T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "plane": 2,
+      "remote": {
+        "share": "share-demo-partner",
+        "origin": "Partnerin Beispiel",
+        "origId": "partner-wurzel",
+        "bot": false,
+        "online": true,
+        "at": "2026-12-14T09:00:00.000Z",
+        "canWrite": false,
+        "files": [
+          "beetplan.md",
+          "pflanzliste.md"
+        ],
+        "msgs": [
+          {
+            "at": "2026-12-13T09:00:00.000Z",
+            "from": "Partnerin Beispiel",
+            "text": "Hier ist der Beetplan für das Frühjahr."
+          },
+          {
+            "at": "2026-12-14T09:00:00.000Z",
+            "from": "Demo Owner",
+            "text": "Danke, die Pflanzliste schaue ich mir an."
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "owner>garten",
+      "from": "owner",
+      "to": "garten",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "garten>garten-1",
+      "from": "garten",
+      "to": "garten-1",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "garten>garten-2",
+      "from": "garten",
+      "to": "garten-2",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "garten>garten-3",
+      "from": "garten",
+      "to": "garten-3",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "garten>garten-4",
+      "from": "garten",
+      "to": "garten-4",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "garten>garten-5",
+      "from": "garten",
+      "to": "garten-5",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "owner>reisen",
+      "from": "owner",
+      "to": "reisen",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "reisen>reisen-1",
+      "from": "reisen",
+      "to": "reisen-1",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "reisen>reisen-2",
+      "from": "reisen",
+      "to": "reisen-2",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "reisen>reisen-3",
+      "from": "reisen",
+      "to": "reisen-3",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "reisen>reisen-4",
+      "from": "reisen",
+      "to": "reisen-4",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "reisen>reisen-5",
+      "from": "reisen",
+      "to": "reisen-5",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "reisen>reisen-6",
+      "from": "reisen",
+      "to": "reisen-6",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "reisen>reisen-7",
+      "from": "reisen",
+      "to": "reisen-7",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "owner>lernen",
+      "from": "owner",
+      "to": "lernen",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "lernen>lernen-1",
+      "from": "lernen",
+      "to": "lernen-1",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "lernen>lernen-2",
+      "from": "lernen",
+      "to": "lernen-2",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "lernen>lernen-3",
+      "from": "lernen",
+      "to": "lernen-3",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "lernen>lernen-4",
+      "from": "lernen",
+      "to": "lernen-4",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "lernen>lernen-5",
+      "from": "lernen",
+      "to": "lernen-5",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "owner>musik",
+      "from": "owner",
+      "to": "musik",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "musik>musik-1",
+      "from": "musik",
+      "to": "musik-1",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "musik>musik-2",
+      "from": "musik",
+      "to": "musik-2",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "musik>musik-3",
+      "from": "musik",
+      "to": "musik-3",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "musik>musik-4",
+      "from": "musik",
+      "to": "musik-4",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "owner>gesundheit",
+      "from": "owner",
+      "to": "gesundheit",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "gesundheit>gesundheit-1",
+      "from": "gesundheit",
+      "to": "gesundheit-1",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "gesundheit>gesundheit-2",
+      "from": "gesundheit",
+      "to": "gesundheit-2",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "gesundheit>gesundheit-3",
+      "from": "gesundheit",
+      "to": "gesundheit-3",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "gesundheit>gesundheit-4",
+      "from": "gesundheit",
+      "to": "gesundheit-4",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "gesundheit>gesundheit-5",
+      "from": "gesundheit",
+      "to": "gesundheit-5",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "gesundheit>gesundheit-6",
+      "from": "gesundheit",
+      "to": "gesundheit-6",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "owner>quant",
+      "from": "owner",
+      "to": "quant",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "quant>strategien",
+      "from": "quant",
+      "to": "strategien",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "quant>allocation",
+      "from": "quant",
+      "to": "allocation",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "quant>live-produkt",
+      "from": "quant",
+      "to": "live-produkt",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "quant>werkstatt-code-daten-ablage",
+      "from": "quant",
+      "to": "werkstatt-code-daten-ablage",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "strategien>momentum-demo",
+      "from": "strategien",
+      "to": "momentum-demo",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "strategien>mean-reversion-demo",
+      "from": "strategien",
+      "to": "mean-reversion-demo",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "strategien>breakout-demo",
+      "from": "strategien",
+      "to": "breakout-demo",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "owner>netzwerken",
+      "from": "owner",
+      "to": "netzwerken",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "netzwerken>familie",
+      "from": "netzwerken",
+      "to": "familie",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "netzwerken>freunde",
+      "from": "netzwerken",
+      "to": "freunde",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "netzwerken>bekanntschaften",
+      "from": "netzwerken",
+      "to": "bekanntschaften",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "netzwerken>geschaeftskontakte",
+      "from": "netzwerken",
+      "to": "geschaeftskontakte",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "netzwerken>zuordnung-offen",
+      "from": "netzwerken",
+      "to": "zuordnung-offen",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "freunde>person-1",
+      "from": "freunde",
+      "to": "person-1",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "owner>person-1",
+      "from": "owner",
+      "to": "person-1",
+      "type": "FRIEND",
+      "sourceIds": [],
+      "primary": false
+    },
+    {
+      "id": "freunde>person-2",
+      "from": "freunde",
+      "to": "person-2",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "owner>person-2",
+      "from": "owner",
+      "to": "person-2",
+      "type": "FRIEND",
+      "sourceIds": [],
+      "primary": false
+    },
+    {
+      "id": "freunde>person-3",
+      "from": "freunde",
+      "to": "person-3",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "owner>person-3",
+      "from": "owner",
+      "to": "person-3",
+      "type": "FRIEND",
+      "sourceIds": [],
+      "primary": false
+    },
+    {
+      "id": "bekanntschaften>person-4",
+      "from": "bekanntschaften",
+      "to": "person-4",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "owner>person-4",
+      "from": "owner",
+      "to": "person-4",
+      "type": "KENNT",
+      "sourceIds": [],
+      "primary": false
+    },
+    {
+      "id": "familie>person-5",
+      "from": "familie",
+      "to": "person-5",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "owner>person-5",
+      "from": "owner",
+      "to": "person-5",
+      "type": "FRIEND",
+      "sourceIds": [],
+      "primary": false
+    },
+    {
+      "id": "geschaeftskontakte>person-6",
+      "from": "geschaeftskontakte",
+      "to": "person-6",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "owner>person-6",
+      "from": "owner",
+      "to": "person-6",
+      "type": "KENNT",
+      "sourceIds": [],
+      "primary": false
+    },
+    {
+      "id": "bekanntschaften>person-7",
+      "from": "bekanntschaften",
+      "to": "person-7",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "owner>person-7",
+      "from": "owner",
+      "to": "person-7",
+      "type": "KENNT",
+      "sourceIds": [],
+      "primary": false
+    },
+    {
+      "id": "freunde>person-8",
+      "from": "freunde",
+      "to": "person-8",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "owner>person-8",
+      "from": "owner",
+      "to": "person-8",
+      "type": "FRIEND",
+      "sourceIds": [],
+      "primary": false
+    },
+    {
+      "id": "geschaeftskontakte>person-9",
+      "from": "geschaeftskontakte",
+      "to": "person-9",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "owner>person-9",
+      "from": "owner",
+      "to": "person-9",
+      "type": "KENNT",
+      "sourceIds": [],
+      "primary": false
+    },
+    {
+      "id": "zuordnung-offen>person-10",
+      "from": "zuordnung-offen",
+      "to": "person-10",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "owner>person-10",
+      "from": "owner",
+      "to": "person-10",
+      "type": "KENNT",
+      "sourceIds": [],
+      "primary": false
+    },
+    {
+      "id": "familie>person-11",
+      "from": "familie",
+      "to": "person-11",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "owner>person-11",
+      "from": "owner",
+      "to": "person-11",
+      "type": "FRIEND",
+      "sourceIds": [],
+      "primary": false
+    },
+    {
+      "id": "freunde>person-12",
+      "from": "freunde",
+      "to": "person-12",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    },
+    {
+      "id": "owner>person-12",
+      "from": "owner",
+      "to": "person-12",
+      "type": "FRIEND",
+      "sourceIds": [],
+      "primary": false
+    },
+    {
+      "id": "person-1>person-2",
+      "from": "person-1",
+      "to": "person-2",
+      "type": "KENNT",
+      "sourceIds": [],
+      "primary": false
+    },
+    {
+      "id": "person-2>person-3",
+      "from": "person-2",
+      "to": "person-3",
+      "type": "KENNT",
+      "sourceIds": [],
+      "primary": false
+    },
+    {
+      "id": "person-3>person-7",
+      "from": "person-3",
+      "to": "person-7",
+      "type": "KENNT",
+      "sourceIds": [],
+      "primary": false
+    },
+    {
+      "id": "person-5>person-11",
+      "from": "person-5",
+      "to": "person-11",
+      "type": "FAMILIE",
+      "sourceIds": [],
+      "primary": false
+    },
+    {
+      "id": "person-8>person-1",
+      "from": "person-8",
+      "to": "person-1",
+      "type": "KENNT",
+      "sourceIds": [],
+      "primary": false
+    },
+    {
+      "id": "person-9>person-2",
+      "from": "person-9",
+      "to": "person-2",
+      "type": "KENNT",
+      "sourceIds": [],
+      "primary": false
+    },
+    {
+      "id": "owner>partner-garten",
+      "from": "owner",
+      "to": "partner-garten",
+      "type": "UNTERTHEMA",
+      "sourceIds": [],
+      "primary": true
+    }
+  ],
+  "sources": [],
+  "runs": [
+    {
+      "id": "run-momentum-demo",
+      "nodeId": "momentum-demo",
+      "variantLabel": "Momentum Demo A",
+      "periodStart": "2024-01-01",
+      "periodEnd": "2025-12-31",
+      "config": {
+        "startCapitalEur": 10000,
+        "reset": null,
+        "botPool": null,
+        "signalSource": null,
+        "leverage": 1,
+        "costs": "0,1 % je Handel",
+        "rules": null,
+        "extra": {}
+      },
+      "metrics": {
+        "finalWealthEur": {
+          "value": 11240,
+          "unit": "EUR"
+        },
+        "maxDrawdownPct": {
+          "value": -18.5,
+          "unit": "%"
+        }
+      },
+      "sourceIds": [],
+      "evidence": "seed-uebernommen",
+      "adapterKey": null,
+      "observations": [],
+      "order": 0
+    },
+    {
+      "id": "run-mean-reversion-demo",
+      "nodeId": "mean-reversion-demo",
+      "variantLabel": "Mean Reversion Demo A",
+      "periodStart": "2024-01-01",
+      "periodEnd": "2025-12-31",
+      "config": {
+        "startCapitalEur": 10000,
+        "reset": null,
+        "botPool": null,
+        "signalSource": null,
+        "leverage": 1,
+        "costs": "0,1 % je Handel",
+        "rules": null,
+        "extra": {}
+      },
+      "metrics": {
+        "finalWealthEur": {
+          "value": 10860,
+          "unit": "EUR"
+        },
+        "maxDrawdownPct": {
+          "value": -12.1,
+          "unit": "%"
+        }
+      },
+      "sourceIds": [],
+      "evidence": "seed-uebernommen",
+      "adapterKey": null,
+      "observations": [],
+      "order": 1
+    },
+    {
+      "id": "run-breakout-demo",
+      "nodeId": "breakout-demo",
+      "variantLabel": "Breakout Demo A",
+      "periodStart": "2024-01-01",
+      "periodEnd": "2025-12-31",
+      "config": {
+        "startCapitalEur": 10000,
+        "reset": null,
+        "botPool": null,
+        "signalSource": null,
+        "leverage": 1,
+        "costs": "0,1 % je Handel",
+        "rules": null,
+        "extra": {}
+      },
+      "metrics": {
+        "finalWealthEur": {
+          "value": 10420,
+          "unit": "EUR"
+        },
+        "maxDrawdownPct": {
+          "value": -25.3,
+          "unit": "%"
+        }
+      },
+      "sourceIds": [],
+      "evidence": "seed-uebernommen",
+      "adapterKey": null,
+      "observations": [],
+      "order": 2
+    }
+  ],
+  "decisions": [
+    {
+      "id": "dec-demo-1",
+      "nodeId": "strategien",
+      "date": "2026-12-08T09:00:00.000Z",
+      "kind": "entscheidung",
+      "content": "Momentum bleibt die Hauptstrategie",
+      "rationale": "Beste Vorwärtswerte im Demo-Zeitraum.",
+      "sourceIds": [],
+      "refersTo": null,
+      "affectedNodeIds": [
+        "strategien"
+      ],
+      "by": "demo",
+      "at": "2026-12-08T09:00:00.000Z"
+    },
+    {
+      "id": "dec-demo-2",
+      "nodeId": "allocation",
+      "date": "2026-12-09T09:00:00.000Z",
+      "kind": "annahme",
+      "content": "Kosten werden pauschal mit 0,1 % angesetzt",
+      "rationale": "Vereinfachung für die Vorführung.",
+      "sourceIds": [],
+      "refersTo": null,
+      "affectedNodeIds": [
+        "allocation"
+      ],
+      "by": "demo",
+      "at": "2026-12-09T09:00:00.000Z"
+    },
+    {
+      "id": "dec-demo-3",
+      "nodeId": "live-produkt",
+      "date": "2026-12-10T09:00:00.000Z",
+      "kind": "korrektur",
+      "content": "Bericht erscheint wöchentlich statt täglich",
+      "rationale": "Weniger Rauschen.",
+      "sourceIds": [],
+      "refersTo": null,
+      "affectedNodeIds": [
+        "live-produkt"
+      ],
+      "by": "demo",
+      "at": "2026-12-10T09:00:00.000Z"
+    }
+  ],
+  "delegations": [],
+  "agentTasks": [],
+  "legacyExports": [],
+  "branchPrompts": [],
+  "botMessages": [],
+  "promptPresets": [
+    "Check whether there is anything new on this branch.",
+    "Summarize anew what has been done on this branch so far."
+  ],
+  "log": [
+    {
+      "at": "2026-12-15T07:26:27.296Z",
+      "nodeId": null,
+      "kind": "seed",
+      "text": "New Mind install."
+    },
+    {
+      "at": "2026-12-14T09:00:00.000Z",
+      "nodeId": null,
+      "kind": "seed",
+      "text": "Demo-Daten geladen (erfunden)."
+    }
+  ],
+  "view": {
+    "focus": "owner",
+    "depth": 4,
+    "expanded": [],
+    "collapsed": [],
+    "camera": null,
+    "pinned": {},
+    "selected": null,
+    "history": []
+  },
+  "globalInstruction": "- Each bot works freely in its realm: its own node, its sub-nodes and work folders (code, Python, PDFs, web).\n- Outside its realm it asks its chief (dg request); at the top the owner decides in the cockpit.\n- Emails, sharing and invitations only as drafts – nothing is sent before an OK.\n- No money, payments or live systems without an explicit OK.\n- Delete only to the trash, never permanently.\n- Every answer ends with \"On OK I will: …\" – the next step, carried out once someone says OK.",
+  "lang": "de",
+  "setup": {
+    "done": true,
+    "at": "2026-12-01T09:00:00.000Z"
+  }
+}

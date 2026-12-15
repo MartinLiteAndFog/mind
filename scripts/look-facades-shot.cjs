@@ -1,8 +1,9 @@
 #!/usr/bin/env node
+const {baseUrl}=require('./e2e/base-url.cjs');
 // Look facades: freie Kamera vor ausgewählten Kontextfassaden, Paket an/aus im selben Bundle. Nur lesend.
 // node scripts/look-facades-shot.cjs <out> [--dpr 1]
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-let pw;try{pw=require('playwright')}catch{const b=path.join(os.homedir(),'.npm','_npx');for(const d of fs.readdirSync(b)){try{pw=require(path.join(b,d,'node_modules','playwright'));break}catch{}}}
+const pw=require('./e2e/browser.cjs').playwright();
 const a=process.argv.slice(2),out=a[0];if(!out){console.error('usage');process.exit(1)}
 const dpr=Number((a.indexOf('--dpr')>=0&&a[a.indexOf('--dpr')+1])||1);
 const LOCK='/tmp/city-look-browser.lock',sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -10,12 +11,12 @@ const LOCK='/tmp/city-look-browser.lock',sleep=ms=>new Promise(r=>setTimeout(r,m
  for(let i=0;;i++){try{fs.mkdirSync(LOCK);break}catch{try{if(Date.now()-fs.statSync(LOCK).mtimeMs>6*60e3)fs.rmdirSync(LOCK)}catch{};if(i>720)throw Error('Sperre');await sleep(1000)}}
  const free=()=>{try{fs.rmdirSync(LOCK)}catch{}};process.on('exit',free);
  fs.mkdirSync(out,{recursive:true});
- const browser=await pw.chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ const browser=await pw.chromium.launch({executablePath:require('./e2e/browser.cjs').chromePath(),headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
  const res={errors:[],shots:{}};
  try{
   const page=await browser.newPage({viewport:{width:1460,height:820},deviceScaleFactor:dpr});
   page.on('pageerror',e=>res.errors.push(String(e).slice(0,400)));page.on('console',m=>{if(m.type()==='error')res.errors.push(m.text().slice(0,300))});
-  await page.goto('http://127.0.0.1:5180/city-look-all.html?layout=real&hour=12&quality=auto',{waitUntil:'load',timeout:120000});
+  await page.goto(baseUrl()+'/city-look-all.html?layout=real&hour=12&quality=auto',{waitUntil:'load',timeout:120000});
   await page.waitForFunction(()=>window.__look&&window.__look.facades,{},{timeout:120000,polling:150});
   res.look=await page.evaluate(()=>window.__look.facades.error||window.__look.facades.stats);
   await page.waitForTimeout(1500);

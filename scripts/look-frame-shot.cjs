@@ -1,16 +1,17 @@
 #!/usr/bin/env node
+const {baseUrl}=require('./e2e/base-url.cjs');
 // Look-Team frame: wie look-shot.cjs, zusaetzlich --query 'a=1&b=2' (an die URL), --eval datei.js (Ausdruck wird je Ansicht ausgewertet, Ergebnis in report.poses[x].probe)
 // und --hour-day 12. Nutzt dieselbe Sperre /tmp/city-look-browser.lock. Liest nur; baut und veroeffentlicht nichts.
 // Ansichten: overviewDay, streetDay, streetNight, overviewNight. Ein Browser zur Zeit (Sperre), headless mit echter GPU.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-let pw;try{pw=require('playwright')}catch{const b=path.join(os.homedir(),'.npm','_npx');for(const d of fs.readdirSync(b)){try{pw=require(path.join(b,d,'node_modules','playwright'));break}catch{}}}
+const pw=require('./e2e/browser.cjs').playwright();
 if(!pw)throw Error('Playwright fehlt');
 const a=process.argv.slice(2),pkg=a[0],out=a[1];if(!pkg||!out){console.error('usage: look-shot.cjs <paket|base> <out> [--off] [--dpr n] [--poses ..]');process.exit(1)}
 const opt=k=>{const i=a.indexOf(k);return i<0?null:a[i+1]},off=a.includes('--off'),dpr=Number(opt('--dpr')||1),nightHour=Number(opt('--hour-night')||21.5);
 const poses=(opt('--poses')||'overviewDay,streetDay,streetNight,overviewNight').split(',');
 const page0=pkg==='base'?'city.html':'city-look-'+pkg+'.html';
 const dayHour=Number(opt('--hour-day')||12),extra=opt('--query')?'&'+opt('--query'):'',probeSrc=opt('--eval')?fs.readFileSync(opt('--eval'),'utf8'):null;
-const url=`http://127.0.0.1:5180/${page0}?layout=real&hour=${dayHour}&quality=${opt('--quality')||'auto'}${off?'&look=off':''}${extra}`;
+const url=`${baseUrl()}/${page0}?layout=real&hour=${dayHour}&quality=${opt('--quality')||'auto'}${off?'&look=off':''}${extra}`;
 const LOCK='/tmp/city-look-browser.lock';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const q=(v,p)=>{const s=[...v].sort((x,y)=>x-y);return s.length?+s[Math.min(s.length-1,Math.floor((s.length-1)*p))].toFixed(2):null};
@@ -18,7 +19,7 @@ const q=(v,p)=>{const s=[...v].sort((x,y)=>x-y);return s.length?+s[Math.min(s.le
  for(let i=0;;i++){try{fs.mkdirSync(LOCK);break}catch{try{if(Date.now()-fs.statSync(LOCK).mtimeMs>6*60e3)fs.rmdirSync(LOCK)}catch{};if(i>720)throw Error('Browsersperre nicht frei');await sleep(1000)}}
  const free=()=>{try{fs.rmdirSync(LOCK)}catch{}};process.on('exit',free);process.on('SIGINT',()=>process.exit(1));process.on('SIGTERM',()=>process.exit(1));
  fs.mkdirSync(out,{recursive:true});
- const browser=await pw.chromium.launch({executablePath:process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ const browser=await pw.chromium.launch({executablePath:require('./e2e/browser.cjs').chromePath(),headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
  const res={url,dpr,at:new Date().toISOString(),errors:[],poses:{}};
  try{
   const page=await browser.newPage({viewport:{width:1460,height:820},deviceScaleFactor:dpr});
