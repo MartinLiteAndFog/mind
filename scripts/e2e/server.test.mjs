@@ -41,3 +41,18 @@ test("two servers at once get different ports and data", async () => {
     await Promise.all([a.stop(), b.stop()]);
   }
 });
+
+test("startMind({ fixture: 'demo' }) serves the demo world", async () => {
+  const mind = await startMind({ fixture: "demo" });
+  try {
+    const st = await (await fetch(`${mind.url}/api/state`)).json();
+    assert.ok(st.nodes.length >= 60);
+    assert.ok(st.nodes.some((n) => n.id === "quant"));
+  } finally {
+    await mind.stop();
+  }
+});
+
+test("startMind: unknown fixture is an error, not a silent fallback", async () => {
+  await assert.rejects(() => startMind({ fixture: "gibt-es-nicht" }), /fixture/i);
+});

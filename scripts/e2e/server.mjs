@@ -1,7 +1,7 @@
 // Starts Mind for tests: free port, own copy of the synthetic data in the temp folder.
 // Never touches the user's running app or the real data folder.
 import { spawn } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -10,6 +10,11 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const appDir = join(here, "..", "..");
 export const FIXTURE_DIR = join(here, "fixtures", "minimal");
+export const fixtureDir = (name = "minimal") => {
+  const dir = join(here, "fixtures", name);
+  if (!existsSync(dir)) throw new Error(`unknown fixture "${name}" (expected folder ${dir})`);
+  return dir;
+};
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -37,9 +42,10 @@ async function waitReady(url, child, timeoutMs) {
 }
 
 /** @returns {Promise<{url:string, port:number, dataDir:string, stop():Promise<void>}>} */
-export async function startMind({ dataDir } = {}) {
+export async function startMind({ dataDir, fixture = "minimal" } = {}) {
+  const source = fixtureDir(fixture);
   const ownDir = dataDir ?? mkdtempSync(join(tmpdir(), "mind-e2e-"));
-  cpSync(FIXTURE_DIR, ownDir, { recursive: true });
+  cpSync(source, ownDir, { recursive: true });
   const port = await freePort();
   const child = spawn(process.execPath, ["--import", "tsx", join(appDir, "src/server/standalone.ts")], {
     cwd: appDir,
