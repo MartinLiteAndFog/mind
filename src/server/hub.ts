@@ -4,7 +4,7 @@
 //     and bots/owner can ask the bots of a shared branch.
 import { NETWORK_ROOT, NETWORK_RELATIONS, networkSnapshot, peerAnchor, ensureNetwork, localPeople, type NetworkSnapshot } from '../core/network-sharing.ts';
 import { randomBytes, createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync, readdirSync, rmSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync, readdirSync, rmSync, realpathSync, lstatSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { readState, writeState, DATA_DIR } from './store.ts';
 import { syncPrivateState } from './private-sync.ts';
@@ -318,9 +318,15 @@ function insideNode(nodeId: string, rel: string): boolean {
   const p = nodeFilePath(nodeId, rel);
   if (!p) return false;
   const root = nodeFilePath(nodeId, 'x')!.slice(0, -1); // Ordner des Knotens mit abschließendem /
+  // The folder (or sub-folder) of a new file may not exist yet: resolve the nearest existing ancestor instead.
+  // lstat sees a dangling symlink as existing, realpath then throws and the path is refused.
+  const resolved = (q: string): string => {
+    try { lstatSync(q); } catch { return resolved(dirname(q)); } // not there at all: look at its parent
+    return realpathSync(q);
+  };
   try {
-    const realRoot = realpathSync(root);
-    const realTarget = existsSync(p) ? realpathSync(p) : realpathSync(dirname(p));
+    const realRoot = resolved(root);
+    const realTarget = resolved(p);
     return realTarget === realRoot || realTarget.startsWith(realRoot + '/');
   } catch { return false; }
 }
