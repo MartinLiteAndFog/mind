@@ -1,8 +1,8 @@
 const {baseUrl}=require('./e2e/base-url.cjs');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-let pw;try{pw=require('playwright')}catch{for(const d of fs.readdirSync(path.join(os.homedir(),'.npm','_npx'))){try{pw=require(path.join(os.homedir(),'.npm','_npx',d,'node_modules','playwright'));break}catch{}}}
+const pw=require('./e2e/browser.cjs').playwright();
 const bundle=process.argv[2];if(!bundle)throw Error('Usage: node scripts/city-proxy-test.cjs <isolated bundle>');
-(async()=>{const b=await pw.chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});try{
+(async()=>{const b=await pw.chromium.launch({executablePath:require('./e2e/browser.cjs').chromePath(),headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});try{
 const p=await b.newPage({viewport:{width:1250,height:800}});
 let errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>{if(m.type()==='error'&&!m.location().url.endsWith('favicon.ico'))errs.push(m.text())});
 await p.route('**/city/prototype.js*',r=>r.fulfill({path:bundle,contentType:'text/javascript'}));

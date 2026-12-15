@@ -5,12 +5,13 @@
 //   npm run e2e -- --list       show what would run and what is skipped
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startMind } from "./server.mjs";
 
 export const scriptsDir = join(dirname(fileURLToPath(import.meta.url)), "..");
-const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const { browserAvailable } = createRequire(import.meta.url)("./browser.cjs");
 const TIMEOUT_MS = 240_000;
 
 /** Scripts that cannot run unattended yet. Each needs a reason; a new issue tracks the fix. */
@@ -32,7 +33,7 @@ export const kindOf = (f) => {
   return src.includes("base-url.cjs") ? "e2e" : "unit";
 };
 
-export function discover({ chromeAvailable = existsSync(CHROME), kind } = {}) {
+export function discover({ chromeAvailable = browserAvailable(), kind } = {}) {
   const run = [];
   const skipped = [];
   for (const f of readdirSync(scriptsDir)
@@ -46,11 +47,14 @@ export function discover({ chromeAvailable = existsSync(CHROME), kind } = {}) {
         reason: "needs a snapshot folder as argument (frozen build, see issue Selbsttest-Fassung)",
       });
     else if (usesBrowser(f) && !chromeAvailable)
-      skipped.push({ file: f, reason: "needs the Google Chrome app (path is fixed in the script)" });
+      skipped.push({ file: f, reason: "needs a browser: set MIND_E2E_CHROME or install the Chrome app" });
     else run.push(f);
   }
   return { run, skipped };
 }
+
+/** One line that says how much was really checked, so a green run cannot hide skipped scripts. */
+export const summaryLine = (ran, skipped) => `geprüft: ${ran} von ${ran + skipped} Skripten`;
 
 function runScript(file, env) {
   return new Promise((resolve) => {
@@ -105,7 +109,8 @@ async function main() {
     await mind?.stop();
   }
   const failed = results.filter((r) => !r.ok);
-  console.log(`\n${results.length - failed.length} passed, ${failed.length} failed, ${skipped.length} skipped`);
+  console.log(`\n${summaryLine(results.length, skipped.length)}`);
+  console.log(`${results.length - failed.length} passed, ${failed.length} failed, ${skipped.length} skipped`);
   for (const s of skipped) console.log(`  skipped ${s.file}: ${s.reason}`);
   return failed.length ? 1 : 0;
 }

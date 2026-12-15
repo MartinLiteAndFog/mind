@@ -5,7 +5,7 @@ const {baseUrl}=require('./e2e/base-url.cjs');
 // views.json: [{name, hour, nick:[x,z]?, cam:{pos:[x,y,z],target:[x,y,z],fov}?, quant:true?, quantView:'orig'|'look'?, wait:ms?, js:"ausdruck"?}]
 //  cam setzt eine eigene Perspektivkamera (nur für das Bild, über einen Render-Hook im Testskript); ohne cam rendert die Stadt normal.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-let pw;try{pw=require('playwright')}catch{const b=path.join(os.homedir(),'.npm','_npx');for(const d of fs.readdirSync(b)){try{pw=require(path.join(b,d,'node_modules','playwright'));break}catch{}}}
+const pw=require('./e2e/browser.cjs').playwright();
 const a=process.argv.slice(2),out=a[0],views=JSON.parse(fs.readFileSync(a[1],'utf8'));
 const opt=k=>{const i=a.indexOf(k);return i<0?null:a[i+1]},off=a.includes('--off'),dpr=Number(opt('--dpr')||1);
 const url=`${baseUrl()}/city-look-interiors.html?layout=real&hour=12&quality=auto${off?'&look=off':''}`;
@@ -14,7 +14,7 @@ const LOCK='/tmp/city-look-browser.lock',sleep=ms=>new Promise(r=>setTimeout(r,m
  for(let i=0;;i++){try{fs.mkdirSync(LOCK);break}catch{try{if(Date.now()-fs.statSync(LOCK).mtimeMs>6*60e3)fs.rmdirSync(LOCK)}catch{};if(i>720)throw Error('Sperre');await sleep(1000)}}
  const free=()=>{try{fs.rmdirSync(LOCK)}catch{}};process.on('exit',free);process.on('SIGINT',()=>process.exit(1));
  fs.mkdirSync(out,{recursive:true});
- const browser=await pw.chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ const browser=await pw.chromium.launch({executablePath:require('./e2e/browser.cjs').chromePath(),headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
  const res={url,errors:[],views:{}};
  try{
   const page=await browser.newPage({viewport:{width:1460,height:820},deviceScaleFactor:dpr});
