@@ -1,0 +1,260 @@
+{
+  "GET /api/health": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "dataDir",
+      "ok"
+    ]
+  },
+  "GET /api/rev": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "revision"
+    ]
+  },
+  "GET /api/state": {
+    "status": 404,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "GET /api/agent/reports": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "array"
+    ]
+  },
+  "GET /api/usage/24h": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "byBot",
+      "byModel",
+      "byRound"
+    ]
+  },
+  "GET /api/usage": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "abo",
+      "api",
+      "apiByUtcDay",
+      "by",
+      "cliUsdCumulativeIgnored",
+      "from",
+      "groups",
+      "records",
+      "to",
+      "total",
+      "unknown"
+    ]
+  },
+  "GET /api/usage/billing": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "array"
+    ]
+  },
+  "GET /api/governance/bureaucracy": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "activeBotNodes",
+      "adminWaitPct",
+      "completedRunRecords",
+      "duplicateWorkPct",
+      "forwardingPct",
+      "from",
+      "gateReviews",
+      "incompleteUsageRecords",
+      "legacyUsageRecords",
+      "maxObservedManagementChain",
+      "measuredTokens",
+      "meteredRunCoveragePct",
+      "note",
+      "officeNodes",
+      "officeRuns",
+      "officeTokenSharePct",
+      "officeTokens",
+      "perOffice",
+      "targets",
+      "to"
+    ]
+  },
+  "GET /api/governance/tournament": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "baseline",
+      "candidates",
+      "finalists",
+      "holdoutTasks",
+      "proposedApiBudgetEur",
+      "qualifyingTasks",
+      "repeats",
+      "sizes",
+      "status",
+      "structures",
+      "weights"
+    ]
+  },
+  "GET /api/governance/research-arena": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "status"
+    ]
+  },
+  "GET /api/cleanup": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "nightly",
+      "preview",
+      "running",
+      "undo"
+    ]
+  },
+  "GET /api/hub": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "configured",
+      "connected",
+      "enabled",
+      "error",
+      "lastPoll",
+      "mcpUrl",
+      "privateSync",
+      "shares",
+      "url"
+    ]
+  },
+  "GET /api/connector": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "enabled",
+      "error",
+      "fails",
+      "fixed",
+      "fixedHost",
+      "hub",
+      "lastOk",
+      "mcpUrl",
+      "running",
+      "url",
+      "urlChangedAt"
+    ]
+  },
+  "GET /api/legatio/reader-mode": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "mode"
+    ]
+  },
+  "GET /api/bot/runs": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "array"
+    ]
+  },
+  "GET /api/chat/pending": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "array"
+    ]
+  },
+  "GET /api/auto": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "idleHours",
+      "nodeId",
+      "oks",
+      "on",
+      "queued",
+      "since",
+      "stopReason",
+      "waiting"
+    ]
+  },
+  "GET /api/ping": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "legatio",
+      "phase"
+    ]
+  },
+  "GET /api/legatio/results": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "array"
+    ]
+  },
+  "GET /api/node-files?id=nichtda": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "array"
+    ]
+  },
+  "GET /api/unbekannt": {
+    "status": 404,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "fallthrough DELETE /api/state": {
+    "status": 404,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "fallthrough DELETE /api/hub": {
+    "status": 404,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "nicht-api GET /nicht-api (next)": {
+    "status": 0,
+    "type": "next()",
+    "keys": []
+  },
+  "extern Host evil.example (403)": {
+    "status": 403,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "extern cf-ray (403)": {
+    "status": 403,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  },
+  "ungültiges JSON POST /api/cleanup/apply (catch)": {
+    "status": 500,
+    "type": "application/json",
+    "keys": [
+      "error"
+    ]
+  }
+}
