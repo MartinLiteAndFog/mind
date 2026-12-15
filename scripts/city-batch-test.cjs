@@ -2,13 +2,13 @@ const {baseUrl}=require('./e2e/base-url.cjs');
 // Isolated comparison of frozen source bundles; does not modify or publish City.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {performance}=require('node:perf_hooks'),{createHash}=require('node:crypto');
-let pw;try{pw=require('playwright')}catch{for(const d of fs.readdirSync(path.join(os.homedir(),'.npm','_npx'))){try{pw=require(path.join(os.homedir(),'.npm','_npx',d,'node_modules','playwright'));break}catch{}}}
+const pw=require('./e2e/browser.cjs').playwright();
 const dir=process.argv[2];if(!dir||!pw)throw Error('Usage: node scripts/city-batch-test.cjs <dir containing base.js, batched.js, batched-preload.js>');
 const html=fs.readFileSync('city.html','utf8').replace(/\/src\/city\/prototype\.js(?:\?[^"']*)?/, '/city/prototype.js');
 const digest=a=>createHash('sha256').update(a).digest('hex');
 const median=a=>a.length?[...a].sort((a,b)=>a-b)[Math.floor(a.length/2)]:null;
 (async()=>{
- const browser=await pw.chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ const browser=await pw.chromium.launch({executablePath:require('./e2e/browser.cjs').chromePath(),headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
  const results={},basePixels={};
  try{
  for(const variant of ['base','batched','batched-preload']){

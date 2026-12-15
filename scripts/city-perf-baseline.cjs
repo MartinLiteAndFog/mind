@@ -6,18 +6,13 @@ const path=require('node:path');
 const os=require('node:os');
 const {performance}=require('node:perf_hooks');
 const {createHash}=require('node:crypto');
-let pw; try{pw=require('playwright')}catch{
- const base=path.join(os.homedir(),'.npm','_npx');
- for(const d of fs.readdirSync(base)){
-  try{pw=require(path.join(base,d,'node_modules','playwright'));break}catch{}
- }
-}
+const pw=require('./e2e/browser.cjs').playwright();
 if(!pw)throw Error('Playwright not available; set up local dependency');
 const url=process.env.CITY_URL||baseUrl()+'/city.html?layout=real&hour=12&quality=city';
 const duration=Number(process.env.CITY_SAMPLE_MS||4000);
 const software=process.env.CITY_SOFTWARE==='1';
 const out=process.env.CITY_REPORT||'/tmp/city-perf-baseline.json';
-const browserPath=process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const browserPath=require('./e2e/browser.cjs').chromePath();
 const quant=(a,p)=>{const s=[...a].sort((a,b)=>a-b);return s.length?Math.round(s[Math.min(s.length-1,Math.floor((s.length-1)*p))]*100)/100:null};
 const summarize=a=>({n:a.length,median:quant(a,.5),p95:quant(a,.95),max:quant(a,1)});
 (async()=>{

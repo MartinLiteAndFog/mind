@@ -1,9 +1,9 @@
 const {baseUrl}=require('./e2e/base-url.cjs');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-let pw;try{pw=require('playwright')}catch{for(const d of fs.readdirSync(path.join(os.homedir(),'.npm','_npx'))){try{pw=require(path.join(os.homedir(),'.npm','_npx',d,'node_modules','playwright'));break}catch{}}}
+const pw=require('./e2e/browser.cjs').playwright();
 const dir=process.argv[2];if(!dir||!pw)throw Error('snapshot dir required');
 (async()=>{
- const b=await pw.chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ const b=await pw.chromium.launch({executablePath:require('./e2e/browser.cjs').chromePath(),headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
  const p=await b.newPage({viewport:{width:1250,height:800},deviceScaleFactor:1});
  let errors=[],warnings=[];
  p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error'&&!m.location().url.endsWith('favicon.ico'))errors.push(m.text().slice(0,1000));if(m.type()==='warning'&&/Connected storefront|attribute|shader/i.test(m.text()))warnings.push(m.text().slice(0,500))});
