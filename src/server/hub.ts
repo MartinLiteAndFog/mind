@@ -14,7 +14,7 @@ import { nodeById, descendants, children, touch } from '../core/graph.ts';
 import { OWNER_ID, OWNER, tr } from '../core/i18n.ts';
 import type { GraphState, GraphNode } from '../core/model.ts';
 import { readSecrets, writeSecrets, connectorToken, handleMcp } from './mcp.ts';
-import { mutate, startRun, listNodeFiles, hiddenFor, addMessage, dgCommand, readNodeFile, nodeFilePath } from './bots.ts';
+import { host, type HubHost } from './hub-host.ts';
 import { checkPartnerTarget, checkFilePath, checkFileWrite, checkReadPath } from './share-write.ts';
 
 type HubCfg = { url: string; key?: string; mindId: string; secret: string; enabled: boolean; owned?: Record<string, string>; done?: string[] };
@@ -27,6 +27,15 @@ const G = globalThis as unknown as { __mindHub?: { gen: number; ok: boolean; err
 G.__mindHub ??= { gen: 0, ok: false, err: '', lastPoll: '', shares: [] };
 const H = G.__mindHub;
 let privateSyncStatus='pending';
+// The bot engine is handed in (hub-host.ts), not imported: this module must not depend on bots.ts.
+const mutate: HubHost['mutate'] = (fn) => host().mutate(fn);
+const startRun: HubHost['startRun'] = (a, wait) => host().startRun(a, wait);
+const listNodeFiles: HubHost['listNodeFiles'] = (id) => host().listNodeFiles(id);
+const hiddenFor: HubHost['hiddenFor'] = (s, actor, id) => host().hiddenFor(s, actor, id);
+const addMessage: HubHost['addMessage'] = (m) => host().addMessage(m);
+const dgCommand: HubHost['dgCommand'] = (b) => host().dgCommand(b);
+const readNodeFile: HubHost['readNodeFile'] = (id, rel) => host().readNodeFile(id, rel);
+const nodeFilePath: HubHost['nodeFilePath'] = (id, rel) => host().nodeFilePath(id, rel);
 const S = () => normalize(readState() ?? starterState());
 
 function cfg(): HubCfg | null {

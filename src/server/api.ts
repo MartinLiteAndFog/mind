@@ -8,7 +8,8 @@ import { existsSync, renameSync } from 'node:fs';
 import { readState, writeState } from './store.ts';
 import { startNightly } from './cleanup.ts';
 import { startHub } from './hub.ts';
-import { NODES_DIR, setApiBase, ensureBin, ensureTestBot, restoreInbox } from './bots.ts';
+import { NODES_DIR, setApiBase, ensureBin, ensureTestBot, restoreInbox, mutate, startRun, listNodeFiles, hiddenFor, addMessage, dgCommand, readNodeFile, nodeFilePath } from './bots.ts';
+import { setHubHost } from './hub-host.ts';
 import { handleMcp, connectorToken, tunnelStatus, startTunnel } from './mcp.ts';
 import { body, send, t, setServerPort } from './routes/http.ts';
 import * as nachrichten from './routes/nachrichten.ts';
@@ -62,6 +63,9 @@ function migrateStoredOwner() {
   writeState(raw, null);
   console.log('[mind] owner id migrated');
 }
+
+// The hub does not import the bot engine; it gets it here, before anything can call it.
+setHubHost({ mutate, startRun, listNodeFiles, hiddenFor, addMessage, dgCommand, readNodeFile, nodeFilePath });
 
 export const isLocalHost = (host: unknown) => LOCAL_HOSTS.test(String(host ?? ''));
 /** After start: set the API address for the bots, restore tunnel and queues. */
