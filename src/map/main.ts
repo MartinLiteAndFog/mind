@@ -30,7 +30,20 @@ const svg = $('map') as unknown as SVGSVGElement;
 const vp = $('vp') as unknown as SVGGElement;
 
 const view = { x: 60, y: 0, k: 1 };
-const collapsed = new Set<string>();
+/**
+ * Fold state, opt-in: every node with children starts collapsed (the root stays open, so only the
+ * main nodes show at first). Opening a node reveals its direct children, which are collapsed again.
+ * Only explicitly opened nodes are stored. Same add/delete/has surface as the former Set.
+ */
+class Folds {
+  readonly open = new Set<string>();
+  private rootClosed = false;
+  private isRoot(id: string) { return id === root(S()); }
+  has(id: string): boolean { if (this.isRoot(id)) return this.rootClosed; return children(S(), id).length > 0 && !this.open.has(id); }
+  add(id: string) { if (this.isRoot(id)) this.rootClosed = true; else this.open.delete(id); }
+  delete(id: string) { if (this.isRoot(id)) this.rootClosed = false; else this.open.add(id); }
+}
+const collapsed = new Folds();
 /** orbit: phase key when a node turns with another ring than its own radius (overview: main branches follow their bots). */
 let pos = new Map<string, { x: number; y: number; depth: number; ang?: number; a0?: number; r?: number; orbit?: number }>();
 const LAYOUT_KEY = 'mind-layout';
@@ -3786,8 +3799,10 @@ function resetSize(el: HTMLElement, key: string) { try { localStorage.removeItem
 persistSize($('pop'), 'mind-pop-size', () => $('pop').classList.contains('big'));
 { const rw = () => $('rules').querySelector('.rwrap') as HTMLElement | null; new MutationObserver(() => { const w = rw(); if (w && !w.dataset.sz) { w.dataset.sz = '1'; persistSize(w, 'mind-rules-size', () => false); } }).observe($('rules'), { childList: true }); }
 
-const FOLD_KEY = 'quant-map-collapsed';
-function saveFold() { try { localStorage.setItem(FOLD_KEY, JSON.stringify([...collapsed])); } catch { /* optional */ } }
+/** Stores the opened nodes. The old key held the collapsed ones (everything else open) and is dropped. */
+const FOLD_KEY = 'mind-map-expanded';
+const OLD_FOLD_KEY = 'quant-map-collapsed';
+function saveFold() { try { localStorage.setItem(FOLD_KEY, JSON.stringify([...collapsed.open])); } catch { /* optional */ } }
 
 (async () => {
   await store.load();
@@ -3913,8 +3928,8 @@ installOrbit();
   };
   vw.__voiceState = () => {
     const open = [!$('cockpit').hidden && 'Cockpit', !$('rules').hidden && tr('Regeln', 'Rules'), !$('pop').hidden && sel?.kind === 'node' && tr(`Knotenfenster „${nodeById(S(), sel.id)?.title}“ [${sel.id}]`, `Node window "${nodeById(S(), sel.id)?.title}" [${sel.id}]`)].filter(Boolean).join(', ');
-    return tr(`Ansicht ${MODES()[mode][1]} (${mode}), Linien ${LS()[lineStyle][1]}, Ebene „${$('plane-btn').textContent}“, Zoom ${view.k.toFixed(2)}${collapsed.size ? `, eingeklappt: ${[...collapsed].slice(0, 12).join(', ')}` : ''}${focusId ? `, Fokus auf ${focusId}` : ''}. Offen: ${open || 'nichts'}.`,
-      `View ${MODES()[mode][1]} (${mode}), lines ${LS()[lineStyle][1]}, plane "${$('plane-btn').textContent}", zoom ${view.k.toFixed(2)}${collapsed.size ? `, collapsed: ${[...collapsed].slice(0, 12).join(', ')}` : ''}${focusId ? `, focus on ${focusId}` : ''}. Open: ${open || 'nothing'}.`);
+    return tr(`Ansicht ${MODES()[mode][1]} (${mode}), Linien ${LS()[lineStyle][1]}, Ebene „${$('plane-btn').textContent}“, Zoom ${view.k.toFixed(2)}${collapsed.open.size ? `, aufgeklappt: ${[...collapsed.open].slice(0, 12).join(', ')}` : ', nur Hauptknoten aufgeklappt'}${focusId ? `, Fokus auf ${focusId}` : ''}. Offen: ${open || 'nichts'}.`,
+      `View ${MODES()[mode][1]} (${mode}), lines ${LS()[lineStyle][1]}, plane "${$('plane-btn').textContent}", zoom ${view.k.toFixed(2)}${collapsed.open.size ? `, expanded: ${[...collapsed.open].slice(0, 12).join(', ')}` : ', only main nodes shown'}${focusId ? `, focus on ${focusId}` : ''}. Open: ${open || 'nothing'}.`);
   };
   { const cb = document.createElement('a'); cb.href = '#'; cb.textContent = 'Cockpit'; cb.title = tr('Wo du gebraucht wirst, Bei-OK-Liste, Autorun', 'Where you are needed, On-OK list, autorun'); cb.addEventListener('click', (ev) => { ev.preventDefault(); openCockpit(); }); $('rules-btn').before(cb); }
   fetch('/api/health').then((r) => r.json()).then((h) => {
@@ -3928,8 +3943,9 @@ installOrbit();
   }).catch(() => {});
   store.onConflict = () => { store.dirty = false; refresh(true); };
   try {
+    localStorage.removeItem(OLD_FOLD_KEY);
     const f = localStorage.getItem(FOLD_KEY);
-    (f ? JSON.parse(f) : []).forEach((x: string) => collapsed.add(x));
+    (f ? JSON.parse(f) : []).forEach((x: string) => collapsed.open.add(x));
   } catch { /* empty */ }
   S().botMessages.forEach((m) => spokenMsgs.add(m.id));
   updateDial();
