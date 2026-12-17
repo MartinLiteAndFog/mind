@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {buildLeafCrowns,bakeLamps,lampShader} from './park-leaves.js';
 // Procedural deciduous vegetation; no spherical crown meshes. Mapped paths remain independent.
 export function buildPark(scene,{boundary,paths,areas=[],clearings=[],inside,distSeg,grass,walk}){
  let seed=602113;const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};const rr=(a,b)=>a+(b-a)*random();
@@ -35,12 +36,15 @@ export function buildPark(scene,{boundary,paths,areas=[],clearings=[],inside,dis
   if(!nearOnly)emit(tile.low);emit(tile.high);
  }
  const buf=()=>({p:[],n:[],c:[],uv:[]});const tileAt=(x,z)=>{if(muted)return sink;const k=Math.floor(x/36)+':'+Math.floor(z/36);if(!tiles.has(k))tiles.set(k,{low:buf(),high:buf()});return tiles.get(k)};
- // Kronen als verschmolzene Kugeln (Entwurf): Standard; ?crown=cards in der Adresse schaltet auf die alten Laubkarten zurück.
+ // Kugelkronen als Hülle (seit 17.12.2026 nur Ortsangabe für die Blätter, sichtbar mit ?crown=blob); ?crown=cards in der Adresse schaltet auf die alten Laubkarten zurück.
  const BLOB=!(typeof location!=='undefined'&&/[?&]crown=cards/.test(location.search));
- const blobTiles=new Map();const blobTile=(x,z)=>{if(muted)return sink;const k=Math.floor(x/36)+':'+Math.floor(z/36);if(!blobTiles.has(k))blobTiles.set(k,{c:{p:[],n:[],c:[]}});return blobTiles.get(k)};
+ // Standard seit 17.12.2026: einzelne Blätter (park-leaves.js), die Kugeln dienen nur als Ortsangabe. ?crown=twigs = Büschelkarten, ?crown=blob = Kugeln.
+ const LEAFMODE=typeof location==='undefined'||/[?&]crown=(blob|cards)/.test(location.search)?null:/[?&]crown=twigs/.test(location.search)?'twigs':'leaves';
+ const blobTiles=new Map();const blobTile=(x,z)=>{if(muted)return sink;const k=Math.floor(x/36)+':'+Math.floor(z/36);if(!blobTiles.has(k))blobTiles.set(k,{c:{p:[],n:[],c:[]},lobes:[]});return blobTiles.get(k)};
  const blobGeo=[new THREE.IcosahedronGeometry(1,0),new THREE.IcosahedronGeometry(1,1),new THREE.IcosahedronGeometry(1,2),new THREE.IcosahedronGeometry(1,3)];
  const lobeLight=new THREE.Color(0xb9d66c),lobeDark=new THREE.Color(0x2c5224),rimColor=new THREE.Color(0x1f3a1c),tmpC=new THREE.Color();
- function lobe(tile,c,R,detail,tint,yMin,yMax,cc,Rc){
+ function lobe(tile,c,R,detail,tint,yMin,yMax,cc,Rc,level=2){
+  if(LEAFMODE){tile.lobes.push({c,R,level,yMin,yMax,cc,Rc});return}
   const g=blobGeo[detail],pos=g.attributes.position;
   for(let i=0;i<pos.count;i++){
    const dx=pos.getX(i),dy=pos.getY(i),dz=pos.getZ(i),l=Math.hypot(dx,dy,dz)||1,nx=dx/l,ny=dy/l,nz=dz/l;
@@ -63,12 +67,12 @@ export function buildPark(scene,{boundary,paths,areas=[],clearings=[],inside,dis
   for(let i=0;i<3;i++){const a=i*2.0944+rr(0,1.5),d=R*rr(.3,.5);bigs.push([V(x+Math.cos(a)*d,height*rr(.8,.9),z+Math.sin(a)*d),rr(.34,.46)])}
   for(const [c0,k0] of bigs){
    const r0=R*k0,out0=c0.clone().sub(cc);out0.y*=.8;out0.normalize();if(out0.lengthSq()<.5)out0.set(0,1,0);
-   lobe(tile,c0,r0,1,jit(),yMin,yMax,cc,R);
+   lobe(tile,c0,r0,1,jit(),yMin,yMax,cc,R,0);
    for(let i=0;i<14;i++){
     const d=fib(i,14);const dot=d[0]*out0.x+d[1]*out0.y+d[2]*out0.z;if(dot<-.3||d[1]<-.55)continue;
     const j=.08;const dd=[d[0]+rr(-j,j),d[1]+rr(-j,j),d[2]+rr(-j,j)],r1=r0*rr(.36,.5),dist=r0*rr(.78,.92);
     const c1=V(c0.x+dd[0]*dist,c0.y+dd[1]*dist,c0.z+dd[2]*dist);
-    lobe(tile,c1,r1,1,jit(),yMin,yMax,cc,R);
+    lobe(tile,c1,r1,1,jit(),yMin,yMax,cc,R,1);
     const out1=c1.clone().sub(cc);out1.y*=.8;out1.normalize();
     for(let k=0;k<8;k++){
      const e=fib(k,8);const dot2=e[0]*out1.x+e[1]*out1.y+e[2]*out1.z;if(dot2<-.15||e[1]<-.5)continue;
@@ -276,7 +280,14 @@ export function buildPark(scene,{boundary,paths,areas=[],clearings=[],inside,dis
  fixtures={fountain:{x:F.x,z:F.z,basinR:4.95,plazaR:R},tables:tableSpots.length,beds,hedges,playground:playground||null,dogRun:dogRun||null,mutedTrees:trees.filter(q=>q.muted).length};
  }
  function foliageGeometry(b){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));g.setAttribute('color',new THREE.Float32BufferAttribute(b.c,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.computeBoundingSphere();return g}
- if(BLOB){
+ const lampLit=[];
+ if(BLOB&&LEAFMODE){
+  const wind={value:0},night={value:0},built=buildLeafCrowns(blobTiles,{mode:LEAFMODE==='twigs'?'cards':'leaves',wind,night});
+  for(const m of built.meshes){m.onBeforeRender=()=>{wind.value=performance.now()/1000;night.value=window.__cityTime?.night||0};m.userData.parkAsset=true;group.add(m);lampLit.push(m)}
+  bark.name='Park bark';bark.onBeforeCompile=sh=>lampShader(sh,night);bark.customProgramCacheKey=()=>'park-bark-lamp-v1';
+  bakeLamps(built.meshes,[]);
+  if(typeof window!=='undefined')window.__cityLeaves=built.stats;
+ }else if(BLOB){
   const mk=b=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));g.setAttribute('color',new THREE.Float32BufferAttribute(b.c,3));g.computeBoundingSphere();return g};
   const crownMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95});
   // Wind im Vertex-Shader, dunkler Rand je Kugel im Fragment-Shader; Zeit kommt aus onBeforeRender, kein Eingriff in prototype.js
@@ -293,7 +304,7 @@ export function buildPark(scene,{boundary,paths,areas=[],clearings=[],inside,dis
   for(const t of blobTiles.values()){const a=new THREE.Mesh(mk(t.c),crownMat);a.onBeforeRender=tick;a.castShadow=a.receiveShadow=true;a.userData.parkAsset=true;group.add(a)}
  }
  const lod=[];for(const t of tiles.values()){const low=foliageGeometry(t.low),high=foliageGeometry(t.high);const o=new THREE.Mesh(low,leafMat);o.castShadow=o.receiveShadow=true;o.userData.parkAsset=true;group.add(o);lod.push({o,low,high})}
- for(const [m,gs] of staticBins){const a=gs.map(g=>g.index?g.toNonIndexed():g);const g=mergeGeometries(a,false);if(g){const ob=new THREE.Mesh(g,m);ob.castShadow=ob.receiveShadow=true;ob.userData.parkAsset=true;group.add(ob)}for(const v of a)v.dispose();for(const v of gs)if(!a.includes(v))v.dispose()}
- return {lampPoints,benches:furniture.map(([x,z,angle])=>({x,z,angle})),treePositions:trees.filter(q=>!q.muted).map(q=>({x:q.x,z:q.z})),setQuality(high){for(const p of lod)p.o.geometry=high?p.high:p.low},stats:{lamps:lampPoints.length,clearings:clearings.length,trees:trees.filter(q=>!q.muted).length,benches:furniture.length,fixtures,fencePanels,paths:paths.length,foliageTriangles:lod.reduce((s,p)=>s+p.low.attributes.position.count/3,0),highFoliageTriangles:lod.reduce((s,p)=>s+p.high.attributes.position.count/3,0),foliageBatches:lod.length,placement:'inferred trees and furniture; mapped park polygon and paths'}};
+ for(const [m,gs] of staticBins){const a=gs.map(g=>g.index?g.toNonIndexed():g);const g=mergeGeometries(a,false);if(g){const ob=new THREE.Mesh(g,m);ob.castShadow=ob.receiveShadow=true;ob.userData.parkAsset=true;group.add(ob);if(LEAFMODE&&m===bark){bakeLamps([ob],[]);lampLit.push(ob)}}for(const v of a)v.dispose();for(const v of gs)if(!a.includes(v))v.dispose()}
+ return {lampPoints,bakeLamps:lamps=>bakeLamps(lampLit,lamps),benches:furniture.map(([x,z,angle])=>({x,z,angle})),treePositions:trees.filter(q=>!q.muted).map(q=>({x:q.x,z:q.z})),setQuality(high){for(const p of lod)p.o.geometry=high?p.high:p.low},stats:{lamps:lampPoints.length,clearings:clearings.length,trees:trees.filter(q=>!q.muted).length,benches:furniture.length,fixtures,fencePanels,paths:paths.length,foliageTriangles:lod.reduce((s,p)=>s+p.low.attributes.position.count/3,0),highFoliageTriangles:lod.reduce((s,p)=>s+p.high.attributes.position.count/3,0),foliageBatches:lod.length,placement:'inferred trees and furniture; mapped park polygon and paths'}};
 }
 

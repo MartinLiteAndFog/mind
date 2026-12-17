@@ -51,6 +51,24 @@ const COLLAPSED = 1e-4;
 const SIT_UP = Number(new URLSearchParams(location.search).get('sitUp') ?? .15), SIT_BACK = Number(new URLSearchParams(location.search).get('sitBack') ?? .2);
 const shown = o => { for (let a = o; a; a = a.parent) if (!a.visible) return false; return true; };
 
+// Leistung (17.12.2026): Skelette je Figur teilen, Knochen nur nach einer neuen Pose hochladen, Posen nach Bildgroesse takten.
+// Die Szene laeuft nicht mehr jedes Bild durch alle Knochen: der Halter meldet sich ab und wird nur in update() gerechnet.
+const skip = () => {};
+const pushMatrices = o => THREE.Object3D.prototype.updateMatrixWorld.call(o, true);
+function shareSkeletons(model) {
+  const byInverses = new Map();
+  model.traverse(o => {
+    if (!o.isSkinnedMesh) return;
+    const have = byInverses.get(o.skeleton.boneInverses);
+    if (have && have.bones.length === o.skeleton.bones.length && have.bones.every((b, i) => b === o.skeleton.bones[i])) { o.skeleton = have; return; }
+    const sk = o.skeleton; byInverses.set(sk.boneInverses, sk);
+    sk.userDirty = true; sk.update = function () { if (!this.userDirty) return; this.userDirty = false; THREE.Skeleton.prototype.update.call(this); };
+  });
+  return [...byInverses.values()];
+}
+// Bilder zwischen zwei Posen, je nach Hoehe der Figur auf dem Bildschirm
+const poseEvery = px => px > 80 ? 1 : px > 40 ? 2 : px > 20 ? 3 : 5;
+
 export async function apply(city) {
   const {scene} = city, q = new URLSearchParams(location.search);
   const t0 = performance.now();
@@ -97,8 +115,9 @@ export async function apply(city) {
     return pool[hash(r.id || r.title) % pool.length];
   };
   const build = (P, s) => {
-    if (P.model) { P.mixer.stopAllAction(); P.holder.remove(P.model); }
+    if (P.model) { P.mixer.stopAllAction(); P.holder.remove(P.model); for (const k of P.skeletons || []) k.dispose(); }
     const model = skClone(s.scene);
+    P.skeletons = shareSkeletons(model); P.fresh = true;
     model.rotation.y = yaw;
     P.holder.add(model);
     const mixer = new THREE.AnimationMixer(model);
@@ -131,7 +150,7 @@ export async function apply(city) {
     g.add(body); g.userData.lookBody = body;
     body.scale.setScalar(enabled ? COLLAPSED : 1);
     const holder = new THREE.Group();
-    holder.matrixAutoUpdate = false;
+    holder.matrixAutoUpdate = false; holder.updateMatrixWorld = skip;
     group.add(holder);
     const legs = (body.children.filter(c => c.isGroup && Math.abs(c.position.y - .88) < .2));
     const isSeated = legs.some(c => c.rotation.x < -1);
@@ -157,42 +176,50 @@ export async function apply(city) {
   const hide = on => { for (const P of people) P.body.scale.setScalar(on ? COLLAPSED : 1); };
   scan();
 
-  const frustum = new THREE.Frustum(), pm = new THREE.Matrix4(), sphere = new THREE.Sphere(new THREE.Vector3(), 1.2), tmp = new THREE.Vector3();
-  let lastT = performance.now(), updMs = 0, visibleCount = 0, frameNo = 0;
+  const frustum = new THREE.Frustum(), pm = new THREE.Matrix4(), sphere = new THREE.Sphere(new THREE.Vector3(), 1.2), tmp = new THREE.Vector3(), camPos = new THREE.Vector3();
+  let lastT = performance.now(), updMs = 0, visibleCount = 0, posed = 0, frameNo = 0;
   const update = camera => {
     const now = performance.now(), dt = clamp((now - lastT) / 1000, 0, .1); lastT = now;
     const t1 = performance.now();
-    if (++frameNo % 60 === 0) scan();
+    if (++frameNo % 180 === 0) scan();
     pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(pm);
-    visibleCount = 0;
+    camPos.setFromMatrixPosition(camera.matrixWorld);
+    const screenH = window.innerHeight, unit = camera.projectionMatrix.elements[5] * screenH / 2, ortho = camera.isOrthographicCamera;
+    visibleCount = 0; posed = 0;
     for (const P of people) {
+      P.dt = (P.dt || 0) + dt;
+      sphere.center.copy(P.last); sphere.center.y += .8;
+      const vis = enabled && shown(P.g) && frustum.intersectsSphere(sphere), appeared = vis && !P.holder.visible;
+      P.holder.visible = vis;
+      if (vis) visibleCount++;
+      const px = P.heightWorld * (ortho ? unit : unit / Math.max(1, camPos.distanceTo(P.last)));
+      if (!(P.fresh || appeared) && (frameNo + P.i) % (vis ? poseEvery(px) : 6)) continue;
+      const step = Math.min(P.dt, .25); P.dt = 0;
       const rid = P.g.userData.resident?.id ?? null;
       if (rid !== P.rid) { P.rid = rid; const s = pick(P.g, P.i); if (s !== P.src) build(P, s); }
       P.g.updateWorldMatrix(true, false);
-      P.holder.matrix.copy(P.g.matrixWorld);
-      P.holder.matrixWorldNeedsUpdate = true;
       tmp.setFromMatrixPosition(P.g.matrixWorld);
       const d = Math.hypot(tmp.x - P.last.x, tmp.z - P.last.z);
       P.last.copy(tmp);
-      if (dt > 0) P.speed = approach(P.speed, d > 2 ? 0 : d / dt, 8, dt);
-      sphere.center.copy(tmp); sphere.center.y += .8;
-      const vis = enabled && shown(P.g) && frustum.intersectsSphere(sphere);
-      P.holder.visible = vis;
+      if (step > 0) P.speed = approach(P.speed, d > 2 ? 0 : d / step, 8, step);
       if (!vis) continue;
-      visibleCount++;
-      if (P.sit) { P.mixer.update(dt); P.holder.updateMatrixWorld(true); continue; }
-      // Gemeinsame Schrittphase fuer Schlendern und Gehen: Fortschritt = Tempo / Weg je Zyklus, also keine rutschenden Fuesse.
-      // Langsam -> Schlender-Clip (kuerzere Schritte), zuegig -> Geh-Clip, fast stehend -> Stehen.
-      P.w = approach(P.w, smooth(.05, .2, P.speed), 7, dt);
-      P.ws = approach(P.ws ?? 0, smooth(P.strollSpeed * .85, P.cycleSpeed * .95, P.speed), 5, dt);
-      const cyc = P.strollSpeed + (P.cycleSpeed - P.strollSpeed) * P.ws;
-      P.phase = (P.phase + dt * clamp(P.speed / cyc, .2, 2.4)) % 1;
-      P.walk.time = P.phase * P.walk.getClip().duration;
-      P.stroll.time = P.phase * P.stroll.getClip().duration;
-      P.walk.setEffectiveWeight(P.w * P.ws); P.stroll.setEffectiveWeight(P.w * (1 - P.ws)); P.idle.setEffectiveWeight(1 - P.w);
-      P.walk.setEffectiveTimeScale(0); P.stroll.setEffectiveTimeScale(0);
-      P.mixer.update(dt);
-      P.holder.updateMatrixWorld(true);
+      P.fresh = false; posed++;
+      P.holder.matrix.copy(P.g.matrixWorld);
+      if (!P.sit) {
+        // Gemeinsame Schrittphase fuer Schlendern und Gehen: Fortschritt = Tempo / Weg je Zyklus, also keine rutschenden Fuesse.
+        // Langsam -> Schlender-Clip (kuerzere Schritte), zuegig -> Geh-Clip, fast stehend -> Stehen.
+        P.w = approach(P.w, smooth(.05, .2, P.speed), 7, step);
+        P.ws = approach(P.ws ?? 0, smooth(P.strollSpeed * .85, P.cycleSpeed * .95, P.speed), 5, step);
+        const cyc = P.strollSpeed + (P.cycleSpeed - P.strollSpeed) * P.ws;
+        P.phase = (P.phase + step * clamp(P.speed / cyc, .2, 2.4)) % 1;
+        P.walk.time = P.phase * P.walk.getClip().duration;
+        P.stroll.time = P.phase * P.stroll.getClip().duration;
+        P.walk.setEffectiveWeight(P.w * P.ws); P.stroll.setEffectiveWeight(P.w * (1 - P.ws)); P.idle.setEffectiveWeight(1 - P.w);
+        P.walk.setEffectiveTimeScale(0); P.stroll.setEffectiveTimeScale(0);
+      }
+      P.mixer.update(step);
+      pushMatrices(P.holder);
+      for (const k of P.skeletons) k.userDirty = true;
     }
     updMs = performance.now() - t1;
   };
@@ -208,7 +235,7 @@ export async function apply(city) {
   return {
     get stats() {
       return {loaded: true, loadMs: Math.round(loadMs), files: src.map(s => ({name: s.name, tris: s.tris, height: +s.height.toFixed(3)})),
-        people: people.length, visible: visibleCount, updateMs: +updMs.toFixed(2), enabled,
+        people: people.length, visible: visibleCount, posed, updateMs: +updMs.toFixed(2), enabled,
         residents: people.filter(P => P.rid).length, strides: src.map(x => +x.stride.toFixed(3)), seated: people.filter(P => P.seated).length, sample: people.slice(0, 3).map(P => ({file: P.file, speed: +P.speed.toFixed(2), walk: +P.w.toFixed(2), h: +P.heightWorld.toFixed(2)}))};
     },
     people,

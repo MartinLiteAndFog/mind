@@ -9,6 +9,20 @@ export const SCHEMA_VERSION = 2;
 
 export type ISO = string;
 
+export interface ConceptPlan {
+  approach: string;
+  rationale: string;
+  milestones: { id: string; title: string; outcome: string; role: string; dependsOn: string[] }[];
+}
+
+export interface GoalPlanning {
+  enabled: boolean;
+  requestedAt: ISO;
+  review?: { at: ISO; next: ISO; input: string; scope?: string; blockers: string; decisionId: string; plan: ConceptPlan };
+  error?: { at: ISO; retryAt: ISO; message: string };
+  running?: { id: string; at: ISO };
+}
+
 /** One ranked variant: hindsight numbers over the full period (ranking basis) and the walk-forward check (warning, not exclusion). */
 export interface BestEntry { name: string; profitEur?: number; sharpe?: number; maxDdPct?: number; forward?: 'ja' | 'nein' | 'offen'; basis?: string; /** unit of profitEur when not euro, e.g. USDT, %, R */ unit?: string }
 
@@ -38,6 +52,10 @@ export interface GraphNode {
   connectionCloseness?: 1|2|3|4|5; // personal proximity, independent of skill sector
   /** Legatio: when a legate last researched this contact. */
   connectionResearched?: {at:ISO;by:string};
+  /** Legatio: tries without a finding; such a contact moves to the back of the queue. */
+  connectionAttempts?: {at:ISO;by:string;reason:string}[];
+  /** Legatio: cannot be researched as it stands (only one name, family, tried too often); out of the queue. */
+  connectionUnresearchable?: {at:ISO;reason:string};
   /** Legatio: a contact a legate found – a suggestion until the owner or the network bot confirms it. */
   connectionSuggested?: {at:ISO;by:string;source:string};
   connectionVia?: string; // explicitly indirect contact, no direct owner spoke
@@ -58,7 +76,25 @@ export interface GraphNode {
   legate?: boolean;
   government?: boolean;
   /** Explicit goal-based mandate; never grants permissions. */
-  mission?: { goal:string; intent:string; context:string; autonomy:0|1|2|3|4; budget:string; limits:string; reporting:string; success:string; by:string; at:string };
+  mission?: { goal:string; intent?:string; context?:string; autonomy?:0|1|2|3|4; budget?:string; limits:string; reporting?:string; success:string; by:string; at:string };
+  /** Goal details for this node's mission: success criteria, deadline, options and an optional number. Assignment grants no bot permissions. */
+  goalMetric?: {
+    botId: string;
+    /** Optional numeric target – only when the goal can sensibly be counted. */
+    target?: number;
+    unit?: string;
+    direction?: 'atLeast' | 'atMost';
+    measurement: { value: number; evidence: string } | null;
+    /** Deadline as YYYY-MM-DD. */
+    deadline?: string;
+    /** Qualitative success criteria / conditions, each ticked off on its own. */
+    criteria?: { text: string; done: boolean }[];
+    /** Possible routes or alternatives towards the goal. */
+    options?: string[];
+  };
+  planning?: GoalPlanning;
+  /** Local coordinator for one milestone. Work and evidence live in agentTasks. */
+  projectStep?: { goalId: string; milestoneId: string; decisionId: string; taskId?: string };
   /** the antechamber: checks once, with a strong model, what weaker bots want to put before the owner */
   cockpitGate?: boolean;
   /** work instruction before the last emergency change by the government (for undoing) */
@@ -74,6 +110,8 @@ export interface GraphNode {
   plane?: number;
   /** "On OK I will …" – next action the bot carries out on approval (max. 8 words). */
   okNext?: { text: string; at: ISO; by: string };
+  /** a file from this node's folder that a bot puts in front of the owner (2D card and universe show it on top) */
+  shownFile?: { path: string; at: ISO; by: string; note?: string };
   /** Own look of the node's body in the universe (world "Weltall": planet type from src/universe/weltall/planets,
    *  up to two colours "#rrggbb", knobs 0..1 by name). Set by the bot itself or the owner with `dg set-look`. */
   look?: { type: string; colors?: string[]; params?: Record<string, number>; at: ISO; by: string };
@@ -97,7 +135,7 @@ export interface GraphNode {
   /** Private branch: invisible to bots outside this branch (search, read, folders). */
   private?: boolean;
   /** Mirror of a branch another Mind shares with us (read-only, refreshed by the hub). */
-  remote?: { share: string; origin: string; network?:boolean; peerId?:string; origId: string; bot: boolean; online: boolean; at: string; files?: string[]; msgs?: { at: string; from: string; text: string }[]; canWrite?: boolean };
+  remote?: { share: string; origin: string; network?:boolean; peerId?:string; origId: string; bot: boolean; busy?: boolean; online: boolean; at: string; files?: string[]; msgs?: { at: string; from: string; text: string }[]; canWrite?: boolean };
   /** This branch is shared through the hub (share id). */
   sharedAs?: string;
 }
@@ -187,6 +225,11 @@ export interface Decision {
   /** who recorded it and when (bot id or owner) */
   by?: string;
   at?: ISO;
+  /** Takt: date (YYYY-MM-DD) on which the expectation/plan is due for checking; unchecked never counts as confirmed */
+  checkOn?: string;
+  /** Takt: open until the owner bot checks it; 'abgeschrieben' = dropped without confirmation */
+  checkState?: 'offen' | 'geprüft' | 'abgeschrieben';
+  checkedAt?: ISO;
 }
 
 export interface CameraState { x: number; y: number; z: number; lx: number; ly: number; lz: number }

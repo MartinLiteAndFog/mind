@@ -1,0 +1,32 @@
+#goals { position: fixed; inset: 52px 0 90px; overflow: auto; padding: 12px 5vw 36px; }
+#goals > div { max-width: 1060px; margin: auto; }
+#goals header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+#goals h1 { margin: 0; font-size: 30px; letter-spacing: -.04em; }
+#goals h2 { display: flex; align-items: center; gap: 9px; font-size: 16px; margin: 32px 0 12px; overflow-wrap: anywhere; }
+#goals h2::before { content: ''; width: 10px; height: 10px; border: 2px solid currentColor; border-radius: 50%; }
+#goals article { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; align-items: center; gap: 20px; margin-left: 6px; padding: 16px 0 16px 24px; border-left: 1px solid #c5c6bf; overflow-wrap: anywhere; }
+#goals article::before { content: ''; position: absolute; width: 16px; border-top: 1px solid #c5c6bf; }
+#goals article + article { border-top: 1px solid #e6e6e0; }
+#goals select, #goals button { font: inherit; color: inherit; cursor: pointer; border: 1px solid #ccc; padding: 7px 10px; border-radius: 7px; background: white; }
+#goals select { width: min(100%, 300px); }
+#goals article div button { background: none; text-align: left; font-weight: 600; font-size: 15px; border: 0; padding: 0; }
+#goals button:hover { text-decoration: underline; }
+#goals dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0; }
+#goals small, #goals dt { display: block; color: #61625c; font-size: 12px; }
+#goals dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
+#goals .reached div:last-child dd { color: #13713d; }
+#goals .concept { grid-column: 1 / -1; max-width: 76ch; }
+#goals .concept summary { cursor: pointer; color: #405968; font-weight: 500; }
+#goals .concept li { margin: 10px 0; }
+#goals .concept button { margin-right: 8px; }
+#goals .project-step { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+#goals .project-step small { flex-basis: 100%; white-space: pre-wrap; }
+#goals .project-step small:empty { display: none; }
+#goals .project-step button:disabled { opacity: .55; cursor: default; }
+@media (max-width: 740px) {
+  #goals { bottom: 120px; }
+  #goals article { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
+  #goals dl { grid-column: 1 / -1; grid-row: 2; }
+}
+#goals .overdue dd { color: #983c28; font-weight: 600; }
+#goals .reached div:nth-child(2) dd { color: #13713d; }

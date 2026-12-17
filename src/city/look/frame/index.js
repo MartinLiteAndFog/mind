@@ -177,7 +177,7 @@ void main(){vec3 rd=normalize(vD);vec3 c=skyCol(rd);
  r.render=wrapper;
  sun.attach(opts.shadows&&enabled);
  syncStages();
- try{await r.compileAsync(scene,window.__cityNick?.active?window.__cityNick.camera:city.camera)}catch(e){console.warn('[look:frame] compileAsync',e)}
+ if(!window.__cityHold)try{await r.compileAsync(scene,window.__cityNick?.active?window.__cityNick.camera:city.camera)}catch(e){console.warn('[look:frame] compileAsync',e)}
 
  function setEnabled(on){enabled=!!on;if(!enabled)unbalance();sun.attach(enabled&&opts.shadows);if(!enabled)r.shadowMap.needsUpdate=true;syncStages()}
  function set(k,v){

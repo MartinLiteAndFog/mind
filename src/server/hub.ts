@@ -14,7 +14,7 @@ import { nodeById, descendants, children, touch } from '../core/graph.ts';
 import { OWNER_ID, OWNER, tr } from '../core/i18n.ts';
 import type { GraphState, GraphNode } from '../core/model.ts';
 import { readSecrets, writeSecrets, connectorToken, handleMcp } from './mcp.ts';
-import { mutate, startRun, listNodeFiles, hiddenFor, addMessage, dgCommand, readNodeFile, nodeFilePath } from './bots.ts';
+import { mutate, startRun, listNodeFiles, hiddenFor, addMessage, dgCommand, readNodeFile, nodeFilePath, botBusy } from './bots.ts';
 import { checkPartnerTarget, checkFilePath, checkFileWrite, checkReadPath } from './share-write.ts';
 
 type HubCfg = { url: string; key?: string; mindId: string; secret: string; enabled: boolean; owned?: Record<string, string>; done?: string[] };
@@ -233,7 +233,7 @@ function snapshotOf(s: GraphState, rootId: string) {
       const parent = s.edges.find((e) => e.primary && e.to === id)?.from ?? null;
       return {
         id, parent: id === rootId ? null : parent, title: n.title, type: n.type, summary: rootId===NETWORK_ROOT?'Shared contact overview':n.summary, openPoints: rootId===NETWORK_ROOT?[]:n.openPoints,
-        todos: rootId!==NETWORK_ROOT&&n.todos ? { pos: n.todos.pos, neg: n.todos.neg } : null, okNext: rootId===NETWORK_ROOT?null:n.okNext?.text ?? null, bot: rootId!==NETWORK_ROOT&&!!n.isBot,
+        todos: rootId!==NETWORK_ROOT&&n.todos ? { pos: n.todos.pos, neg: n.todos.neg } : null, okNext: rootId===NETWORK_ROOT?null:n.okNext?.text ?? null, bot: rootId!==NETWORK_ROOT&&!!n.isBot, busy: rootId!==NETWORK_ROOT&&!!n.isBot&&botBusy(id),
         files: rootId===NETWORK_ROOT?[]:listNodeFiles(id).map((f) => f.path).filter((f) => !/^(CLAUDE|AGENTS)\.md$/.test(f)).slice(0, 40),
         msgs: rootId===NETWORK_ROOT?[]:s.botMessages.filter((m) => m.to === id || m.from === id).slice(-6).map((m) => ({ at: m.at, from: title(m.from), text: m.text.slice(0, 1500) })),
       };
@@ -387,6 +387,13 @@ export async function leaveShare(shareId: string) {
   await syncShares();
 }
 
+/** Push the snapshots of our shared branches soon (debounced), e.g. when a bot starts or stops working. */
+let nudgeTimer: ReturnType<typeof setTimeout> | null = null;
+export function nudgeShares() {
+  if (nudgeTimer || !cfg()?.enabled) return;
+  nudgeTimer = setTimeout(async () => { nudgeTimer = null; for (const [rootId, id] of Object.entries(cfg()?.owned ?? {})) { try { await pushSnapshot(rootId, id); } catch { /* next round */ } } }, 3000);
+}
+
 export async function syncShares() {
   const c = cfg(); if (!c?.enabled) return;
   for (const [rootId, id] of Object.entries(c.owned ?? {})) { try { await pushSnapshot(rootId, id); } catch { /* next round */ } }
@@ -430,7 +437,7 @@ export async function syncShares() {
         continue;
       }
       for (const sn of snap.nodes) {
-        const remote: Remote = { share: j.id, origin: j.owner, origId: sn.id, bot: sn.bot, online: j.ownerOnline, at: snap.at, files: sn.files, msgs: sn.msgs, canWrite: !!j.canWrite };
+        const remote: Remote = { share: j.id, origin: j.owner, origId: sn.id, bot: sn.bot, busy: !!(sn as { busy?: boolean }).busy, online: j.ownerOnline, at: snap.at, files: sn.files, msgs: sn.msgs, canWrite: !!j.canWrite };
         s.nodes.push({
           id: mid(j.id, sn.id), title: sn.parent ? sn.title : tr(`${sn.title} (von ${j.owner})`, `${sn.title} (from ${j.owner})`), type: sn.type, summary: sn.summary,
           openPoints: sn.openPoints ?? [], sourceIds: [], lastWorkedAt: snap.at, createdAt: snap.at,

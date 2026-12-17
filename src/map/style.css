@@ -323,6 +323,8 @@ body.offline #map { opacity:.55; }
 #cockpit .mini-chat input:focus { border-bottom-color:#333; }
 #cockpit .mini-chat .mrow span { cursor:pointer; font-weight:700; color:#333; }
 @keyframes mspin { to { transform:rotate(360deg); } }
+.remote-bot .ring { stroke:#9a9a94; }
+.remote-bot .spin-ring { stroke:#9a9a94; }
 .spin-ring { fill:none; stroke:#1db954; stroke-width:2.5; stroke-dasharray:10 7; stroke-linecap:round; transform-box:fill-box; transform-origin:center; animation:mspin 1.4s linear infinite; }
 #cockpit .spinner, #pop .spinner { display:inline-block; width:9px; height:9px; margin-right:5px; vertical-align:-1px; border:2px solid #cfe3ec; border-top-color:#2e86ab; border-radius:50%; animation:mspin .8s linear infinite; }
 #pop .news { margin:0 0 8px; padding:6px 8px; background:#f4f8fb; border-radius:8px; font-size:12px; line-height:1.35; }
@@ -811,6 +813,103 @@ body.offline #map { opacity:.55; }
 @media (max-width:600px) { #cockpit .cwrap { padding:18px 20px 22px; border-radius:18px; } #cockpit .cfocus { padding-top:20px; } }
 #cockpit .cf-hint { margin-top:10px; font-size:12px; color:#a1a1a6; }
 
+/* The same cockpit inside the Universe. The host owns the outer surface and close button. */
+body.universe-cockpit {
+  --cockpit-ink: #f0f3f9;
+  --cockpit-secondary: #aeb8ca;
+  --cockpit-line: #333a49;
+  --cockpit-control: #242a37;
+  background: #10131b;
+}
+.universe-cockpit :is(#map, #hud, #rotor, #plane-btn) { display: none; }
+.universe-cockpit #cockpit {
+  display: block;
+  overflow: auto;
+  padding: 0;
+  background: none;
+  backdrop-filter: none;
+  color-scheme: dark;
+}
+.universe-cockpit #cockpit .cwrap {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+  resize: none;
+  padding: 26px clamp(22px, 6vw, 48px) 36px;
+  background: none;
+  color: var(--cockpit-ink);
+  box-shadow: none;
+}
+.universe-cockpit #cockpit .rtop {
+  min-height: 36px;
+  padding-right: 84px;
+  flex-wrap: wrap;
+}
+.universe-cockpit #cockpit h2 {
+  margin: 0;
+  font-size: clamp(24px, 4vw, 34px);
+  font-weight: 650;
+  letter-spacing: -.025em;
+  text-transform: none;
+  overflow-wrap: anywhere;
+  color: var(--cockpit-ink);
+}
+.universe-cockpit #cockpit :is([data-c="close"], [data-c="big"], [data-c="resetsize"]) { display: none; }
+.universe-cockpit #cockpit .cfocus { padding-top: clamp(28px, 6vw, 52px); }
+.universe-cockpit #cockpit .cf-q {
+  max-width: 29ch;
+  font-size: clamp(22px, 4.4vw, 36px);
+  letter-spacing: -.026em;
+}
+.universe-cockpit #cockpit :is(.cf-act, .cgroup, .clabel, .okrow) { flex-wrap: wrap; }
+.universe-cockpit #cockpit .cf-act { gap: 8px; }
+.universe-cockpit #cockpit .cf-main {
+  background: var(--cockpit-ink);
+  color: #111722;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.universe-cockpit #cockpit .cf-main:hover { background: #dce8ff; }
+.universe-cockpit #cockpit .cf-main.off { background: #8d98ac; }
+.universe-cockpit #cockpit :is(.cf-sec, .cf-src, .cf-hint, .cf-when, .cf-rec span, .cf-arrow, .cf-count,
+  .clabel, .mut, .cgroup i, .okrow .t.mutd, .mini-chat .bot, .okrow .st) { color: var(--cockpit-secondary); }
+.universe-cockpit #cockpit :is(.cf-src [data-c=go], .cf-rec, .cf-more, .cf-tools, .cgroup .gname,
+  .okrow .t, .clabel b, .cback .cbtn, .mini-chat .me, .mini-chat .mrow span, .ans) { color: var(--cockpit-ink); }
+.universe-cockpit #cockpit :is(.cf-sec:hover, .cf-sec.on, .cback .cbtn.dark, .cback .okbtn, .ans:hover) {
+  background: var(--cockpit-control);
+  color: var(--cockpit-ink);
+}
+.universe-cockpit #cockpit .okrow .ib[data-c="go"] { display: none; }
+.universe-cockpit #cockpit #c-matter { max-width: min(60%, 270px); padding: 6px 8px; }
+.universe-cockpit #cockpit :is(.cf-pips, .cf-rec, .cf-more, .cback, .cback .citem, .cgroup.rest) { border-color: var(--cockpit-line); }
+.universe-cockpit #cockpit :is(.mini-chat, .mini-chat input, .cf-edit input, select) {
+  background: var(--cockpit-control);
+  border-color: var(--cockpit-line);
+  color: var(--cockpit-ink);
+}
+.universe-cockpit #cockpit :is(.cf-edit input, .mini-chat input) { min-width: 0; padding: 8px; border-radius: 6px; }
+.universe-cockpit #cockpit .mini-chat input::placeholder { color: var(--cockpit-secondary); }
+.universe-cockpit #cockpit .oklist-scroll { max-height: none; }
+.universe-cockpit #cockpit [tabindex]:focus-visible { outline: 2px solid #9fc0ff; outline-offset: 3px; }
+.universe-cockpit #cockpit [aria-disabled="true"] { cursor: default; }
+.universe-cockpit #cockpit ::selection { background: #394e75; color: var(--cockpit-ink); }
+.universe-cockpit #pop:not([hidden]) {
+  inset: 56px 16px auto;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  max-height: calc(100% - 72px);
+}
+.universe-cockpit #rules .rwrap { resize: none; }
+.universe-cockpit #rules, .universe-cockpit #reader { padding-top: 52px; }
+.universe-cockpit #note { z-index: 20; }
+@media (max-width: 600px) {
+  .universe-cockpit #cockpit .cwrap { padding: 16px 18px 26px; }
+}
+
 /* ---------- Bot window: what is needed first, the rest backstage ---------- */
 #pop { border-radius:18px; padding:14px 16px; font-family:-apple-system, 'SF Pro Text', 'Helvetica Neue', Helvetica, Arial, sans-serif; box-shadow:0 22px 54px -22px rgba(0,0,0,.3), 0 1px 3px rgba(0,0,0,.06); }
 #pop .mhead .ttl, #pop .mhead.mh2 .mrow1 { font-size:17px; font-weight:600; letter-spacing:-.01em; }
@@ -830,3 +929,42 @@ body.offline #map { opacity:.55; }
 #pop.focus .best .bv.run, #pop.focus .best .tdmeta, #pop.focus .best .bv .fw, #pop.focus .best .bv .rk, #pop.focus .todos, #pop.focus .stand, #pop.focus .decs, #pop.focus .files, #pop.focus .news, #pop.focus .archive, #pop.focus .mini, #pop.focus .openpts { display:none; }
 #pop.focus .best .bv.top { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #pop.min .pfocus, #pop.min .pback-t { display:none; }
+
+/* Bot tile: keyboard focus, empty state, screen-reader-only text */
+#pop [role="button"]:focus-visible, #pop input:focus-visible, #nodes g[data-node]:focus-visible { outline:2px solid #2563eb; outline-offset:2px; border-radius:6px; }
+#pop [role="button"]:focus:not(:focus-visible) { outline:none; }
+#pop .empty-talk { font-size:12.5px; color:#555; background:#f7f7f3; border-radius:8px; padding:9px 11px; margin:4px 0 6px; line-height:1.45; }
+#pop .empty-talk i { font-style:normal; color:#222; }
+#pop .okline .okbtn { padding:3px 10px; letter-spacing:0; }
+.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+
+/* Input row like the chat: one round button on the right – voice when empty, send when there is text */
+#pop .row.ask .ic.send, #pop .row.ask .ic#mic { width:28px; height:28px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; margin-left:4px; cursor:pointer; flex:none; }
+#pop .row.ask .ic#mic { background:#111; color:#fff; font-size:0; }
+#pop .row.ask .ic#mic:hover, #pop .row.ask .ic.send:hover { background:#000; }
+#pop .row.ask .ic#mic.rec { background:#e5484d; }
+#pop .row.ask:not(.has-text) .ic.send { display:none; }
+#pop .row.ask.has-text .ic#mic:not(.rec) { display:none; }
+
+/* The open tile lies above the voice layer and the small voice ring, so neither covers text and buttons */
+#pop { z-index:13; }
+
+/* files in a node window and the file a bot shows (17.12.2026) */
+#pop .files-btn { display:inline-flex; align-items:center; gap:6px; margin:8px 0 4px; padding:5px 13px; border:1px solid #d5d5cc; border-radius:999px; background:#fff; color:var(--ink); font:inherit; font-size:12.5px; cursor:pointer; }
+#pop .files-btn:hover { background:#f2f2ec; }
+#pop .files-btn:focus-visible { outline:2px solid #2563eb; outline-offset:2px; }
+#pop .shownfile { margin:8px 0; padding:10px 12px; border:1px solid #dcd3ad; background:#faf7ea; border-radius:12px; }
+#pop .sf-head { display:flex; align-items:center; gap:8px; }
+#pop .sf-name { cursor:pointer; text-decoration:underline; text-underline-offset:3px; overflow-wrap:anywhere; }
+#pop .sf-note { margin-top:4px; color:var(--mut); }
+#pop .sf-prev { display:block; width:100%; margin-top:8px; border:0; border-radius:8px; background:#fff; }
+#pop img.sf-prev { max-height:260px; object-fit:contain; cursor:pointer; }
+#pop iframe.sf-prev { height:300px; }
+#reader .rdwrap.wide { width:min(1100px, 100%); height:86vh; }
+#reader .rdmedia { padding:0; background:#f1f1ec; display:flex; align-items:center; justify-content:center; }
+#reader .rdmedia iframe { width:100%; height:100%; border:0; background:#fff; }
+#reader .rdmedia img { max-width:100%; max-height:100%; object-fit:contain; }
+#reader .rdfile { display:flex; justify-content:space-between; gap:14px; padding:9px 6px; border-top:1px solid #ecece6; cursor:pointer; overflow-wrap:anywhere; }
+#reader .rdfile:hover, #reader .rdfile:focus-visible { background:#f4f4ef; outline:none; }
+#reader .rdfile i { color:var(--mut); font-style:normal; white-space:nowrap; font-variant-numeric:tabular-nums; }
+#reader .rtop [data-rd="list"] { margin-right:6px; }

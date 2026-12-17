@@ -125,6 +125,8 @@ export function createManhattanFlight({scene,camera,controls,renderer,quality,ge
   for(const t of tileLODs){if(!residentFar.has(t.far))t.far.dispose();delete t.far;}
   }
   geometryLoadMs=performance.now()-geometryStart;
+  // Erst aufwaermen, wenn die Stadt im Endzustand steht; sonst werden alle Materialien fuer einen Zwischenstand uebersetzt
+  while(window.__cityHold)await new Promise(r=>setTimeout(r,30));
   // Pre-upload all detail textures, compile and exercise both mesh LODs, including
   // hidden emissive/vehicle passes, before making the flight controls interactive.
   const warmCamera=camera.clone(),s=nearPose();warmCamera.position.copy(s.target).addScaledVector(s.dir,safeDistance(s.span,s.dir));warmCamera.lookAt(s.target);warmCamera.zoom=(warmCamera.top-warmCamera.bottom)/s.span;warmCamera.near=.1;warmCamera.far=8000;warmCamera.updateProjectionMatrix();warmCamera.updateMatrixWorld(true);
@@ -153,7 +155,8 @@ export function createManhattanFlight({scene,camera,controls,renderer,quality,ge
     // must not change quality or visibility between compile and upload.
     renderer.setRenderTarget(null);const sz=renderer.getSize(new THREE.Vector2());renderer.setViewport(0,0,sz.x,sz.y);renderer.setScissorTest(false);
     renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;
-    renderer.compile(scene,warmCamera);renderer.render(scene,warmCamera);renderer.getContext().finish();warmVariants.push(q);
+    // Mit Look-Paket zeichnet die Stadt in ein Renderziel; die Bildschirm-Fassung der Shader wird dann nicht gebraucht
+    if(!window.__cityLook)renderer.compile(scene,warmCamera);renderer.render(scene,warmCamera);renderer.getContext().finish();warmVariants.push(q);
     detail.visible=oldDetail;proxy.visible=oldProxy;
     await new Promise(r=>requestAnimationFrame(r));
    }

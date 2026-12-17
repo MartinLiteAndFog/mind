@@ -1,0 +1,30 @@
+#pop .node-goal { margin: .4rem 0; padding: .6rem 0; border-top: 1px solid #ccc; overflow: auto; overflow-wrap: anywhere; max-height: 36vh; }
+.node-goal dl { display: grid; grid-template-columns: max-content 1fr; gap: .15rem .65rem; margin: .45rem 0; }
+.node-goal dt { color: var(--mut); }
+.node-goal dd { margin: 0; }
+#pop.min .goal-action, #pop.min .node-goal { display: none; }
+.goal-editor { width: min(28rem, calc(100vw - 2rem)); max-height: 85dvh; box-sizing: border-box; border: 1px solid #b9b9b3; border-radius: .65rem; padding: 1.25rem; font: inherit; }
+.goal-editor::backdrop { background: rgb(0 0 0 / 35%); }
+.goal-editor form, .goal-editor label { display: grid; gap: .3rem; }
+.goal-editor form { gap: .7rem; }
+.goal-editor h2, .goal-editor p { margin: 0; }
+.goal-editor input, .goal-editor select, .goal-editor textarea { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; padding: .35rem; }
+.goal-editor .goal-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.goal-editor footer { display: flex; justify-content: flex-end; gap: .6rem; }
+.goal-editor [role=alert] { color: #983c28; }
+
+.node-goal h4 { margin: .6rem 0 .2rem; font-size: .85em; color: var(--mut); font-weight: 600; }
+.node-goal ul { margin: 0; padding-left: 1.1rem; }
+.node-goal .goal-criteria { list-style: none; padding-left: 0; }
+.node-goal .goal-criteria label { display: flex; gap: .4rem; align-items: baseline; cursor: pointer; }
+/* the generic #pop input rule (flex:1, padding, border) stretched the checkbox and pushed the text to the right */
+#pop .node-goal .goal-criteria input[type="checkbox"], .node-goal .goal-criteria input[type="checkbox"] { flex: none; width: auto; min-width: 0; margin: 0; padding: 0; border: 0; }
+.node-goal .goal-criteria label { text-align: left; }
+.node-goal .overdue { color: #983c28; font-weight: 600; }
+.goal-editor label small, .goal-editor details small { color: #61625c; font-weight: normal; }
+.goal-editor .goal-fields.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.goal-editor details { display: grid; gap: .5rem; border-top: 1px solid #e0e0da; padding-top: .5rem; }
+.goal-editor details[open] > * + * { margin-top: .5rem; }
+.goal-editor summary { cursor: pointer; color: #405968; }
+.goal-editor footer span { flex: 1; }
+.goal-editor footer [data-remove] { color: #983c28; }

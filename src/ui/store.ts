@@ -44,14 +44,17 @@ export class Store {
   }
 
   async saveNow(force = false) {
-    try { localStorage.setItem(LS_KEY, JSON.stringify(this.state)); } catch { /* Kontingent */ }
+    let cached = false;
+    try { localStorage.setItem(LS_KEY, JSON.stringify(this.state)); cached = true; } catch { /* Kontingent */ }
     clearTimeout(this.timer);
-    if (this.backend !== 'datei' || (this.conflict && !force)) { this.dirty = false; return; }
+    if (this.backend === 'browser') { this.dirty = false; return cached; }
+    if (this.conflict && !force) { this.dirty = false; return false; }
     let r: Response;
     try { r = await fetch(`/api/state${force ? '?force=1' : ''}`, { method: 'PUT', body: JSON.stringify(this.state) }); }
-    catch { this.offline = true; return; } // bleibt dirty, wird nach Wiederverbindung nachgereicht
-    if (r.status === 409) { this.conflict = true; this.onConflict(); return; }
+    catch { this.offline = true; return false; } // bleibt dirty, wird nach Wiederverbindung nachgereicht
+    if (r.status === 409) { this.conflict = true; this.onConflict(); return false; }
     if (r.ok) { const j = await r.json(); this.state.revision = j.revision; this.conflict = false; this.dirty = false; this.offline = false; this.onSaved(j.revision); }
+    return r.ok;
   }
 
   async reload() {

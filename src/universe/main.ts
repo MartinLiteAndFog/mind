@@ -28,6 +28,7 @@ import { installTalk, type TalkTarget } from './talk.ts';
 import { installPing } from './ping.ts';
 import { updateMusicLocation } from './music-location.ts';
 import { installAudienz } from './audienz.ts';
+import { installOwnerCockpit } from './owner-cockpit.ts';
 import { GLOW_FRAG, GLOW_VERT, glowPlaces } from './weltall/glow.ts';
 import { installMark } from './mark.ts';
 import './fps.ts';
@@ -542,6 +543,7 @@ function rebuild(s: GraphState) {
   const old = new Map(u.bodies.map((b) => [b.id, b.i])), oldP = P, oldV = P2;
   // the galaxies of other Minds: stand-ins until they share
   u = buildUniverse(world.far ? withDemoShares(s) : s); revision = s.revision; lastState = s; talk.refreshed();
+  ownerCockpit.setOwner(u.bodies[0]?.node.title);
   motion = (world.motion ?? orbitMotion)(u);
   // a changed state must not throw swimming fish back to the start: bodies that existed keep place and course
   motion.adopt?.((id) => { const i = old.get(id); return i === undefined ? null : [oldP[i * 3], oldP[i * 3 + 1], oldP[i * 3 + 2], oldV[i * 3], oldV[i * 3 + 1], oldV[i * 3 + 2]]; });
@@ -811,13 +813,19 @@ const talk = installTalk({
   },
 });
 
-// ---------- info card ----------
+// ---------- cockpit and info card ----------
+const ownerCockpit = installOwnerCockpit(
+  (id) => goTo(u.byId.get(id) ?? -1),
+  () => { keys.clear(); void loadState(); void loadRuns(); },
+);
+
 function renderCard() {
   const b = u.bodies[selected];
-  card.hidden = !b;
+  const isOwner = b !== undefined && b === u.bodies[0];
+  card.hidden = !b || isOwner;
   ($('to-map') as HTMLAnchorElement).href = b ? '/?focus=' + encodeURIComponent(b.id) : '/';
-  talk.setBody(b && !flight ? talkTarget(b) : null);   // talking works from afar: a marked body can be spoken to without flying there
-  if (!b) {clearWaChatCard();return;}
+  talk.setBody(b && !isOwner && !flight ? talkTarget(b) : null);   // talking works from afar: a marked body can be spoken to without flying there
+  if (!b || isOwner) { clearWaChatCard(); acts.replaceChildren(); return; }
   const el = (tag: string, cls: string, text?: string) => { const e = document.createElement(tag); e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const kind = [world.id==='weltall'&&b.kind==='sun'&&!blackHoleEnabled?tr('Zentralgestirn','Central star'):world.kinds[b.kind], b.node.type, b.node.isBot ? 'Bot' : '', b.tier ? TIER_LABELS[b.tier] : '', running.has(b.id) ? tr('läuft gerade','running now') : ''].filter(Boolean).join(' · ');
   const isPerson = b.kind === 'person' || b.node.type === 'Person';if(!isPerson)clearWaChatCard();
@@ -876,7 +884,11 @@ function renderCard() {
     // topic nodes: one statement on first sight, the rest behind Details (node-card.ts)
     const runs = parts.filter((x): x is HTMLElement => x instanceof HTMLElement && x.classList.contains('run-detail'));
     card.classList.add('nc'); if (card.dataset.for !== b.id) { card.dataset.for = b.id; card.scrollTop = 0; }
-    card.replaceChildren(...nodeCard({ u, b, kind, running: running.has(b.id), path: b.path.length > 1 ? path : null, blockers, runs, link, close, go: (id) => goTo(u.byId.get(id) ?? -1) }));
+    card.replaceChildren(...nodeCard({ u, b, kind, running: running.has(b.id), path: b.path.length > 1 ? path : null, blockers, runs, link, close, go: (id) => goTo(u.byId.get(id) ?? -1),
+      openCard: () => ownerCockpit.showNode(b.id, b.node.title),
+      files: fileCount(b.id) ? { count: fileCount(b.id), open: () => ownerCockpit.showNode(b.id, b.node.title, { files: true }) } : null,
+      shown: b.node.shownFile && !b.node.remote ? { path: b.node.shownFile.path, note: b.node.shownFile.note, raw: `/api/node-raw?id=${encodeURIComponent(b.id)}&path=${encodeURIComponent(b.node.shownFile.path)}`, view: () => ownerCockpit.showNode(b.id, b.node.title, { file: b.node.shownFile!.path }), hide: () => void hideShown(b.id) } : null,
+      ok: b.node.isBot && b.node.okNext?.text && !/^(nichts|nothing|-|–|keine?)\.?$/i.test(b.node.okNext.text.trim()) ? () => void giveOk(b.id) : null }));
   } else { card.classList.remove('nc'); card.replaceChildren(...parts.filter((x): x is Node => !!x)); }
   acts.replaceChildren(...[mark.buttons(b,throughBtn(b)), b.kind === 'person' ? null : (talk as { directButton?: HTMLElement }).directButton].filter((x): x is HTMLElement => !!x));   // talk to it, go through it
 }
@@ -899,6 +911,30 @@ function throughBtn(b: Body): HTMLButtonElement | null {
 
 // ---------- commands (text and voice) ----------
 let noteTimer = 0;
+/** files per node folder, fetched once per card (CLAUDE.md / AGENTS.md are the bot's own) */
+const fileCounts = new Map<string, number>();
+function fileCount(id: string): number {
+  if (!fileCounts.has(id)) {
+    fileCounts.set(id, 0);
+    void fetch(`/api/node-files?id=${encodeURIComponent(id)}`).then((r) => r.ok ? r.json() : []).then((f: { path: string }[]) => { const n = f.filter((x) => !/^(CLAUDE|AGENTS)\.md$/.test(x.path)).length; if (n) { fileCounts.set(id, n); renderCard(); } }).catch(() => { /* no folder */ });
+  }
+  return fileCounts.get(id) ?? 0;
+}
+/** Dismiss the file a bot shows – same rule as dg hide-file, on the owner's behalf */
+async function hideShown(id: string) {
+  try { await fetch('/api/dg', { method: 'POST', body: JSON.stringify({ cmd: 'hide-file', args: [], node: id, actor: 'owner', as: 'owner', mandate: 'owner', thread: '', depth: 0 }) }); } catch { /* offline */ }
+  void loadState();
+}
+/** OK for one bot from the universe card – same call as the map's OK button */
+async function giveOk(id: string) {
+  const t = u.bodies[u.byId.get(id) ?? -1]?.node.title ?? id;
+  try {
+    const r = await fetch('/api/ok', { method: 'POST', body: JSON.stringify({ nodeId: id, scope: 'self' }) });
+    const j = r.ok ? await r.json() as { started?: string[] } : null;
+    note(j?.started?.length ? tr(`${t}: OK gegeben – arbeitet.`, `${t}: OK given – working.`) : tr(`${t}: kein Lauf gestartet.`, `${t}: no run started.`));
+    void loadRuns();
+  } catch { note(tr('OK konnte nicht gesendet werden.', 'Could not send the OK.')); }
+}
 function note(text: string) { say.textContent = text; say.classList.add('show'); clearTimeout(noteTimer); noteTimer = window.setTimeout(() => say.classList.remove('show'), 5000); }
 function findWorld(name: string): World | undefined { const q = norm(name); return WORLDS.find((w) => [w.id, w.name, ...w.aliases].some((n) => norm(n) === q)) ?? WORLDS.find((w) => [w.name, ...w.aliases].some((n) => norm(n).startsWith(q) && q.length >= 3)); }
 
@@ -1001,6 +1037,12 @@ canvas.addEventListener('pointermove', (e) => {
 const release = (e: PointerEvent) => {
   const was = down; pointers.delete(e.pointerId); if (!pointers.size) down = null;
   if (was && !was.moved && e.type === 'pointerup') { const i = pick(e.clientX, e.clientY), h = hole && ((!hole.home && i === hole.anchor) || (i < 0 && onHole(e.clientX, e.clientY))) ? hole : null; if (h) holeClick(h); else if (i >= 0) {
+    if (u.bodies[i] === u.bodies[0]) {
+      selected = i; hover = -1; lastClick = { i: -1, t: 0 }; keys.clear();
+      renderCard();
+      ownerCockpit.show();
+      return;
+    }
     // one click marks the body and shows the way to it; only the double click flies there
     const t = performance.now(), twice = i === lastClick.i && t - lastClick.t < 420; lastClick = { i, t };
     if (twice) { goTo(i); note(tr(`Kurs auf ${u.bodies[i].node.title}.`, `Heading for ${u.bodies[i].node.title}.`)); } else { selected = i; hover = -1; renderCard(); note(tr(`${u.bodies[i].node.title} markiert – Doppelklick fliegt hin.`, `${u.bodies[i].node.title} marked – double-click flies there.`)); }
@@ -1011,6 +1053,7 @@ canvas.addEventListener('pointerleave', () => { hover = -1; });
 const minDist = () => (follow >= 0 && u.bodies[follow] ? motion.size[follow] * 2.4 : 0.5);
 canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (flight) return; cam.dist = Math.max(minDist(), Math.min(motion.radius * 8, cam.dist * Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0014)))); }, { passive: false });
 window.addEventListener('keydown', (e) => {
+  if (ownerCockpit.open) return;
   if (typing()) { if (e.key === 'Escape' && document.activeElement === input) input.blur(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey || (e.key === 'Enter' && e.target instanceof HTMLButtonElement)) return;
   if (e.key === '/' || e.key === 'Enter') { e.preventDefault(); if ($('talk').hidden) document.querySelector<HTMLButtonElement>('.tb.mind')?.click(); else talk.focusText(); return; }

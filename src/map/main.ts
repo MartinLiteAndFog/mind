@@ -1,4 +1,6 @@
 import { answerOf } from '../core/answer.ts';
+import { goalSummary, openGoalEditor, toggleCriterion } from './goal-editor.ts';
+import { renderGoals } from './goals.ts';
 import {activityLabel} from '../core/activity-label.ts';
 import { voxVocabulary, setVoxVocabulary, voxText } from '../core/vox-names.ts';
 import { ANTHROPIC_MODELS } from '../core/anthropic-models.ts';
@@ -11,6 +13,7 @@ import {extractLocal,validateNoteExtraction,type NoteExtraction} from '../core/c
 import {topicClusters,people,searchPeople,contactPaths,saveObservation,closeness,requestMatches,shortestContactRoutes,contactRouteOptions,connectionExplanation,networkDistances,sectors} from '../core/connections.ts';
 import { OWNER_ID, OWNER_ALIASES, OWNER, tr, getLang, setLang, setOwner } from '../core/i18n.ts';
 import { Store } from '../ui/store.ts';
+import { normalize } from '../core/io.ts';
 import { defaultUpdatePrompt, planeName, type GraphState, type GraphNode, type BranchPrompt, type BotMessage, type BestEntry } from '../core/model.ts';
 import { nodeById, children, addChild, touch, ancestors, descendants, removeBranch, restoreBranch } from '../core/graph.ts';
 import { taskMarkdown } from '../core/agents.ts';
@@ -28,9 +31,29 @@ const S = () => store.state;
 const $ = (id: string) => document.getElementById(id)!;
 const svg = $('map') as unknown as SVGSVGElement;
 const vp = $('vp') as unknown as SVGGElement;
+const universeCockpit = window.parent !== window && new URLSearchParams(location.search).get('cockpit') === 'universe';
+/** ?cockpit=universe&node=<id>: the universe shows this node's full card (OK, chat, details) instead of the cockpit. */
+const cockpitNode = universeCockpit ? new URLSearchParams(location.search).get('node') : null;
+
+function cockpitMessage(action: 'ready' | 'error' | 'close' | 'fly', id?: string) {
+  window.parent.postMessage({ source: 'mind-owner-cockpit', action, id }, location.origin);
+}
 
 const view = { x: 60, y: 0, k: 1 };
-const collapsed = new Set<string>();
+/**
+ * Fold state, opt-in: every node with children starts collapsed (the root stays open, so only the
+ * main nodes show at first). Opening a node reveals its direct children, which are collapsed again.
+ * Only explicitly opened nodes are stored. Same add/delete/has surface as the former Set.
+ */
+class Folds {
+  readonly open = new Set<string>();
+  private rootClosed = false;
+  private isRoot(id: string) { return id === root(S()); }
+  has(id: string): boolean { if (this.isRoot(id)) return this.rootClosed; return children(S(), id).length > 0 && !this.open.has(id); }
+  add(id: string) { if (this.isRoot(id)) this.rootClosed = true; else this.open.delete(id); }
+  delete(id: string) { if (this.isRoot(id)) this.rootClosed = false; else this.open.add(id); }
+}
+const collapsed = new Folds();
 /** orbit: phase key when a node turns with another ring than its own radius (overview: main branches follow their bots). */
 let pos = new Map<string, { x: number; y: number; depth: number; ang?: number; a0?: number; r?: number; orbit?: number }>();
 const LAYOUT_KEY = 'mind-layout';
@@ -72,7 +95,10 @@ function planeOf(s: GraphState, id: string): number {
   return nodeById(s, top)?.plane ?? 0;
 }
 const BRIDGE_IDS = ['planer'];
-function planeTotal(_s: GraphState) { return 4; }
+const GOALS = 4;
+const goalsView = () => plane === GOALS && !focusId;
+const viewName = (s: GraphState, k: number) => k === GOALS ? 'Goals' : planeName(s, k);
+function planeTotal(_s: GraphState) { return GOALS + 1; }
 function bridgeOnPlane(id: string, k: number) {
   return id === 'planer' && k < 2;
 }
@@ -101,10 +127,14 @@ function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, 
   parent?.appendChild(e);
   return e;
 }
+const MIC_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>';
+
 function note(msg: string) {
   const n = $('note');
   n.textContent = msg;
   n.hidden = false;
+  const live = document.getElementById('pop-live');
+  if (live) { live.textContent = ''; setTimeout(() => (live.textContent = msg), 50); }
   clearTimeout((n as unknown as { t: number }).t);
   (n as unknown as { t: number }).t = window.setTimeout(() => (n.hidden = true), 4000);
 }
@@ -116,6 +146,11 @@ function root(s: GraphState) {
 }
 
 function layout(s: GraphState) {
+  if (goalsView()) {
+    pos = new Map([[root(s), { x: 0, y: 0, depth: 0 }]]);
+    arcRing = arcDepth = 0;
+    return;
+  }
   if (connectionsView()) return layoutConnections(s);
   if (focusId && nodeById(s, focusId)) return layoutFocus(s, focusId);
   if (mode === 'arc' || mode === 'circle') return layoutArc(s, mode === 'circle');
@@ -1148,18 +1183,25 @@ function curve(a: { x: number; y: number; ang?: number }, b: { x: number; y: num
 // ───────── Drawing ─────────
 
 function draw() {
+  if (universeCockpit) { renderPop(); return; }
   layout(S());
   render();
   updatePlaneBtn();
 }
 
 function render() {
+  if (universeCockpit) { renderPop(); return; }
   const s = S();
   const pathSet = focusId ? new Set(focusPath) : null;
   const eg = $('edges');
   const ng = $('nodes');
   eg.replaceChildren();
   ng.replaceChildren();
+  renderGoals(store, goalsView(), id => setFocus(id));
+  if (goalsView()) {
+    $('pop').hidden = true;
+    return;
+  }
   if(connectionFocus()){renderConnectionFocus(s,eg,ng);applyView(false);renderPop();return;}
   if (connectionsView()) { renderConnections(s,eg,ng); applyView(false); renderPop(); return; }
   if (arcNow() && arcRing) {
@@ -1180,13 +1222,13 @@ function render() {
       if (!s.edges.some(e => e.primary && e.from === r && e.to === id)) el('path', { class: 'xlink', d: 'M0,0 L' + b.x + ',' + b.y }, eg);
     }
     // other planes stand perpendicular to this one: seen from the side as a line through the owner
-    const other = [0, 1, 2, 3].filter(k => k !== plane);
+    const other = Array.from({ length: planeTotal(s) }, (_, k) => k).filter(k => k !== plane);
     if (other.length) {
       const R = Math.max(arcRing * (arcDepth + 0.5), 260);
       el('path', { class: 'planeaxis', d: mode === 'circle' ? `M0,${-R} L0,${R}` : `M0,0 L0,${-R}` }, eg);
       other.forEach((k, i) => {
         const lb = el('text', { class: 'planelabel', x: 8, y: -R + 14 + i * 20, 'data-plane': k }, eg) as SVGTextElement;
-        lb.textContent = planeName(s, k);
+        lb.textContent = viewName(s, k);
       });
     }
   }
@@ -1233,6 +1275,8 @@ function render() {
     const rad = bigRoot ? rootRad() : pathSet&&id===focusId ? 18 : isRoot ? 14 : 9;
     const g = el('g', { class: `node${voiceHl.has(id) ? ' vhl' : voiceDim && voiceHl.size && !isRoot ? ' dim' : ''}${bigRoot ? ' big' : ''}${sel?.kind === 'node' && sel.id === id ? ' on' : ''}${pathSet && !pathSet.has(id) ? ' dim' : ''}${pathSet && id === focusId ? ' focus' : ''}${node.blocker && !isRoot ? ' blocked' : ''}`, 'data-node': id, transform: `translate(${p.x},${p.y})` }, ng);
     if (node.isBot && !bigRoot) el('circle', { class: 'ring', r: rad + 6 }, g);
+    // A partner's bot (mirrored branch): grey ring, grey spinner while it works – distinct from own bots
+    if (!node.isBot && node.remote?.bot && !node.remote.network && !bigRoot) { const rg = el('g', { class: 'remote-bot' }, g); el('circle', { class: 'ring', r: rad + 6 }, rg); el('title', {}, rg).textContent = tr(`Bot von ${node.remote.origin}`, `${node.remote.origin}'s bot`) + (node.remote.busy ? ' · ' + tr('arbeitet gerade', 'working right now') : ''); if (node.remote.busy) el('circle', { class: 'spin-ring', r: rad + 11 }, rg); }
     if ((node.isBot && liveRuns.some((x) => x.nodeId === id && x.status === 'läuft')) || (isRoot && voiceBusy)) { const sp = el('g', { class: 'zs' }, g); el('circle', { class: 'spin-ring', r: bigRoot ? rad - 14 : rad + 11 }, sp); el('title', {}, sp).textContent = tr('arbeitet gerade', 'working right now'); }
     el('circle', { class: 'dot', r: rad }, g);
     if (node.isBot && bigRoot) el('circle', { class: 'ring', r: rad - 7 }, g);
@@ -1439,6 +1483,7 @@ function anchor(): { x: number; y: number } | null {
  * layout changes (running bots) – otherwise it would jump away from under the pointer.
  */
 function placePop(force = false) {
+  if (universeCockpit) return;
   const pop = $('pop');
   if (pop.dataset.dragged === pop.dataset.key && pop.style.top) return; // moved by the user: leave it
   if (pop.classList.contains('big')) { pop.style.left = ''; pop.style.top = ''; pop.style.maxHeight = ''; return; }
@@ -1566,7 +1611,7 @@ function modelHead(id: string) {
   const hasChat = ms.some((m) => m.runtime === 'chat');
   const win = `<span class="ic" data-a="big" title="${big ? tr('Verkleinern', 'Make smaller') : tr('Groß ansehen', 'View large')}">${big ? '⤡' : '⤢'}</span><span class="ic" data-a="nmenu" title="${tr('Mehr', 'More')}">⋯</span><span class="ic" data-a="min" title="${minimized ? tr('Wieder öffnen', 'Reopen') : tr('Minimieren', 'Minimize')}">${minimized ? '▢' : '–'}</span><span class="ic" data-a="close" title="${tr('Schließen (Esc)', 'Close (Esc)')}">×</span>`;
   // Row 1: name + window buttons · row 2: models (full width) + bot actions
-  return `<div class="mhead mh2"><div class="mrow1"><span class="mtitle" data-rename="${esc(id)}" title="${tr('Doppelklick: umbenennen', 'Double-click: rename')}">${esc(nodeById(S(), id)?.title)}</span><span class="sp"></span>${win}</div><div class="mrow2"><span class="dd-btn" data-a="mset" title="${esc(ms.map(mlabel).join(' + '))} – ${tr('Modell, Denkstufe, Zugriff', 'model, reasoning level, access')}">${ms.map(short).map(esc).join(' + ')}${ms.length ? `<i class="eff">· ${esc(EFFORTS().find((e) => e[0] === effortOf(id))?.[1] ?? '')}${nodeById(S(), id)?.private ? tr(' · privat', ' · private') : ''}</i>` : ''} ${CHEV}</span><span class="ic plus" data-a="mmore" title="${tr('weiteres Modell (Abstimmung)', 'another model (vote)')}">+</span>${hasChat ? `<span class="where chat" title="${tr('Dieser Bot arbeitet im Chat: Aufträge warten, bis du sie dort abholst', 'This bot works in the chat: tasks wait until you pick them up there')}">Chat</span><span class="ic" data-a="open-chat" title="${tr('Chat öffnen', 'Open chat')}">↗</span>` : ms.some((m) => m.runtime === 'claude' || m.runtime === 'codex') ? `<span class="where mac" title="${tr('Dieser Bot arbeitet selbst auf deinem Mac (dein Abo). Hier im Fenster mit ihm sprechen – Mikrofon in der Mind-App.', 'This bot works on its own on your Mac (your subscription). Talk to it here in the window – microphone in the Mind app.')}">Mac</span><span class="ic" data-a="open-chat" title="${nodeById(S(), id)?.agentProfile?.chatUrl ? tr('Gespeicherten Chat dieses Bots öffnen', "Open this bot's saved chat") : tr(`Mit diesem Bot im ${ms.every((m) => m.runtime === 'codex') ? 'ChatGPT' : 'Claude'}-Chat weiterarbeiten (Start-Auftrag wird mitgegeben)`, `Continue with this bot in ${ms.every((m) => m.runtime === 'codex') ? 'ChatGPT' : 'Claude'} chat (start task included)`)}">↗</span>` : ''}<span class="sp"></span>${id === root(S()) ? `<span class="ic act" data-a="cleanup" title="${tr('Aufräumen: Zusammenfassungen und Kurzlagen verdichten, Erledigtes schließen, Doppeltes zusammenführen – mit Vorschau', 'Tidy up: condense summaries and short status, close finished items, merge duplicates – with preview')}">🧹</span>` : ''}<span class="ic act" data-a="update" title="${tr('Aktualisieren: Lage prüfen, Daten und Arbeitsanweisung pflegen, Unter-Bots anstoßen', 'Update: check the situation, maintain data and work instruction, nudge sub-bots')}">↻</span><span class="ic ${nodeMenu === 'instr' ? 'on' : ''}" data-a="instr" title="${tr('Arbeitsanweisung dieses Bereichs', 'Work instruction of this area')}">≡</span></div></div>`;
+  return `<div class="mhead mh2"><div class="mrow1"><span class="mtitle" data-rename="${esc(id)}" title="${tr('Doppelklick: umbenennen', 'Double-click: rename')}">${esc(nodeById(S(), id)?.title)}</span><span class="sp"></span>${win}</div><div class="mrow2"><span class="dd-btn" data-a="mset" title="${esc(ms.map(mlabel).join(' + '))} – ${tr('Modell, Denkstufe, Zugriff', 'model, reasoning level, access')}">${ms.map(short).map(esc).join(' + ')}${ms.length ? `<i class="eff">· ${esc(EFFORTS().find((e) => e[0] === effortOf(id))?.[1] ?? '')}${nodeById(S(), id)?.private ? tr(' · privat', ' · private') : ''}</i>` : ''} ${CHEV}</span><span class="ic plus" data-a="mmore" title="${tr('weiteres Modell (Abstimmung)', 'another model (vote)')}">+</span>${hasChat ? `<span class="where chat" title="${tr('Dieser Bot arbeitet im Chat: Aufträge warten, bis du sie dort abholst', 'This bot works in the chat: tasks wait until you pick them up there')}">Chat</span><span class="ic" data-a="open-chat" title="${tr('Chat öffnen', 'Open chat')}">↗</span>` : ms.some((m) => m.runtime === 'claude' || m.runtime === 'codex') ? `<span class="where mac" title="${tr('Dieser Bot arbeitet selbst auf deinem Mac (dein Abo). Hier im Fenster mit ihm sprechen – Mikrofon in der Mind-App.', 'This bot works on its own on your Mac (your subscription). Talk to it here in the window – microphone in the Mind app.')}">${tr('auf Mac', 'on Mac')}</span><span class="ic" data-a="open-chat" title="${nodeById(S(), id)?.agentProfile?.chatUrl ? tr('Gespeicherten Chat dieses Bots öffnen', "Open this bot's saved chat") : tr(`Mit diesem Bot im ${ms.every((m) => m.runtime === 'codex') ? 'ChatGPT' : 'Claude'}-Chat weiterarbeiten (Start-Auftrag wird mitgegeben)`, `Continue with this bot in ${ms.every((m) => m.runtime === 'codex') ? 'ChatGPT' : 'Claude'} chat (start task included)`)}">↗</span>` : ''}<span class="sp"></span>${id === root(S()) ? `<span class="ic act" data-a="cleanup" title="${tr('Aufräumen: Zusammenfassungen und Kurzlagen verdichten, Erledigtes schließen, Doppeltes zusammenführen – mit Vorschau', 'Tidy up: condense summaries and short status, close finished items, merge duplicates – with preview')}">🧹</span>` : ''}<span class="ic act" data-a="update" title="${tr('Aktualisieren: Lage prüfen, Daten und Arbeitsanweisung pflegen, Unter-Bots anstoßen', 'Update: check the situation, maintain data and work instruction, nudge sub-bots')}">↻</span><span class="ic ${nodeMenu === 'instr' ? 'on' : ''}" data-a="instr" title="${tr('Arbeitsanweisung dieses Bereichs', 'Work instruction of this area')}">≡</span></div></div>`;
 }
 
 function botSourceMenu(id: string) {
@@ -1661,6 +1706,11 @@ function chefOf(id: string): string | null {
   return null;
 }
 
+function emptyTalkHtml(id: string) {
+  const t = nodeById(S(), id)?.title ?? '';
+  return `<div class="empty-talk">${tr(`Noch kein Gespräch mit ${esc(t)}. Schreib unten, zum Beispiel: <i>„Was steht als Nächstes an?“</i>`, `No conversation with ${esc(t)} yet. Write below, for example: <i>"What is next?"</i>`)}</div>`;
+}
+
 function detailsHtml(n: { id: string; summary: string; openPoints: string[]; isBot?: boolean }) {
   const chef = n.isBot ? null : chefOf(n.id);
   const f = n.isBot ? (m: BotMessage) => m.to === n.id || m.from === n.id : (m: BotMessage) => m.about === n.id;
@@ -1683,7 +1733,7 @@ function detailsHtml(n: { id: string; summary: string; openPoints: string[]; isB
   const news = S().log.filter((l) => l.nodeId === n.id && Date.parse(l.at) > since && !/^(Lauf|Run) |Modell im Chat|Model in chat/.test(l.text)).slice(-4).reverse();
   const newsHtml = news.length ? `<div class="news"><div class="grp">${tr('Neu', 'New')}</div>${news.map((l) => `<div class="nw${newsOpen.has(l.at) ? ' open' : ''}" data-a="news" data-id="${esc(l.at)}"><i>${esc(new Date(l.at).toLocaleString(LOC(), { weekday: 'short', hour: '2-digit', minute: '2-digit' }))}</i> ${esc(l.text.replace(new RegExp(`^(${[OWNER_ID, ...OWNER_ALIASES].join('|')}): `), '').replace(/^[a-z0-9-]+: /, ''))}</div>`).join('')}</div>` : '';
   return `${newsHtml}${filesHtml}${n.summary ? `<div class="stand ${detailsOpen ? 'full' : ''}" data-a="details" title="${tr('Klicken: ganz lesen', 'Click: read in full')}">${md(n.summary)}</div>` : ''}
-    ${recent}
+    ${recent || (n.isBot && !all.length ? emptyTalkHtml(n.id) : '')}
     ${hasMore ? `<div class="more-btn" data-a="details">${detailsOpen ? CHEV.replace('M1 1l4 4 4-4', 'M1 5l4-4 4 4') : CHEV} ${[older ? tr(`${older} ältere Nachrichten`, `${older} older messages`) : '', n.openPoints.length ? tr(`${n.openPoints.length} offene Punkte`, `${n.openPoints.length} open points`) : '', decs.length ? tr(`${decs.length} Entscheidungen`, `${decs.length} decisions`) : '', instr ? tr('Arbeitsanweisung', 'Work instruction') : ''].filter(Boolean).join(' · ')}</div>` : ''}
     ${detailsOpen ? `<div class="details">
       ${instr ? `<div class="instr"><div class="grp">${tr('Arbeitsanweisung', 'Work instruction')} · ${esc(instr.at.slice(0, 10))} · ${esc(who(instr.by))} · <b class="lnk" data-a="instr">${tr('bearbeiten', 'edit')}</b></div>${md(instr.text).replace(/\n/g, '<br>')}</div>` : ''}
@@ -1724,7 +1774,41 @@ const nodeFilesCache = new Map<string, { path: string; size: number; at: string 
 async function loadNodeFiles(id: string) {
   try { const f = await (await fetch(`/api/node-files?id=${encodeURIComponent(id)}`)).json(); const old = JSON.stringify(nodeFilesCache.get(id)); nodeFilesCache.set(id, f); if (old !== JSON.stringify(f) && sel?.kind === 'node' && sel.id === id) renderPop(); } catch { /* */ }
 }
+const RAW = (id: string, p: string, dl = false) => `/api/node-raw?id=${encodeURIComponent(id)}&path=${encodeURIComponent(p)}${dl ? '&dl=1' : ''}`;
+const VIEW_RX = /\.(pdf|png|jpe?g|gif|webp|svg|html?)$/i, IMG_RX = /\.(png|jpe?g|gif|webp|svg)$/i, TEXT_RX = /\.(md|txt|csv|tsv|json|ya?ml|log|xml|ts|js|py|sh|toml|ini)$/i;
+const fmtSize = (b: number) => b < 1024 ? b + ' B' : b < 1048576 ? Math.round(b / 1024) + ' KB' : (b / 1048576).toFixed(1) + ' MB';
+const visibleFiles = (id: string) => (nodeFilesCache.get(id) ?? []).filter((f) => !/^(CLAUDE|AGENTS)\.md$/.test(f.path));
+/** Top of a node card: the file a bot shows (dg show-file) and the button to the node folder's files. */
+function filesBarHtml(n: GraphNode): string {
+  if (n.remote) return '';
+  if (!nodeFilesCache.has(n.id)) loadNodeFiles(n.id);
+  const files = visibleFiles(n.id), sf = n.shownFile;
+  const shown = sf ? `<div class="shownfile"><div class="sf-head"><b>${tr('Zeigt dir', 'Shows you')}</b><span class="sf-name" data-a="open-file" data-id="${esc(sf.path)}" title="${tr('Ansehen', 'View')}">${esc(sf.path)}</span><span class="sp"></span><span class="ic" data-a="hide-shown" title="${tr('Ausblenden', 'Dismiss')}">×</span></div>${sf.note ? `<div class="sf-note">${esc(sf.note)}</div>` : ''}${IMG_RX.test(sf.path) ? `<img class="sf-prev" data-a="open-file" data-id="${esc(sf.path)}" src="${RAW(n.id, sf.path)}" alt="${esc(sf.path)}">` : /\.pdf$/i.test(sf.path) ? `<iframe class="sf-prev" src="${RAW(n.id, sf.path)}#view=FitH" title="${esc(sf.path)}"></iframe>` : ''}</div>` : '';
+  const btn = files.length ? `<button type="button" class="files-btn" data-a="files-list" title="${tr('Dateien im Ordner dieses Knotens ansehen', 'View the files in this node’s folder')}">${tr('Dateien', 'Files')} · ${files.length}</button>` : '';
+  return shown + btn;
+}
+/** The node folder's files in the reader: one row each, a click shows it. */
+async function openFileList(id: string) {
+  if (!nodeFilesCache.has(id)) await loadNodeFiles(id);
+  const files = visibleFiles(id), el = $('reader');
+  el.dataset.node = id;
+  el.innerHTML = `<div class="rdwrap"><div class="rtop"><b>${tr('Dateien', 'Files')}</b><i>${esc(nodeById(S(), id)?.title ?? id)}</i><span class="sp"></span><span class="ic" data-rd="close" title="${tr('Schließen (Esc)', 'Close (Esc)')}">×</span></div><div class="rdbody">${files.length ? `<div class="rdfiles">${files.map((f) => `<div class="rdfile" data-rd="open" data-path="${esc(f.path)}" role="button" tabindex="0"><span>${esc(f.path)}</span><i>${fmtSize(f.size)} · ${esc(new Date(f.at).toLocaleString(getLang(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}</i></div>`).join('')}</div>` : `<div class="mut">${tr('Der Ordner ist leer.', 'The folder is empty.')}</div>`}</div></div>`;
+  el.hidden = false;
+}
+/** Any file of a node folder: pictures and PDFs inline, text as text, everything else to download. */
+function openFile(id: string, path: string) {
+  if (TEXT_RX.test(path)) { void openReader(id, path); return; }
+  const el = $('reader'), raw = RAW(id, path);
+  el.dataset.node = id;
+  const body = IMG_RX.test(path) ? `<img src="${raw}" alt="${esc(path)}">`
+    : /\.pdf$/i.test(path) ? `<iframe src="${raw}" title="${esc(path)}"></iframe>`
+    : /\.html?$/i.test(path) ? `<iframe src="${raw}" sandbox="" title="${esc(path)}"></iframe>`
+    : `<div class="mut" style="padding:24px">${tr('Diese Datei lässt sich hier nicht anzeigen.', 'This file cannot be shown here.')} <a href="${RAW(id, path, true)}" download>${tr('Herunterladen', 'Download')}</a></div>`;
+  el.innerHTML = `<div class="rdwrap wide"><div class="rtop"><span class="ic" data-rd="list" title="${tr('Alle Dateien', 'All files')}">←</span><b>${esc(path)}</b><i>${esc(nodeById(S(), id)?.title ?? id)}</i><span class="sp"></span><a class="ic" href="${raw}" target="_blank" rel="noopener" title="${tr('In neuem Tab öffnen', 'Open in a new tab')}">↗</a><a class="ic" href="${RAW(id, path, true)}" download title="${tr('Herunterladen', 'Download')}">⤓</a><span class="ic" data-rd="close" title="${tr('Schließen (Esc)', 'Close (Esc)')}">×</span></div><div class="rdbody rdmedia">${body}</div></div>`;
+  el.hidden = false;
+}
 async function openReader(id: string, path: string) {
+  $('reader').dataset.node = id;
   const r = await fetch(`/api/node-file?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}`);
   const txt: string = r.ok ? await r.text() : String((await r.json()).error);
   const el = $('reader');
@@ -1932,7 +2016,7 @@ function okLineHtml(id: string) {
   if (!n.okNext) return '';
   const busy = liveRuns.some((r) => r.nodeId === id && r.status === 'läuft');
   const q = n.okBudget ?? 0;
-  return `<div class="okline" title="${tr(`Was ${esc(n.title)} tut, wenn du OK gibst (Stand ${esc(n.okNext.at.slice(0, 16).replace('T', ' '))})`, `What ${esc(n.title)} does when you give OK (as of ${esc(n.okNext.at.slice(0, 16).replace('T', ' '))})`)}"><span class="okl">${tr('Bei OK:', 'On OK:')}</span><b>${esc(n.okNext.text)}</b>${q ? `<i>${q - okUsedToday(id)}/${q}</i>` : ''}<span class="okbtn${busy ? ' off' : ''}" data-a="ok" title="${busy ? tr('Bot arbeitet gerade', 'Bot is working right now') : tr('Freigeben – der Bot führt das jetzt aus', 'Approve – the bot runs this now')}">OK</span></div>`;
+  return `<div class="okline" title="${tr(`Was ${esc(n.title)} tut, wenn du OK gibst (Stand ${esc(n.okNext.at.slice(0, 16).replace('T', ' '))})`, `What ${esc(n.title)} does when you give OK (as of ${esc(n.okNext.at.slice(0, 16).replace('T', ' '))})`)}"><span class="okl">${tr('Nächster Schritt:', 'Next step:')}</span><b>${esc(n.okNext.text)}</b>${q ? `<i>${q - okUsedToday(id)}/${q}</i>` : ''}<span class="okbtn${busy ? ' off' : ''}" data-a="ok" title="${busy ? tr('Bot arbeitet gerade', 'Bot is working right now') : tr('Freigeben – der Bot führt das jetzt aus', 'Approve – the bot runs this now')}">${busy ? tr('Läuft …', 'Running …') : tr('Freigeben', 'Approve')}</span></div>`;
 }
 
 function ownerRouteHtml(n:GraphNode){
@@ -2027,7 +2111,7 @@ function personProfileHtml(n:GraphNode){
  (requests.length?'<section class="person-section person-minus"><h4><i>−</i> '+tr('Gesuche','Requests')+'</h4>'+requests.map(q=>'<div class="person-request"><div>'+esc(q.text)+'</div>'+(q.simulation?'<small>'+tr('Simulation – keine echte Anfrage','Simulation – not a real request')+'</small>':'')+'<button data-a="request-activate" data-request="'+esc(q.id)+'">'+tr('Weg finden','Find a path')+'</button></div>').join('')+resultHtml+'</section>':'')+
  '<details class="person-section person-settings"><summary>'+tr('Gesuch hinzufügen','Add request')+'</summary><div class="row"><input id="person-request-input" placeholder="'+tr('Neue Anfrage …','New request …')+'"><button data-a="request-add">'+tr('Speichern','Save')+'</button></div></details>'+
  '<details class="person-section person-settings"><summary>'+tr('Skill-Farbe & Aktivität bearbeiten','Edit skill colour & activity')+'</summary><div class="row"><span class="skill-swatch" style="background:'+skillColor(primarySkill(n).sector,primarySkill(n).position)+'"></span><select id="person-sector">'+skillSectors.map(x=>'<option value="'+esc(x)+'"'+(x===primarySkill(n).sector?' selected':'')+'>'+esc(sectorName(x))+'</option>').join('')+'</select></div><div class="row"><input id="person-primary-skill" value="'+esc(n.connectionPrimarySkill??primarySkill(n).label)+'" placeholder="'+tr('Hauptskill','Main skill')+'"><button data-a="skill-save">'+tr('Speichern','Save')+'</button></div><div class="row"><select id="person-activity-kind"><option value="email">'+tr('E-Mail','Email')+'</option><option value="call">'+tr('Telefonat','Phone call')+'</option><option value="meeting">'+tr('Treffen','Meeting')+'</option><option value="message">'+tr('Nachricht','Message')+'</option><option value="reported">'+tr('Kürzlicher Kontakt','Recent contact')+'</option><option value="mention">'+tr('Erwähnung','Mention')+'</option><option value="research">'+tr('Recherche','Research')+'</option></select><button data-a="activity-add">'+tr('Heute erfassen','Log today')+'</button></div></details>'+
- '</div><div class="foot person-note-foot"><div class="livebar" id="livebar" hidden></div><div class="row ask"><textarea id="prompt" rows="2" placeholder="'+tr('Notiz zu ','Note on ')+esc(n.title)+' …" aria-label="'+tr('Notiz zum Kontakt','Note on the contact')+'"></textarea><button type="button" id="mic" data-a="mic" title="'+tr('Spracheingabe','Voice input')+'" aria-label="'+tr('Spracheingabe','Voice input')+'">🎤</button><button type="button" data-a="send" title="'+tr('Notiz speichern','Save note')+'" aria-label="'+tr('Notiz speichern','Save note')+'">↑</button></div></div>';
+ '</div><div class="foot person-note-foot"><div class="livebar" id="livebar" hidden></div><div class="row ask"><textarea id="prompt" rows="2" placeholder="'+tr('Notiz zu ','Note on ')+esc(n.title)+' …" aria-label="'+tr('Notiz zum Kontakt','Note on the contact')+'"></textarea><button type="button" id="mic" data-a="mic" title="'+tr('Spracheingabe','Voice input')+'" aria-label="'+tr('Spracheingabe','Voice input')+'">'+MIC_SVG+'</button><button type="button" data-a="send" title="'+tr('Notiz speichern','Save note')+'" aria-label="'+tr('Notiz speichern','Save note')+'">↑</button></div></div>';
 }
 /** One click to the person: opens the owner's own mail, WhatsApp, messages or phone app. Missing details are asked for once and stored on the contact. */
 async function reachPerson(id:string,kind:string,edit=false){
@@ -2074,6 +2158,7 @@ function renderPop() {
   const vals = new Map<string, string>();
   if (same) pop.querySelectorAll<HTMLInputElement>('input[id],textarea[id]').forEach((el) => vals.set(el.id, el.value));
   const inputFocusId = same ? (document.activeElement as HTMLElement | null)?.id || null : null;
+  const ctrlFocus = same ? (document.activeElement as HTMLElement | null)?.closest('#pop [data-a]')?.getAttribute('data-a') ?? null : null;
   const keepScroll = (pop.querySelector('.body') as HTMLElement | null)?.scrollTop ?? 0;
   pop.dataset.key = key;
   let html = '';
@@ -2085,6 +2170,8 @@ function renderPop() {
     if(showsProfile(n.id))html=personProfileHtml(n);else html = `${n.isBot ? modelHead(n.id) : `<div class="mhead"><span class="ttl" data-rename="${esc(n.id)}" title="${tr('Doppelklick: umbenennen', 'Double-click: rename')}">${esc(n.title)}</span>${chefOf(n.id) && !n.remote ? `<i class="eff">· ${tr('Chef', 'Boss')}: ${esc(nodeById(s, chefOf(n.id)!)?.title)}</i>` : ''}<span class="sp"></span><span class="ic act" data-a="mkbot" title="${tr('Agent für diesen Knoten anlegen', 'Create an agent for this node')}">+</span><span class="ic" data-a="big" title="${big ? tr('Verkleinern', 'Make smaller') : tr('Groß ansehen', 'View large')}">${big ? '⤡' : '⤢'}</span><span class="ic" data-a="nmenu" title="${tr('Mehr', 'More')}">⋯</span><span class="ic" data-a="min" title="${minimized ? tr('Wieder öffnen', 'Reopen') : tr('Minimieren', 'Minimize')}">${minimized ? '▢' : '–'}</span><span class="ic" data-a="close" title="${tr('Schließen (Esc)', 'Close (Esc)')}">×</span></div>`}
       <button class="focus-action" data-a="focus-path">${tr(focusId===n.id?'Fokus aufheben':'Pfad fokussieren',focusId===n.id?'Exit focus':'Focus path')}</button>
       ${popFocusHtml(n)}
+      ${filesBarHtml(n)}
+      ${n.remote ? '' : goalSummary(s, n, esc)}
       ${n.isBot ? okLineHtml(n.id) : ''}
       ${bestHtml(n.id)}
       <div class="pback-t${popBack() ? ' on' : ''}" data-a="pop-back" title="${tr('Kurzlage, Stand, Entscheidungen, Dateien, Archiv', 'Short status, summary, decisions, files, archive')}">Backstage</div>
@@ -2092,8 +2179,8 @@ function renderPop() {
       ${nodeMenuHtml(n.id, !!n.isBot)}
       ${childInput ? `<div class="row"><input id="child-title" placeholder="${tr('Name des Unterknotens ↵', 'Name of the sub-node ↵')}"></div>` : ''}
       <div class="body">${n.remote ? mirrorHtml(n) : ''}<div class="mini" data-a="totop" title="${tr('Zur Kurzlage', 'To the short status')}">${miniLine(n.id)}</div>${linkAskHtml(n.id)}${todosHtml(n.id, !!n.isBot)}${detailsHtml(n)}${archiveHtml(n)}</div>
-      ${n.isBot || n.remote ? `<div class="foot"><div class="livebar" id="livebar" hidden></div><div class="row ask"><input id="prompt" placeholder="${n.remote ? tr(`Nachricht an den Bot bei ${esc(n.remote.origin)}…`, `Message to the bot at ${esc(n.remote.origin)}…`) : tr(`Mit ${esc(n.title)} sprechen…`, `Talk to ${esc(n.title)}…`)}" autocomplete="off"><span class="ic" data-a="mic" id="mic" title="${tr('Spracheingabe', 'Voice input')}">🎤</span><span class="ic send" data-a="send" title="${tr('Senden (Enter)', 'Send (Enter)')}">↑</span></div></div>`
-        : chefOf(n.id) ? `<div class="foot"><div class="livebar" id="livebar" hidden></div><div class="row ask"><input id="prompt" placeholder="${tr(`Frage zu ${esc(n.title)} an ${esc(nodeById(s, chefOf(n.id)!)?.title)}…`, `Question about ${esc(n.title)} to ${esc(nodeById(s, chefOf(n.id)!)?.title)}…`)}" autocomplete="off"><span class="ic" data-a="mic" id="mic" title="${tr('Spracheingabe', 'Voice input')}">🎤</span><span class="ic send" data-a="send" title="${tr('Senden (Enter)', 'Send (Enter)')}">↑</span></div></div>` : ''}`;
+      ${n.isBot || n.remote ? `<div class="foot"><div class="livebar" id="livebar" hidden></div><div class="row ask"><input id="prompt" placeholder="${n.remote ? tr(`Nachricht an den Bot bei ${esc(n.remote.origin)}…`, `Message to the bot at ${esc(n.remote.origin)}…`) : tr(`Mit ${esc(n.title)} sprechen…`, `Talk to ${esc(n.title)}…`)}" autocomplete="off"><span class="ic" data-a="mic" id="mic" title="${tr('Spracheingabe', 'Voice input')}">${MIC_SVG}</span><span class="ic send" data-a="send" title="${tr('Senden (Enter)', 'Send (Enter)')}">↑</span></div></div>`
+        : chefOf(n.id) ? `<div class="foot"><div class="livebar" id="livebar" hidden></div><div class="row ask"><input id="prompt" placeholder="${tr(`Frage zu ${esc(n.title)} an ${esc(nodeById(s, chefOf(n.id)!)?.title)}…`, `Question about ${esc(n.title)} to ${esc(nodeById(s, chefOf(n.id)!)?.title)}…`)}" autocomplete="off"><span class="ic" data-a="mic" id="mic" title="${tr('Spracheingabe', 'Voice input')}">${MIC_SVG}</span><span class="ic send" data-a="send" title="${tr('Senden (Enter)', 'Send (Enter)')}">↑</span></div></div>` : ''}`;
     pop.classList.toggle('focus', !popBack() && !showsProfile(n.id));
     pop.classList.toggle('big', big && !minimized);
     pop.classList.toggle('min', minimized);
@@ -2114,7 +2201,7 @@ function renderPop() {
       ${menuOpen ? `<div class="menu">${s.promptPresets.map((t, i) => `<div data-preset="${i}">${esc(t)}</div>`).join('')}<div data-a="save-preset" style="color:var(--mut)">${tr('Eingabe als Vorlage speichern', 'Save input as template')}</div></div>` : ''}
       <div class="foot"><div class="livebar" id="livebar" hidden></div><div class="row ask">
         <input id="prompt" placeholder="${tr('Was soll der Bot auf dieser Branch tun?', 'What should the bot do on this branch?')}" autocomplete="off">
-        <span class="ic" data-a="mic" id="mic" title="${tr('Spracheingabe', 'Voice input')}">🎤</span><span class="ic send" data-a="send" title="${tr('Senden (Enter)', 'Send (Enter)')}">↑</span>
+        <span class="ic" data-a="mic" id="mic" title="${tr('Spracheingabe', 'Voice input')}">${MIC_SVG}</span><span class="ic send" data-a="send" title="${tr('Senden (Enter)', 'Send (Enter)')}">↑</span>
         <span class="ic plus" data-a="plus" title="${tr('Vorlage als dauerhafte Anweisung für diese Branch', 'Template as a standing instruction for this branch')}">+</span>
       </div></div>`;
   }
@@ -2124,12 +2211,14 @@ function renderPop() {
   pop.classList.toggle('person-popup',sel.kind==='node'&&showsProfile(sel.id));
   if(sel.kind==='node'){const n=nodeById(s,sel.id);if(n?.isBot&&netPlane()&&n.id!==root(s)&&contactIds.has(n.id)&&!showsProfile(n.id))html+=`<div class="mut person-switch"><b class="lnk" data-a="personview">👤 ${tr('Kontaktprofil ansehen','View contact profile')}</b></div>`;}
   setPop(pop, html, same);
+  a11yPop(pop);
   if (sel.kind !== 'node') pop.classList.remove('min', 'big');
   pop.hidden = false;
   placePop();
   for (const [id, v] of vals) { const el = document.getElementById(id) as HTMLInputElement | null; if (el && !el.value) el.value = v; }
   const inp = (document.getElementById(inputFocusId ?? '') ?? (same || pop.classList.contains('person-popup') ? null : document.getElementById('prompt') ?? document.getElementById('child-title'))) as HTMLInputElement | null;
   inp?.focus();
+  if (ctrlFocus && !(document.activeElement as HTMLElement | null)?.matches('input,textarea')) pop.querySelector<HTMLElement>(`[data-a="${CSS.escape(ctrlFocus)}"]`)?.focus();
   // Chat behaviour: scroll down on new messages or running work, at the top when opening (short status first)
   const body = pop.querySelector('.body') as HTMLElement | null;
   const mini = pop.querySelector('.mini') as HTMLElement | null;
@@ -2245,8 +2334,15 @@ function openCockpit() {
   loadCleanup(); renderCockpit(); $('cockpit').hidden = false; }
 let cockpitSig = '';
 let ckAt = '', ckIdx = 0, ckMore = false; // focus view: the one matter shown, its position, its fold-out
-const ckBack = () => { try { return localStorage.getItem('mind-ck-back') === '1'; } catch { return false; } };
+let universeBackstage = false;
+const ckBack = () => { if (universeCockpit) return universeBackstage; try { return localStorage.getItem('mind-ck-back') === '1'; } catch { return false; } };
 function ckStep(d: number) { const ids = S().nodes.filter((n) => n.blocker).sort((a, b) => a.blocker!.at.localeCompare(b.blocker!.at)).map((n) => n.id); if (ids.length < 2) return; const i = Math.max(0, ids.indexOf(ckAt)); ckAt = ids[(i + d + ids.length) % ids.length]; ckMore = false; cockpitSig = ''; renderCockpit(); }
+function ckFocusOn(id: string) {
+  ckAt = id;
+  ckMore = false;
+  cockpitSig = '';
+  renderCockpit();
+}
 function renderCockpit() {
   const s = S();
   const r = root(s);
@@ -2261,6 +2357,7 @@ function renderCockpit() {
   cockpitSig = sig;
   const keep = new Map<string, string>(); $('cockpit').querySelectorAll<HTMLInputElement>('input[id]').forEach((i) => keep.set(i.id, i.value));
   const foc = (document.activeElement as HTMLElement | null)?.id ?? '';
+  const focusedControl = universeCockpit && document.activeElement instanceof HTMLElement ? document.activeElement.dataset : null;
   const waitingB = (id: string) => !!autoSt?.waiting?.includes(id);
   const busy = (id: string) => waitingB(id) || running.some((x) => x.nodeId === id);
   // Management = all nodes directly under the owner (vice bosses), bot or not
@@ -2303,12 +2400,14 @@ function renderCockpit() {
       ${decision && !plain && !ckMore ? `<div class="cf-hint">${tr('Empfohlen vom Bot · Begründung unter „Mehr“', 'Recommended by the bot · reasoning under "More"')}</div>` : ''}${decision && !plain && ckMore && rec ? `<div class="cf-rec"><span>${tr('Empfehlung', 'Recommendation')}</span>${esc(rec)}</div>` : ''}
       ${ckMore ? `<div class="cf-more"><span class="ib" data-c="blkedit" data-id="${id}">${tr('Text bearbeiten', 'Edit text')}</span><span data-c="go" data-id="${id}">${tr('Zum Knoten', 'To the node')}</span>${isBot ? `<span data-c="blkdrop" data-id="${id}" title="${tr('Blocker schließen, ohne dem Bot etwas zu sagen', 'Close the blocker without telling the bot')}">${tr('Still schließen', 'Close silently')}</span>` : ''}<span class="cf-when">${esc(n.blocker!.at.slice(5, 16).replace('T', ' '))}${n.blocker!.by ? ` · ${esc(n.blocker!.by)}` : ''}</span></div>` : ''}
       ${askOpen.has(n.id) ? miniChat(n.id, n.title) : ''}
-      ${many ? `<div class="cf-pips"><span class="cf-arrow" data-c="ckprev" title="${tr('Vorheriges (←)', 'Previous (←)')}">‹</span>${blockers.map((b, i) => `<i class="${i === ckIdx ? 'on' : ''}" data-c="ckgoto" data-id="${esc(b.id)}" title="${esc(b.title)}"></i>`).join('')}<span class="cf-arrow" data-c="cknext" title="${tr('Nächstes (→)', 'Next (→)')}">›</span><span class="cf-count">${ckIdx + 1} / ${blockers.length}</span></div>` : ''}</div>`;
+      ${many ? `<div class="cf-pips"><span class="cf-arrow" data-c="ckprev" title="${tr('Vorheriges (←)', 'Previous (←)')}">‹</span>${universeCockpit
+        ? `<select id="c-matter" aria-label="${tr('Anliegen auswählen', 'Select a matter')}">${blockers.map((b, i) => `<option value="${esc(b.id)}"${i === ckIdx ? ' selected' : ''}>${esc(b.title)}</option>`).join('')}</select>`
+        : blockers.map((b, i) => `<i class="${i === ckIdx ? 'on' : ''}" data-c="ckgoto" data-id="${esc(b.id)}" title="${esc(b.title)}"></i>`).join('')}<span class="cf-arrow" data-c="cknext" title="${tr('Nächstes (→)', 'Next (→)')}">›</span><span class="cf-count">${ckIdx + 1} / ${blockers.length}</span></div>` : ''}</div>`;
   };
-  const ckBig = (() => { try { return localStorage.getItem('mind-ck-big') === '1'; } catch { return false; } })();
-  const ckSize = (() => { try { const v = JSON.parse(localStorage.getItem('mind-ck-size') ?? 'null') as { w: number; h: number } | null; return v && v.w >= 300 && v.h >= 200 ? v : null; } catch { return null; } })();
+  const ckBig = !universeCockpit && (() => { try { return localStorage.getItem('mind-ck-big') === '1'; } catch { return false; } })();
+  const ckSize = universeCockpit ? null : (() => { try { const v = JSON.parse(localStorage.getItem('mind-ck-size') ?? 'null') as { w: number; h: number } | null; return v && v.w >= 300 && v.h >= 200 ? v : null; } catch { return null; } })();
   $('cockpit').innerHTML = `<div class="cwrap${ckBig ? ' big' : ckSize ? ' sized' : ''}" style="${!ckBig && ckSize ? `width:${ckSize.w}px;height:${ckSize.h}px` : ''}">
-    <div class="rtop"><h2>Cockpit</h2><span class="sp"></span><span class="cf-sec${back ? ' on' : ''}" data-c="ckback" title="${tr('Bei OK, Autorun, Aufräumen und Werkzeuge', 'On OK, autorun, tidy up and tools')}">Backstage</span><span class="ic" data-c="close" title="${tr('Schließen (Esc)', 'Close (Esc)')}">×</span></div>
+    <div class="rtop"><h2>${universeCockpit ? esc(nodeById(s, r)?.title ?? OWNER()) : 'Cockpit'}</h2><span class="sp"></span><span class="cf-sec${back ? ' on' : ''}" data-c="ckback" title="${tr('Bei OK, Autorun, Aufräumen und Werkzeuge', 'On OK, autorun, tidy up and tools')}">Backstage</span><span class="ic" data-c="close" title="${tr('Schließen (Esc)', 'Close (Esc)')}">×</span></div>
     ${focus()}
     <div class="cback"${back ? '' : ' hidden'}>
     <div class="cf-tools"><span data-c="refresh-blockers" title="${tr('Alle Bots kurz fragen, ob sie dich brauchen', 'Briefly ask all bots whether they need you')}">${tr('Neu einholen', 'Collect again')}</span><span data-c="cleanup" title="${tr('Zusammenfassungen und Kurzlagen verdichten, Erledigtes schließen, Doppeltes zusammenführen – mit Vorschau', 'Condense summaries and short status, close finished items, merge duplicates – with preview')}">${tr('Aufräumen', 'Tidy up')}</span><span data-c="mchat" title="${tr(`Chat mit deinem ${OWNER()}-Bot öffnen`, `Open chat with your ${OWNER()} bot`)}">Chat</span><span data-c="big">${ckBig ? tr('Verkleinern', 'Make smaller') : tr('Groß ansehen', 'View large')}</span>${ckSize && !ckBig ? `<span data-c="resetsize">${tr('Größe zurücksetzen', 'Reset size')}</span>` : ''}</div>
@@ -2326,8 +2425,27 @@ function renderCockpit() {
     </div>
   </div>`;
   const cw = $('cockpit').querySelector('.cwrap') as HTMLElement;
+  if (universeCockpit) {
+    const controls = [...cw.querySelectorAll<HTMLElement>('[data-c]')];
+    for (const control of controls) {
+      control.tabIndex = 0;
+      control.setAttribute('role', 'button');
+      if (control.title) {
+        const label = /[\p{L}\p{N}]/u.test(control.textContent ?? '') ? 'aria-description' : 'aria-label';
+        control.setAttribute(label, control.title);
+      }
+      if (control.classList.contains('off')) control.setAttribute('aria-disabled', 'true');
+    }
+    cw.querySelector('[data-c="ckback"]')?.setAttribute('aria-expanded', String(back));
+    if (focusedControl?.c) {
+      controls.find((control) =>
+        control.dataset.c === focusedControl.c && control.dataset.id === focusedControl.id
+        && control.dataset.a === focusedControl.a && control.dataset.g === focusedControl.g
+      )?.focus({ preventScroll: true });
+    }
+  }
   let firstObs = true;
-  new ResizeObserver(() => {
+  if (!universeCockpit) new ResizeObserver(() => {
     if (firstObs) { firstObs = false; return; }
     if ($('cockpit').hidden || cw.offsetWidth < 300 || cw.classList.contains('big') || !cw.style.width) return;
     try { localStorage.setItem('mind-ck-size', JSON.stringify({ w: Math.round(cw.offsetWidth), h: Math.round(cw.offsetHeight) })); } catch { /* */ }
@@ -2348,13 +2466,19 @@ $('cockpit').addEventListener('click', async (ev) => {
     case 'close': $('cockpit').hidden = true; break;
     case 'cknext': ckStep(1); break;
     case 'ckprev': ckStep(-1); break;
-    case 'ckgoto': ckAt = id; ckMore = false; cockpitSig = ''; renderCockpit(); break;
+    case 'ckgoto': ckFocusOn(id); break;
     case 'ckmore': ckMore = !ckMore; cockpitSig = ''; renderCockpit(); break;
-    case 'ckback': try { localStorage.setItem('mind-ck-back', ckBack() ? '0' : '1'); } catch { /* */ } cockpitSig = ''; renderCockpit(); break;
+    case 'ckback': {
+      if (universeCockpit) universeBackstage = !universeBackstage;
+      else { try { localStorage.setItem('mind-ck-back', ckBack() ? '0' : '1'); } catch { /* */ } }
+      cockpitSig = ''; renderCockpit(); break;
+    }
     case 'mchat': $('cockpit').hidden = true; ownerChat = true; sel = { kind: 'node', id: root(S()) }; draw(); break;
     case 'big': { const b = !t.closest('.cwrap')!.classList.contains('big'); try { localStorage.setItem('mind-ck-big', b ? '1' : '0'); } catch { /* */ } cockpitSig = ''; renderCockpit(); break; }
     case 'resetsize': try { localStorage.removeItem('mind-ck-size'); } catch { /* */ } cockpitSig = ''; renderCockpit(); break;
-    case 'go': $('cockpit').hidden = true; sel = { kind: 'node', id }; if (mode !== 'ltr' && planeOf(S(), id) !== plane && id !== root(S()) && !sharedOnPlane(S(), id) && !(overview() && pos.has(id))) { plane = Math.max(0, planeOf(S(), id)); } draw(); break;
+    case 'go':
+      if (universeCockpit) { cockpitMessage('fly', id); break; }
+      $('cockpit').hidden = true; sel = { kind: 'node', id }; if (mode !== 'ltr' && planeOf(S(), id) !== plane && id !== root(S()) && !sharedOnPlane(S(), id) && !(overview() && pos.has(id))) { plane = Math.max(0, planeOf(S(), id)); } draw(); break;
     case 'ok': if (!t.classList.contains('off')) { const r = await postJ('/api/ok', { nodeId: id, scope: 'self' }); note(r.started.length ? tr(`${nodeById(S(), id)?.title}: OK gegeben – arbeitet.`, `${nodeById(S(), id)?.title}: OK given – working.`) : tr(`${nodeById(S(), id)?.title} arbeitet schon oder wartet.`, `${nodeById(S(), id)?.title} is already working or waiting.`)); await refresh(true); cockpitSig = ''; renderCockpit(); } break;
     case 'ask': if (askOpen.has(id)) askOpen.delete(id); else askOpen.add(id); cockpitSig = ''; renderCockpit(); (document.getElementById(`ck-${id}`) as HTMLInputElement | null)?.focus(); break;
     case 'ans': if (ansOpen.has(id)) ansOpen.delete(id); else ansOpen.add(id); cockpitSig = ''; renderCockpit(); break;
@@ -2419,15 +2543,26 @@ async function ckSend(id: string) {
   if (!r?.ok) { note(tr('Rückfrage konnte nicht gesendet werden.', 'Follow-up could not be sent.')); return; }
   await refresh(true); cockpitSig = ''; renderCockpit();
 }
-$('cockpit').addEventListener('keydown', (ev) => { const t = ev.target as HTMLInputElement; if (ev.key === 'Enter' && t.dataset.ask) { ev.preventDefault(); ckSend(t.dataset.ask); } if (ev.key === 'Enter' && t.dataset.blk) { ev.preventDefault(); blkSave(t.dataset.blk); } if (ev.key === 'Escape' && t.dataset.blk) { blkEdit.delete(t.dataset.blk); cockpitSig = ''; renderCockpit(); } if (ev.key === 'Escape') ev.stopPropagation(); });
+$('cockpit').addEventListener('keydown', (ev) => { const t = ev.target as HTMLInputElement; if (ev.key === 'Enter' && t.dataset.ask) { ev.preventDefault(); ckSend(t.dataset.ask); } if (ev.key === 'Enter' && t.dataset.blk) { ev.preventDefault(); blkSave(t.dataset.blk); } if (ev.key === 'Escape' && t.dataset.blk) { blkEdit.delete(t.dataset.blk); cockpitSig = ''; renderCockpit(); } if (ev.key === 'Escape' && (!universeCockpit || t.dataset.blk)) ev.stopPropagation(); });
+if (universeCockpit) $('cockpit').addEventListener('keydown', (ev) => {
+  const control = ev.target as HTMLElement;
+  if ((ev.key !== 'Enter' && ev.key !== ' ') || !control.dataset.c || ev.repeat) return;
+  ev.preventDefault();
+  if (control.getAttribute('aria-disabled') !== 'true') control.click();
+});
 $('cockpit').addEventListener('change', async (ev) => {
   const t = ev.target as HTMLSelectElement;
+  if (t.id === 'c-matter') ckFocusOn(t.value);
   if (t.id === 'c-idle') { autoSt = await postJ('/api/auto', { on: !!autoSt?.on, idleHours: Number(t.value) }, 'PUT'); cockpitSig = ''; renderCockpit(); }
 });
+$('reader').addEventListener('keydown', (ev) => { const t = ev.target as HTMLElement; if ((ev.key === 'Enter' || ev.key === ' ') && t.dataset.rd === 'open') { ev.preventDefault(); t.click(); } });
 $('reader').addEventListener('click', async (ev) => {
   const t = (ev.target as HTMLElement).closest('[data-rd]') as HTMLElement | null;
   if (!t) { if (ev.target === $('reader')) $('reader').hidden = true; return; }
   if (t.dataset.rd === 'close') $('reader').hidden = true;
+  const rdNode = $('reader').dataset.node;
+  if (t.dataset.rd === 'open' && rdNode && t.dataset.path) openFile(rdNode, t.dataset.path);
+  if (t.dataset.rd === 'list' && rdNode) void openFileList(rdNode);
   if (t.dataset.rd === 'copy') copy(($('reader') as unknown as { _txt: string })._txt, tr('Text kopiert.', 'Text copied.'));
 });
 // report activity (for the autorun stop when away)
@@ -2771,7 +2906,7 @@ $('rules').addEventListener('click', async (ev) => {
   const s = S();
   const id = t.dataset.id ?? '';
   switch (t.dataset.r) {
-    case 'close': $('rules').hidden = true; delete $('rules').dataset.mode; break;
+    case 'close': $('rules').hidden = true; delete $('rules').dataset.mode; if (universeCockpit && !cockpitNode) openCockpit(); break;
     case 'cu-start': { cleanOff.clear(); clean = { ...(clean ?? { nightly: false, preview: null }), running: true }; const w = $('rules').querySelector('.rwrap'); if (w) w.innerHTML = cleanupHtml(); await fetch('/api/cleanup/start', { method: 'POST' }); loadCleanup(); break; }
     case 'owner-web': {
       try {
@@ -3206,6 +3341,15 @@ $('pop').addEventListener('click', async (ev) => {
   }
   const s = S();
   const a = t.closest('[data-a]')?.getAttribute('data-a');
+  if (a === 'edit-goal' && sel?.kind === 'node') {
+    openGoalEditor(store, sel.id, renderPop);
+    return;
+  }
+  if (a === 'goal-criterion' && sel?.kind === 'node') {
+    const box = t.closest('[data-a]') as HTMLInputElement;
+    void toggleCriterion(store, sel.id, Number(box.dataset.i), box.checked, renderPop);
+    return;
+  }
   if(['note-analyze','note-approve-topics','note-approve-relation'].includes(a??'')&&sel?.kind==='node'){
     const id=sel.id,n=nodeById(s,id),button=t.closest<HTMLElement>('[data-note-at]'),at=button?.dataset.noteAt??'',obs=n?.connectionObservations?.find(o=>o.at===at);
     if(!n||n.remote||!obs)return;
@@ -3352,11 +3496,16 @@ $('pop').addEventListener('click', async (ev) => {
   } else if (a === 'readremotefile' && sel.kind === 'node') {
     const fp = (t.closest('[data-id]') as HTMLElement).dataset.id!;
     await openRemoteReader(sel.id, fp);
+  } else if (a === 'files-list' && sel.kind === 'node') {
+    void openFileList(sel.id);
+  } else if (a === 'open-file' && sel.kind === 'node') {
+    openFile(sel.id, (t.closest('[data-id]') as HTMLElement).dataset.id!);
+  } else if (a === 'hide-shown' && sel.kind === 'node') {
+    const hn = nodeById(S(), sel.id); if (hn?.shownFile) { delete hn.shownFile; commit(false); }
   } else if (a === 'readfile' && sel.kind === 'node') {
     if (t.closest('a.dl')) return;
     const fp = (t.closest('[data-id]') as HTMLElement).dataset.id!;
-    if (/\.(pdf|png|jpe?g|gif|webp|svg|html?)$/i.test(fp)) window.open(`/api/node-raw?id=${encodeURIComponent(sel.id)}&path=${encodeURIComponent(fp)}`, '_blank');
-    else openReader(sel.id, fp);
+    openFile(sel.id, fp);
   } else if (a === 'news') {
     const id = (t.closest('[data-id]') as HTMLElement).dataset.id!;
     if (newsOpen.has(id)) newsOpen.delete(id); else newsOpen.add(id);
@@ -3409,7 +3558,7 @@ $('pop').addEventListener('click', async (ev) => {
     nodeMenu = null; note(tr('Aktualisieren-Prompt gespeichert – gilt für alle Bots.', 'Update prompt saved – applies to all bots.')); commit(false);
   } else if (a === 'uprompt-reset') {
     (document.getElementById('uprompt-text') as HTMLTextAreaElement).value = defaultUpdatePrompt();
-  } else if (a === 'close') { delete $('pop').dataset.dragged; sel = null; minimized = false; modelMenu = false; nodeMenu = null; rec?.stop(); draw();
+  } else if (a === 'close') { const back = sel?.kind === 'node' ? sel.id : null; delete $('pop').dataset.dragged; sel = null; minimized = false; modelMenu = false; nodeMenu = null; rec?.stop(); draw(); focusNodeInMap(back); if (universeCockpit) { if (cockpitNode) cockpitMessage('close'); else openCockpit(); }
   } else if (a === 'min') { minimized = !minimized; modelMenu = false; nodeMenu = null; renderPop();
   } else if (a === 'big') { big = !big; minimized = false; renderPop();
   } else if (a === 'pop-back') { try { localStorage.setItem('mind-pop-back', popBack() ? '0' : '1'); } catch { /* */ } renderPop();
@@ -3573,6 +3722,16 @@ $('pop').addEventListener('keydown', async (ev) => {
 
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') {
+    if (universeCockpit) {
+      if (!$('reader').hidden) { $('reader').hidden = true; return; }
+      if (!$('rules').hidden || !$('pop').hidden) {
+        $('rules').hidden = true; delete $('rules').dataset.mode;
+        sel = null; rec?.stop(); draw(); if (cockpitNode) cockpitMessage('close'); else openCockpit();
+      } else {
+        cockpitMessage('close');
+      }
+      return;
+    }
     if (!modelMenu && !nodeMenu && !menuOpen && !big && $('rules').hidden) delete $('pop').dataset.dragged;
     if (!$('rules').hidden) { $('rules').hidden = true; return; }
     if (!$('reader').hidden) { $('reader').hidden = true; return; }
@@ -3580,7 +3739,8 @@ document.addEventListener('keydown', (ev) => {
     if (modelMenu || nodeMenu || menuOpen) { modelMenu = false; nodeMenu = null; menuOpen = false; renderPop(); return; }
     if (big) { big = false; renderPop(); return; }
     if (focusId) { setFocus(null); return; }
-    sel = null; rec?.stop(); draw();
+    const back = sel?.kind === 'node' ? sel.id : null;
+    sel = null; rec?.stop(); draw(); focusNodeInMap(back);
   }
 });
 
@@ -3638,7 +3798,7 @@ svg.addEventListener('wheel', (ev) => {
   }
   applyView();
 }, { passive: false });
-addEventListener('resize', () => { fit(); placePop(true); });
+if (!universeCockpit) addEventListener('resize', () => { fit(); placePop(true); });
 
 // Drag the window by its header (stays put until it is closed)
 let popDrag: { dx: number; dy: number } | null = null;
@@ -3684,7 +3844,10 @@ function updatePlaneBtn() {
   const cp=document.getElementById('connection-tools');if(cp)cp.hidden=true;
   const nm=document.getElementById('network-manager-btn');if(nm)nm.hidden=!connectionsView();
   if(!connectionsView()){hoverPointer=null;connectionHoverId=null;beltHitPoints.clear();orbitPlaying=false;orbitFollow=null;orbitCamera=0;satellitePlans=[];satelliteTrail=[];satellitePoints.clear();satelliteMoving=false;}orbitButton();
-  for(const id of ['layout-btn','lines-btn','rotor']){const ctl=document.getElementById(id);if(ctl)ctl.hidden=id==='rotor'?!!focusId||(!connectionsView()&&mode!=='circle'):connectionsView();}
+  for (const id of ['layout-btn', 'lines-btn', 'rotor']) {
+    const ctl = document.getElementById(id);
+    if (ctl) ctl.hidden = goalsView() || (id === 'rotor' ? !!focusId || (!connectionsView() && mode !== 'circle') : connectionsView());
+  }
   updateDial();
   let routeInfo=document.getElementById('request-route-info');
   if(!routeInfo){routeInfo=document.createElement('div');routeInfo.id='request-route-info';document.body.appendChild(routeInfo);}
@@ -3723,8 +3886,9 @@ function updatePlaneBtn() {
   }
   const empty = !netPlane() && !BRIDGE_IDS.some(id => bridgeOnPlane(id, plane) && nodeById(S(), id)) && !children(S(), root(S())).some((c) => (nodeById(S(), c)?.plane ?? 0) === plane);
   if(focusId)return;
-  b.textContent = `⟳ ${planeName(S(), plane)}${empty ? tr(' (leer)', ' (empty)') : ''} · ${plane + 1}/${tot}`;
-  b.title = tr(`Um die Senkrechte drehen: nächste Kreis-Ebene (Work / Life / Connections). Neue Hauptäste an ${OWNER()} landen auf der Ebene, die du gerade siehst.`, `Rotate about the vertical: next circle plane (Work / Life / Connections). New main branches on ${OWNER()} land on the plane you are currently viewing.`);
+  b.textContent = `⟳ ${viewName(S(), plane)}${empty && !goalsView() ? tr(' (leer)', ' (empty)') : ''} · ${plane + 1}/${tot}`;
+  const next = viewName(S(), (plane + 1) % tot);
+  b.title = tr(`Weiter zu ${next}`, `Switch to ${next}`);
 }
 let flipping = false;
 function flipPlane(to?: number) {
@@ -3741,6 +3905,7 @@ function flipPlane(to?: number) {
     else {
       if (plane !== next) {
         plane = next;
+        if (goalsView()) sel = null;
         try { localStorage.setItem(PLANE_KEY, String(plane)); } catch { /* */ }
         if (!overview() && sel?.kind === 'node' && sel.id !== root(S()) && !sharedOnPlane(S(), sel.id) && planeOf(S(), sel.id) !== plane) sel = null;
         if (sel?.kind === 'edge') sel = null;
@@ -3773,10 +3938,37 @@ function resetSize(el: HTMLElement, key: string) { try { localStorage.removeItem
 persistSize($('pop'), 'mind-pop-size', () => $('pop').classList.contains('big'));
 { const rw = () => $('rules').querySelector('.rwrap') as HTMLElement | null; new MutationObserver(() => { const w = rw(); if (w && !w.dataset.sz) { w.dataset.sz = '1'; persistSize(w, 'mind-rules-size', () => false); } }).observe($('rules'), { childList: true }); }
 
-const FOLD_KEY = 'quant-map-collapsed';
-function saveFold() { try { localStorage.setItem(FOLD_KEY, JSON.stringify([...collapsed])); } catch { /* optional */ } }
+/** Stores the opened nodes. The old key held the collapsed ones (everything else open) and is dropped. */
+const FOLD_KEY = 'mind-map-expanded';
+const OLD_FOLD_KEY = 'quant-map-collapsed';
+function saveFold() { try { localStorage.setItem(FOLD_KEY, JSON.stringify([...collapsed.open])); } catch { /* optional */ } }
 
 (async () => {
+  if (universeCockpit) {
+    document.body.classList.add('universe-cockpit');
+    $('note').setAttribute('role', 'status');
+    try {
+      const state = await fetch('/api/state');
+      if (!state.ok) { cockpitMessage('error'); return; }
+      store.state = normalize(await state.json());
+      store.backend = 'datei';
+      store.onConflict = () => { store.dirty = false; void refresh(true); };
+      applyLang();
+      if (cockpitNode && nodeById(store.state, cockpitNode)) {
+        sel = { kind: 'node', id: cockpitNode }; draw();
+        const qs = new URLSearchParams(location.search), f0 = qs.get('file');
+        if (f0) openFile(cockpitNode, f0); else if (qs.get('files')) void openFileList(cockpitNode);
+      } else openCockpit();
+      cockpitMessage('ready');
+      void refresh();
+      setInterval(() => {
+        if (window.frameElement?.closest('dialog[open]')) void refresh();
+      }, 1500);
+    } catch {
+      cockpitMessage('error');
+    }
+    return;
+  }
   await store.load();
   applyLang();
   installConnectionTools();
@@ -3900,8 +4092,8 @@ installOrbit();
   };
   vw.__voiceState = () => {
     const open = [!$('cockpit').hidden && 'Cockpit', !$('rules').hidden && tr('Regeln', 'Rules'), !$('pop').hidden && sel?.kind === 'node' && tr(`Knotenfenster „${nodeById(S(), sel.id)?.title}“ [${sel.id}]`, `Node window "${nodeById(S(), sel.id)?.title}" [${sel.id}]`)].filter(Boolean).join(', ');
-    return tr(`Ansicht ${MODES()[mode][1]} (${mode}), Linien ${LS()[lineStyle][1]}, Ebene „${$('plane-btn').textContent}“, Zoom ${view.k.toFixed(2)}${collapsed.size ? `, eingeklappt: ${[...collapsed].slice(0, 12).join(', ')}` : ''}${focusId ? `, Fokus auf ${focusId}` : ''}. Offen: ${open || 'nichts'}.`,
-      `View ${MODES()[mode][1]} (${mode}), lines ${LS()[lineStyle][1]}, plane "${$('plane-btn').textContent}", zoom ${view.k.toFixed(2)}${collapsed.size ? `, collapsed: ${[...collapsed].slice(0, 12).join(', ')}` : ''}${focusId ? `, focus on ${focusId}` : ''}. Open: ${open || 'nothing'}.`);
+    return tr(`Ansicht ${MODES()[mode][1]} (${mode}), Linien ${LS()[lineStyle][1]}, Ebene „${$('plane-btn').textContent}“, Zoom ${view.k.toFixed(2)}${collapsed.open.size ? `, aufgeklappt: ${[...collapsed.open].slice(0, 12).join(', ')}` : ', nur Hauptknoten aufgeklappt'}${focusId ? `, Fokus auf ${focusId}` : ''}. Offen: ${open || 'nichts'}.`,
+      `View ${MODES()[mode][1]} (${mode}), lines ${LS()[lineStyle][1]}, plane "${$('plane-btn').textContent}", zoom ${view.k.toFixed(2)}${collapsed.open.size ? `, expanded: ${[...collapsed.open].slice(0, 12).join(', ')}` : ', only main nodes shown'}${focusId ? `, focus on ${focusId}` : ''}. Open: ${open || 'nothing'}.`);
   };
   { const cb = document.createElement('a'); cb.href = '#'; cb.textContent = 'Cockpit'; cb.title = tr('Wo du gebraucht wirst, Bei-OK-Liste, Autorun', 'Where you are needed, On-OK list, autorun'); cb.addEventListener('click', (ev) => { ev.preventDefault(); openCockpit(); }); $('rules-btn').before(cb); }
   fetch('/api/health').then((r) => r.json()).then((h) => {
@@ -3915,8 +4107,9 @@ installOrbit();
   }).catch(() => {});
   store.onConflict = () => { store.dirty = false; refresh(true); };
   try {
+    localStorage.removeItem(OLD_FOLD_KEY);
     const f = localStorage.getItem(FOLD_KEY);
-    (f ? JSON.parse(f) : []).forEach((x: string) => collapsed.add(x));
+    (f ? JSON.parse(f) : []).forEach((x: string) => collapsed.open.add(x));
   } catch { /* empty */ }
   S().botMessages.forEach((m) => spokenMsgs.add(m.id));
   updateDial();
@@ -3930,7 +4123,7 @@ installOrbit();
     plane=2;draw();fit();const to=requestedPath.at(-1)!;
     setFocus(to,{from:requestedPath[0],to,text:tr('Ausgewählter Kontaktweg','Selected contact path'),path:requestedPath});
     history.replaceState(null,'',location.pathname);
-  }else if(requestedFocus&&nodeById(S(),requestedFocus)){const p=planeOf(S(),requestedFocus);if(p>=0&&p<3)plane=p;draw();fit();setFocus(requestedFocus);history.replaceState(null,'',location.pathname);}
+  }else if(requestedFocus&&nodeById(S(),requestedFocus)){const p=planeOf(S(),requestedFocus);if(p>=0&&p<3)plane=p;draw();fit();if(requestedFocus!==root(S()))sel={kind:'node',id:requestedFocus};draw();history.replaceState(null,'',location.pathname);} // back from the universe/ocean: the same node is selected again, its tile open
   setInterval(() => refresh(), 1500);
   setInterval(() => {
     spinIdx++;
@@ -3938,3 +4131,67 @@ installOrbit();
   }, 2600);
   (window as unknown as { __map: unknown }).__map = { store, sel: () => sel };
 })();
+
+
+// ───────── Bot tile: name, role, state, keyboard (WCAG 2.2 AA) ─────────
+// The tile is rebuilt as HTML strings; this pass turns every clickable element into a named, focusable button.
+function a11yPop(pop: HTMLElement) {
+  const n = sel?.kind === 'node' ? nodeById(S(), sel.id) : null;
+  pop.setAttribute('role', 'region');
+  pop.setAttribute('aria-label', n ? (n.isBot ? tr(`Bot ${n.title}`, `Bot ${n.title}`) : n.title) : tr('Verbindung', 'Connection'));
+  const pressed: Record<string, boolean> = { 'pop-back': popBack(), big, instr: nodeMenu === 'instr' };
+  pop.querySelectorAll<HTMLElement>('[data-a],[data-preset],[data-ctask],[data-copen]').forEach((e) => {
+    if (e.matches('button,a[href],input,textarea,select,label')) return;
+    e.setAttribute('role', 'button');
+    e.tabIndex = 0;
+    const text = (e.innerText || '').trim();
+    const title = (e.getAttribute('title') || '').trim();
+    if (title && (!/[\p{L}\p{N}]{2}/u.test(text) || text.length < 3)) e.setAttribute('aria-label', title);
+    if (e.classList.contains('off')) e.setAttribute('aria-disabled', 'true');
+    const a = e.dataset.a ?? '';
+    if (a in pressed) e.setAttribute('aria-pressed', String(pressed[a]));
+    if (a === 'mset') e.setAttribute('aria-expanded', String(modelMenu === 'set'));
+    if (a === 'nmenu') e.setAttribute('aria-expanded', String(nodeMenu === 'menu'));
+  });
+  pop.querySelectorAll<HTMLElement>('.where').forEach((e) => {
+    const t = e.getAttribute('title');
+    if (t) { e.setAttribute('role', 'note'); e.setAttribute('aria-label', t); }
+  });
+  pop.querySelectorAll<HTMLElement>('.row.ask').forEach(syncAskRow);
+  const prompt = pop.querySelector<HTMLInputElement>('#prompt');
+  if (prompt && !prompt.getAttribute('aria-label')) prompt.setAttribute('aria-label', prompt.placeholder.replace(/…$/, ''));
+}
+
+// Enter and Space press the focused tile button, exactly like a click.
+$('pop').addEventListener('keydown', (ev) => {
+  const t = ev.target as HTMLElement;
+  if ((ev.key === 'Enter' || ev.key === ' ') && t.getAttribute('role') === 'button' && !t.matches('input,textarea,button,a[href]')) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (t.getAttribute('aria-disabled') !== 'true') t.click();
+  }
+}, true);
+
+// After closing the tile the keyboard lands on the node it belonged to, not at the top of the page.
+function focusNodeInMap(id: string | null) {
+  if (!id) return;
+  requestAnimationFrame(() => {
+    const g = document.querySelector<SVGGElement>(`#nodes g[data-node="${CSS.escape(id)}"]`);
+    if (!g) return;
+    g.setAttribute('tabindex', '-1');
+    g.setAttribute('aria-label', nodeById(S(), id)?.title ?? id);
+    g.focus({ preventScroll: true });
+  });
+}
+
+
+// Input row like the chat: empty → voice button, as soon as there is text → send button in the same place.
+function syncAskRow(row: HTMLElement) {
+  const inp = row.querySelector<HTMLInputElement | HTMLTextAreaElement>('input,textarea');
+  row.classList.toggle('has-text', !!inp?.value.trim());
+}
+for (const type of ['input', 'keyup', 'change'] as const)
+  $('pop').addEventListener(type, (ev) => {
+    const row = (ev.target as HTMLElement).closest<HTMLElement>('.row.ask');
+    if (row) syncAskRow(row);
+  });

@@ -49,14 +49,33 @@ export interface NodeCardInput {
   u: Universe; b: Body; kind: string; running: boolean;
   path: El | null; blockers: Node[]; runs: Node[]; link: El; close: El;
   go: (id: string) => void;
+  /** opens this node's full card (map popup: OK, chat, details) */
+  openCard?: () => void;
+  /** gives this bot its OK (only when it has a next step) */
+  ok?: (() => void) | null;
+  /** the node folder's files (count known) */
+  files?: { count: number; open: () => void } | null;
+  /** the file a bot shows (dg show-file) */
+  shown?: { path: string; note?: string; raw: string; view: () => void; hide: () => void } | null;
 }
 
-export function nodeCard({ u, b, kind, running, path, blockers, runs, link, close, go }: NodeCardInput): Node[] {
+export function nodeCard({ u, b, kind, running, path, blockers, runs, link, close, go, openCard, ok, files, shown }: NodeCardInput): Node[] {
   const n = b.node, own = n.blocker;
   if (openFor !== b.id) { openFor = b.id; openTab = ''; }
   const parts: Node[] = [close, el('div', 'nc-kind' + (running ? ' running' : ''), kind.split(' · ').filter((x, i, all) => all.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i).join(' · ')), el('h2', 'nc-title', n.title)];
   if (path) { path.classList.add('nc-path'); parts.push(path); }
 
+  // a file the bot put in front of the owner comes first
+  if (shown) {
+    const box = el('div', 'nc-shown'), head = el('div', 'nc-shown-head');
+    const name = el('button', 'nc-shown-name', shown.path) as HTMLButtonElement; name.type = 'button'; name.title = tr('Ansehen', 'View'); name.onclick = () => shown.view();
+    const hide = el('button', 'nc-shown-hide', tr('Ausblenden', 'Dismiss')) as HTMLButtonElement; hide.type = 'button'; hide.onclick = () => { hide.disabled = true; shown.hide(); };
+    head.append(el('span', 'nc-say-label', tr('Zeigt dir', 'Shows you')), name, hide); box.append(head);
+    if (shown.note) box.append(el('div', 'nc-shown-note', shown.note));
+    if (/\.(png|jpe?g|gif|webp|svg)$/i.test(shown.path)) { const img = document.createElement('img'); img.className = 'nc-shown-prev'; img.src = shown.raw; img.alt = shown.path; img.onclick = () => shown.view(); box.append(img); }
+    else if (/\.pdf$/i.test(shown.path)) { const fr = document.createElement('iframe'); fr.className = 'nc-shown-prev'; fr.src = shown.raw + '#view=FitH'; fr.title = shown.path; box.append(fr); }
+    parts.push(box);
+  }
   // the one statement: what is asked of the owner, else the next step, else what this node is
   const say = el('div', 'nc-say');
   let meta = '';
@@ -99,7 +118,10 @@ export function nodeCard({ u, b, kind, running, path, blockers, runs, link, clos
   if (n.summary && (own || n.okNext?.text || n.summary.length > 240)) tabs.push({ id: 'about', label: tr('Überblick', 'Overview'), body: () => el('p', 'nc-about', n.summary) });
   if (b.children.length) tabs.push({ id: 'kids', label: tr('Orbit', 'Orbit'), count: b.children.length, body: () => { const d = el('div', 'nc-kids'); for (const i of b.children.slice(0, 40)) { const c = u.bodies[i]; if (!c) continue; const k = el('button', 'nc-kid' + (c.blockIn ? ' ask' : ''), c.node.title) as HTMLButtonElement; k.type = 'button'; k.onclick = () => go(c.id); d.append(k); } d.append(el('div', 'nc-meta', tr(`${b.desc} insgesamt`, `${b.desc} in total`))); return d; } });
 
-  const foot = el('div', 'nc-foot');
+  const foot = el('div', 'nc-foot'), acts = el('div', 'nc-acts');
+  if (ok) { const b0 = el('button', 'nc-ok', tr('OK', 'OK')) as HTMLButtonElement; b0.type = 'button'; b0.title = tr('OK geben: ', 'Give OK: ') + (n.okNext?.text ?? ''); b0.onclick = () => { b0.disabled = true; b0.textContent = tr('OK gegeben', 'OK given'); ok(); }; acts.append(b0); }
+  if (files) { const b2 = el('button', 'nc-open nc-files', tr('Dateien', 'Files') + ' · ' + files.count) as HTMLButtonElement; b2.type = 'button'; b2.title = tr('Dateien im Ordner dieses Knotens ansehen', 'View the files in this node’s folder'); b2.onclick = () => files.open(); acts.append(b2); }
+  if (openCard) { const b1 = el('button', 'nc-open', tr('Öffnen', 'Open')) as HTMLButtonElement; b1.type = 'button'; b1.title = tr('Volle Karte: OK, Nachricht an den Bot, Details', 'Full card: OK, message the bot, details'); b1.onclick = () => openCard(); acts.append(b1); }
   if (tabs.length) {
     const more = el('button', 'nc-more', '') as HTMLButtonElement; more.type = 'button';
     const panel = el('div', 'nc-panel'), bar = el('div', 'nc-tabs'), pane = el('div', 'nc-pane');
@@ -114,8 +136,8 @@ export function nodeCard({ u, b, kind, running, path, blockers, runs, link, clos
     };
     more.onclick = () => { openTab = openTab ? '' : tabs[0].id; draw(); if (openTab) requestAnimationFrame(() => panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' })); };
     draw();
-    foot.append(more, link);
+    acts.append(more); foot.append(acts, link);
     parts.push(foot, panel);
-  } else { foot.append(link); parts.push(foot); }
+  } else { foot.append(acts, link); parts.push(foot); }
   return parts;
 }

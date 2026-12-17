@@ -20,6 +20,7 @@ import { DATA_DIR, readState, writeState } from './store.ts';
 import { normalize } from '../core/io.ts';
 import { starterState } from '../core/seed.ts';
 import { nodeById, children, ancestors, descendants, addChild, addCrossLink, touch, runsUnder, fmtEur, fmtPct, removeBranch, restoreBranch } from '../core/graph.ts';
+import { faelligFeed, faelligText, in14Text, validDate } from './takt.ts';
 import { logName, WRITE_CMDS, checkPartnerRunCmd, checkPartnerTarget } from './share-write.ts';
 import { now, defaultUpdatePrompt, contactUpdatePrompt, DEFAULT_OK_POOL, okDay, planeName, type GraphState, type BotMessage, type BotMember, type BestEntry } from '../core/model.ts';
 import { parseBest, bestRuleFor, bestLine } from '../core/best.ts';
@@ -439,7 +440,10 @@ Diese Datei gehört dir: ergänze sie mit deiner Rolle, deinen Arbeitsregeln und
 - Syntax steht in dieser Liste – nie einen schreibenden Befehl (remove, add-child, set-*, move …) ohne Argumente aufrufen, um die Syntax zu sehen.
 - \`dg set-best "<Name> | geld=<€> | sharpe=<x> | dd=<%> | vorwärts=ja|nein|offen | basis=<…> | einheit=€|USDT|%|R" ["<Platz 2>"] ["<Platz 3>"] [--node id]\` – beste Variante der eigenen Strategie (ganz oben im Knoten) und die zwei nächsten (grau), nach der Rangregel des Asts · \`dg set-best-rule "<regel>"\` – Rangregel für diesen Ast
 - \`dg folder <knoten>\` – Arbeitsordner eines Unterknotens (dort darfst du CLAUDE.md/AGENTS.md anlegen)
-- \`dg make-bot <knoten>\` – Knoten zum Bot machen (nur im Auftrag von ${OWNER()})
+- \`dg make-bot <knoten>\` – Knoten in deinem Ast zum Bot machen
+- \`dg remove-bot <knoten>\` – Bot in deinem Ast wieder zum normalen Knoten machen
+- \`dg show-file <datei> [--note "…"]\` – eine Datei aus deinem Ordner (PDF, Bild, Text) ${OWNER()} oben in deiner Karte zeigen, auch im Universum; \`dg hide-file\` blendet sie aus
+- \`dg set-model <bot> claude:opus|claude:sonnet|claude:haiku|claude:fable|codex …\` – Modell umstellen (eigenes oder Bots in deinem Ast; mehrere = Team, erstes = Vorsitz)
 - \`dg bots\` – alle Bots
 - \`dg instruction [knoten|chef]\` / \`dg set-instruction "<text>" [--node id]\` – Arbeitsanweisung lesen/pflegen (gilt für den Bereich nach unten)
 - \`dg update <unterbot>\` – Aktualisieren eines Unter-Bots anstoßen (läuft im Hintergrund)
@@ -447,7 +451,7 @@ Diese Datei gehört dir: ergänze sie mit deiner Rolle, deinen Arbeitsregeln und
 - \`dg request "<was und warum>"\` – etwas außerhalb deines Reichs anfragen: dein Chef entscheidet oder reicht weiter bis ${OWNER()}
 - \`dg set-ok "<nächste Handlung, max. 8 Wörter>"\` – dein „Bei OK werde ich …“ festlegen (wird auch aus der letzten Antwortzeile gelesen)
 - \`dg block "<Frage in einem Satz für Laien>" --empfehlung "<ein Satz>" [--vorbehalt <art> --warum "<warum dein Chef es nicht entscheiden kann>"] [--zeige <datei>]\` / \`dg unblock\` – Human Blocker setzen/aufheben (${OWNER()} sieht alle Blocker im Cockpit; ohne Vorbehalt entscheidet dein Chef)
-- \`dg decide "<Entscheidung>" "<Begründung>" [--kind annahme|korrektur] [--refers <id>]\` – Entscheidung mit Begründung festhalten (Korrektur verweist auf die frühere)
+- \`dg decide "<Entscheidung>" "<Begründung>" [--kind annahme|korrektur] [--refers <id>] [--prüfe-am JJJJ-MM-TT]\` – Entscheidung mit Begründung festhalten (Korrektur verweist auf die frühere; --prüfe-am = Termin, an dem die Erwartung geprüft wird)
 - \`dg decisions [knoten]\` – Entscheidungsverlauf des Bereichs (mit IDs)
 - \`dg why "<Frage>"\` – Forschungsgedächtnis (Zep, nur Quant-Äste): warum steht ein Schritt da, was war vorher erwartet? Neue \`dg decide\` in Quant-Ästen landen dort automatisch; schreibe sie dafür mit „Beobachtet: … Ursache: … Erwartet: …“, Ergebnisse als Korrektur mit „Ergebnis: …“, Belege mit \`--source <pfad>\`. Rekonstruierte Schritte aus ChatGPT-/Claude-Chats (JSON Lines, eine Zeile je Schritt) legst du unter \`rekonstruktion/\` im Knotenordner ab und übernimmst sie mit \`dg research-import rekonstruktion/<datei>.jsonl\` (erst \`--dry\`).
 - \`dg oks\` – deine Unter-Bots: was sie bei OK tun würden, ihr OK-Budget; dein eigenes Budget
@@ -487,7 +491,10 @@ This file belongs to you: extend it with your role, your working rules and whate
 - The syntax is in this list – never call a writing command (remove, add-child, set-*, move …) without arguments to see its syntax.
 - \`dg set-best "<name> | money=<€> | sharpe=<x> | dd=<%> | forward=yes|no|open | basis=<…> | unit=€|USDT|%|R" ["<place 2>"] ["<place 3>"] [--node id]\` – best variant of your own strategy (top of the node) and the next two (grey), by the branch's ranking rule · \`dg set-best-rule "<rule>"\` – ranking rule for this branch
 - \`dg folder <node>\` – working folder of a child node (you may create CLAUDE.md/AGENTS.md there)
-- \`dg make-bot <node>\` – turn a node into a bot (only on behalf of ${OWNER()})
+- \`dg make-bot <node>\` – turn a node in your branch into a bot
+- \`dg remove-bot <node>\` – turn a bot in your branch back into a plain node
+- \`dg show-file <file> [--note "…"]\` – show ${OWNER()} a file from your folder (PDF, picture, text) at the top of your card, in the universe too; \`dg hide-file\` dismisses it
+- \`dg set-model <bot> claude:opus|claude:sonnet|claude:haiku|claude:fable|codex …\` – switch the model (your own or bots in your branch; several = team, first = chair)
 - \`dg bots\` – all bots
 - \`dg instruction [node|chief]\` / \`dg set-instruction "<text>" [--node id]\` – read/maintain the work instruction (applies to the area below)
 - \`dg update <subbot>\` – trigger an update of a sub-bot (runs in the background)
@@ -630,6 +637,12 @@ const noNodeMsg = (id: string) => tr(`dg: Knoten ${id} gibt es nicht.`, `dg: nod
 
 function canEdit(s: GraphState, actor: string, target: string) {
   return actor === target || descendants(s, actor).includes(target);
+}
+
+/** May the actor create, remove or re-model this bot? A bot manages the branch below it (set-model: itself too); the owner's mandate covers everything. */
+function canManageBot(s: GraphState, actor: string, id: string, self = false) {
+  if (!nodeById(s, actor)?.isBot) return false;
+  return (self && actor === id) || descendants(s, actor).includes(id);
 }
 
 // ───────── Realm: where a bot may work ─────────
@@ -1066,17 +1079,19 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
       const a2 = [...args]; const opt = (f: string) => { const i = a2.indexOf(f); if (i < 0) return null; const v = a2[i + 1]; a2.splice(i, 2); return v ?? null; };
       const kind = (opt('--kind') ?? 'entscheidung') as 'entscheidung' | 'korrektur' | 'annahme';
       const refers = opt('--refers');
+      const checkOn = opt('--prüfe-am') ?? opt('--pruefe-am');
       const srcOpt = opt('--source');
       const [content, ...why0] = a2;
       const why = srcOpt ? [...why0, `Quelle: ${srcOpt}`] : why0;
-      if (!content) return { code: 400, text: tr('dg decide "<Entscheidung>" "<Begründung>" [--kind annahme|korrektur] [--refers <id>]', 'dg decide "<decision>" "<rationale>" [--kind annahme|korrektur] [--refers <id>]') };
+      if (!content) return { code: 400, text: tr('dg decide "<Entscheidung>" "<Begründung>" [--kind annahme|korrektur] [--refers <id>] [--prüfe-am JJJJ-MM-TT]', 'dg decide "<decision>" "<rationale>" [--kind annahme|korrektur] [--refers <id>]') };
       if (!['entscheidung', 'korrektur', 'annahme'].includes(kind)) return { code: 400, text: 'dg: --kind entscheidung|korrektur|annahme' };
       if (refers && !s0.decisions.some((d) => d.id === refers)) return { code: 400, text: tr(`dg: Entscheidung ${refers} gibt es nicht (dg decisions).`, `dg: decision ${refers} does not exist (dg decisions).`) };
+      if (checkOn && !validDate(checkOn)) return { code: 400, text: tr('dg: --prüfe-am erwartet ein Datum JJJJ-MM-TT.', 'dg: --prüfe-am expects a date YYYY-MM-DD.') };
       let newId = '';
       const r = write((s) => {
         const id = `dec-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
         newId = id;
-        s.decisions.push({ id, nodeId: target, date: now().slice(0, 10), kind, content: content.slice(0, 600), rationale: why.join(' ').trim().slice(0, 1200) || null, sourceIds: [], refersTo: refers, affectedNodeIds: [], by: actor, at: now() });
+        s.decisions.push({ id, nodeId: target, date: now().slice(0, 10), kind, content: content.slice(0, 600), rationale: why.join(' ').trim().slice(0, 1200) || null, sourceIds: [], refersTo: refers, affectedNodeIds: [], by: actor, at: now(), ...(checkOn ? { checkOn, checkState: 'offen' as const } : {}) });
         touch(s, target, 'entscheidung', `${who}: ${tr(kind === 'korrektur' ? 'Korrektur' : kind === 'annahme' ? 'Annahme' : 'Entscheidung', kind === 'korrektur' ? 'Correction' : kind === 'annahme' ? 'Assumption' : 'Decision')} – ${content.slice(0, 160)}`);
         return tr(`ok: ${kind} festgehalten (${id})`, `ok: ${decLabel(kind)} recorded (${id})`);
       });
@@ -1087,6 +1102,43 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
         if (zepEnabled()) r.text += tr(' · geht ins Forschungsgedächtnis (Zep)', ' · goes to the research memory (Zep)');
       }
       return r;
+    }
+    case 'prüfe-am': case 'pruefe-am': {
+      // dg prüfe-am <entscheidung-id> <JJJJ-MM-TT|geprüft|abgeschrieben> [Notiz] – Prüftermin setzen oder Prüfung abschließen
+      const [did, what, ...note] = args;
+      const d = s0.decisions.find((x) => x.id === did);
+      if (!did || !what) return { code: 400, text: tr('dg prüfe-am <entscheidung-id> <JJJJ-MM-TT | geprüft | abgeschrieben> [Notiz] – Ein ungeprüfter Termin zählt nie als bestätigt.', 'dg prüfe-am <decision-id> <YYYY-MM-DD | geprüft | abgeschrieben> [note]') };
+      if (!d || hid(d.nodeId)) return { code: 404, text: tr(`dg: Entscheidung ${did} gibt es nicht (dg decisions).`, `dg: decision ${did} does not exist.`) };
+      if (!mandate && !canEdit(s0, actor, d.nodeId)) return { code: 403, text: tr(`dg: ${actor} darf Entscheidungen von ${d.nodeId} nicht ändern – nutze dg ask.`, `dg: ${actor} may not change decisions of ${d.nodeId}.`) };
+      if (what !== 'geprüft' && what !== 'abgeschrieben' && !validDate(what)) return { code: 400, text: tr('dg: Datum JJJJ-MM-TT, „geprüft“ oder „abgeschrieben“.', 'dg: date YYYY-MM-DD, "geprüft" or "abgeschrieben".') };
+      if ((what === 'geprüft' || what === 'abgeschrieben') && !d.checkOn) return { code: 400, text: tr(`dg: ${did} hat kein Prüfdatum.`, `dg: ${did} has no check date.`) };
+      return write((s) => {
+        const x = s.decisions.find((y) => y.id === did)!;
+        if (what === 'geprüft' || what === 'abgeschrieben') { x.checkState = what; x.checkedAt = now(); touch(s, x.nodeId, 'entscheidung', `${who}: ${tr('Prüfung', 'Check')} ${what} – ${did}${note.length ? `: ${note.join(' ').slice(0, 200)}` : ''}`); return tr(`ok: ${did} ${what}. Die Erwartung bleibt unbestätigt, bis eine Korrektur-Entscheidung das Ergebnis festhält (dg decide --kind korrektur --refers ${did}).`, `ok: ${did} ${what}.`); }
+        x.checkOn = what; x.checkState = 'offen'; delete x.checkedAt; touch(s, x.nodeId, 'entscheidung', `${who}: ${tr('Prüfdatum', 'Check date')} ${what} – ${did}`);
+        return tr(`ok: ${did} wird am ${what} geprüft.`, `ok: ${did} will be checked on ${what}.`);
+      });
+    }
+    case 'takt-import': {
+      // dg takt-import <datei> [--dry] (owner) – einmalig Prüfdaten aus einer Liste „<id> <JJJJ-MM-TT>“ je Zeile (Datei im Knotenordner); schreibt nur, wo noch kein Prüfdatum steht
+      if (!mandate) return { code: 403, text: tr(`dg: takt-import nur im Auftrag von ${OWNER()}.`, `dg: takt-import only on behalf of ${OWNER()}.`) };
+      const dry = args.includes('--dry'); const rel = args.filter((x) => x !== '--dry').join(' ').trim();
+      if (!rel) return { code: 400, text: tr('dg takt-import <datei> [--dry] – Zeilen „dec-… JJJJ-MM-TT“ (Tabellen mit | werden gelesen)', 'dg takt-import <file> [--dry]') };
+      const f = readNodeFile(target, rel);
+      if (!f.ok) return { code: 400, text: f.text };
+      const pairs = new Map<string, string>(); const bad: string[] = [];
+      for (const line of f.text.split('\n')) { const m = line.match(/(dec-[a-z0-9]+)\D+?(\d{4}-\d{2}-\d{2})/); if (m) { if (!validDate(m[2])) bad.push(line.slice(0, 80)); else if (!pairs.has(m[1])) pairs.set(m[1], m[2]); } }
+      const unknown = [...pairs.keys()].filter((id) => !s0.decisions.some((d) => d.id === id));
+      const already = [...pairs.keys()].filter((id) => s0.decisions.find((d) => d.id === id)?.checkOn);
+      const todo = [...pairs].filter(([id]) => !unknown.includes(id) && !already.includes(id));
+      if (!dry && todo.length) mutate((s) => { for (const [id, date] of todo) { const x = s.decisions.find((d) => d.id === id)!; x.checkOn = date; x.checkState = 'offen'; } touch(s, target, 'entscheidung', `${who}: ${todo.length} Prüfdaten aus ${rel} übernommen (Takt).`); });
+      return { code: 200, text: tr(`${dry ? 'Probelauf: ' : 'ok: '}${todo.length} ${dry ? 'würden gesetzt' : 'gesetzt'}, ${already.length} hatten schon ein Prüfdatum, ${unknown.length} unbekannte IDs${unknown.length ? ` (${unknown.slice(0, 5).join(', ')})` : ''}, ${bad.length} ungültige Datumszeilen.`, `${dry ? 'dry run: ' : 'ok: '}${todo.length} set, ${already.length} already had one, ${unknown.length} unknown IDs.`) };
+    }
+    case 'faellig': case 'fällig': {
+      // dg fällig [--14] – Takt-Feed: heute fällige Prüftermine und alte Blocker (höchstens 5 Zeilen), mit --14 die Ansicht „fällig in 14 Tagen“
+      const f = faelligFeed(s0, now().slice(0, 10));
+      if (args.includes('--14')) return { code: 200, text: in14Text(f, tr) };
+      return { code: 200, text: faelligText(f, tr) || tr('Nichts fällig.', 'Nothing due.') };
     }
     case 'why': {
       // dg why "<frage>" [knoten] – research memory: why is a step there, what did we expect back then?
@@ -1131,7 +1183,7 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
       const area = new Set([id, ...descendants(s0, id)].filter((x) => !hid(x)));
       const list = s0.decisions.filter((d) => area.has(d.nodeId));
       const superseded = new Set(s0.decisions.filter((d) => d.refersTo).map((d) => d.refersTo!));
-      return { code: 200, text: list.map((d) => `- ${d.id} · ${d.date ?? '?'} · ${decLabel(d.kind)}${superseded.has(d.id) ? tr(' (überholt)', ' (superseded)') : ''} · ${nodeById(s0, d.nodeId)?.title ?? d.nodeId}: ${d.content}${d.rationale ? `\n  ${tr('Begründung', 'Rationale')}: ${d.rationale}` : ''}${d.refersTo ? `\n  ${tr('bezieht sich auf', 'refers to')}: ${d.refersTo}` : ''}`).join('\n') || tr('Noch keine Entscheidungen in diesem Bereich.', 'No decisions in this area yet.') };
+      return { code: 200, text: list.map((d) => `- ${d.id} · ${d.date ?? '?'} · ${decLabel(d.kind)}${superseded.has(d.id) ? tr(' (überholt)', ' (superseded)') : ''} · ${nodeById(s0, d.nodeId)?.title ?? d.nodeId}: ${d.content}${d.rationale ? `\n  ${tr('Begründung', 'Rationale')}: ${d.rationale}` : ''}${d.refersTo ? `\n  ${tr('bezieht sich auf', 'refers to')}: ${d.refersTo}` : ''}${d.checkOn ? `\n  ${tr('prüfe am', 'check on')}: ${d.checkOn} (${d.checkState ?? 'offen'})` : ''}`).join('\n') || tr('Noch keine Entscheidungen in diesem Bereich.', 'No decisions in this area yet.') };
     }
     case 'remove': case 'restore': {
       if (!mandate) return { code: 403, text: tr(`dg: ${cmd} nur im Auftrag von ${OWNER()}.`, `dg: ${cmd} only on behalf of ${OWNER()}.`) };
@@ -1141,14 +1193,34 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
       return { code: 200, text: mutate((s) => removeBranch(s, id, actor) ? tr(`ok: Ast ${id} entfernt (Papierkorb: dg restore)`, `ok: branch ${id} removed (trash: dg restore)`) : tr('fehler: nicht gefunden oder Wurzel', 'error: not found or root')) };
     }
     case 'search': return { code: 200, text: searchText(text, s0, hid) };
+    case 'show-file': case 'hide-file': {
+      // a bot puts one file from its folder in front of the owner: the 2D card and the universe card show it on top
+      if (cmd === 'hide-file') return write((s) => { const n = nodeById(s, target)!; if (!n.shownFile) return tr('ok: nichts angezeigt', 'ok: nothing shown'); delete n.shownFile; touch(s, target, 'bot', tr(`${who}: angezeigte Datei ausgeblendet.`, `${who}: shown file dismissed.`)); return tr('ok: ausgeblendet', 'ok: dismissed'); });
+      const a2 = [...args]; const k = a2.findIndex((x) => x === '--note' || x === '--notiz'); const note = k < 0 ? '' : (a2[k + 1] ?? '').trim(); if (k >= 0) a2.splice(k, 2);
+      const rel = a2.join(' ').trim();
+      if (!rel) return { code: 400, text: tr(`dg show-file <datei> [--note "…"] – eine Datei aus dem Knotenordner ${OWNER()} oben in der Karte zeigen (Liste: dg files <knoten>); dg hide-file blendet sie aus`, `dg show-file <file> [--note "…"] – show ${OWNER()} one file from the node folder at the top of the card (list: dg files <node>); dg hide-file dismisses it`) };
+      const fp = /(^|\/)\./.test(rel) ? null : nodeFilePath(target, rel);
+      if (!fp || !existsSync(fp) || statSync(fp).isDirectory()) return { code: 404, text: tr(`dg: Datei ${rel} gibt es im Ordner von ${target} nicht (dg files ${target}).`, `dg: file ${rel} does not exist in ${target}'s folder (dg files ${target}).`) };
+      return write((s) => { nodeById(s, target)!.shownFile = { path: rel, at: now(), by: actor, ...(note ? { note: note.slice(0, 300) } : {}) }; touch(s, target, 'bot', tr(`${who}: zeigt Datei ${rel}.`, `${who}: shows file ${rel}.`)); return tr(`ok: ${rel} wird oben in der Karte von ${target} gezeigt`, `ok: ${rel} is shown at the top of ${target}'s card`); });
+    }
     case 'make-bot': {
-      // like "create agent" in the cockpit (mkbot), but via dg – only on behalf of the owner
-      if (!mandate) return { code: 403, text: tr(`dg: ${cmd} nur im Auftrag von ${OWNER()}.`, `dg: ${cmd} only on behalf of ${OWNER()}.`) };
+      // like "create agent" in the cockpit (mkbot), but via dg – the owner, or a bot for nodes in its own branch
       const id = args[0] ?? target;
-      if (!nodeById(s0, id)) return { code: 404, text: noNodeMsg(id) };
+      if (!nodeById(s0, id) || hid(id)) return { code: 404, text: noNodeMsg(id) };
+      if (!mandate && !canManageBot(s0, actor, id)) return { code: 403, text: tr(`dg: ${actor} darf ${id} nicht zum Bot machen – nur Knoten im eigenen Ast.`, `dg: ${actor} may not turn ${id} into a bot – only nodes in its own branch.`) };
       if (nodeById(s0, id)!.isBot) return { code: 200, text: tr(`ok: ${id} ist schon ein Bot`, `ok: ${id} is already a bot`) };
       ensureNodeFolder(s0, id);
       return { code: 200, text: mutate((s) => { nodeById(s, id)!.isBot = true; touch(s, id, 'bot', tr(`${who}: Agent angelegt (dg make-bot).`, `${who}: agent created (dg make-bot).`)); return tr(`ok: ${id} ist jetzt ein Bot`, `ok: ${id} is now a bot`); }) };
+    }
+    case 'remove-bot': {
+      // the reverse of make-bot: the node stays with its content, instruction and model, it just stops being a bot
+      const id = args[0];
+      if (!id) return { code: 400, text: tr('dg remove-bot <knoten> – Bot wieder zum normalen Knoten machen (Inhalt, Anweisung und Modell bleiben)', 'dg remove-bot <node> – turn a bot back into a plain node (content, instruction and model are kept)') };
+      if (!nodeById(s0, id) || hid(id)) return { code: 404, text: noNodeMsg(id) };
+      if (id === rootOf(s0)) return { code: 400, text: tr('dg: die Wurzel bleibt ein Bot.', 'dg: the root stays a bot.') };
+      if (!mandate && !canManageBot(s0, actor, id)) return { code: 403, text: tr(`dg: ${actor} darf ${id} nicht entfernen – nur Bots im eigenen Ast.`, `dg: ${actor} may not remove ${id} – only bots in its own branch.`) };
+      if (!nodeById(s0, id)!.isBot) return { code: 200, text: tr(`ok: ${id} ist kein Bot`, `ok: ${id} is not a bot`) };
+      return { code: 200, text: mutate((s) => { nodeById(s, id)!.isBot = false; touch(s, id, 'bot', tr(`${who}: Agent entfernt (dg remove-bot).`, `${who}: agent removed (dg remove-bot).`)); return tr(`ok: ${id} ist kein Bot mehr`, `ok: ${id} is no longer a bot`); }) };
     }
     case 'sweep': case 'fill-ok': case 'blockers': case 'auto': {
       if (!mandate) return { code: 403, text: tr(`dg: ${cmd} darf nur ${OWNER()} auslösen (--as ${OWNER_ID}).`, `dg: ${cmd} may only be triggered by ${OWNER()} (--as ${OWNER_ID}).`) };
@@ -1207,13 +1279,19 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
       if (!n0?.isBot || !['an', 'aus', 'on', 'off'].includes(on ?? '')) return { code: 400, text: 'dg legat <bot-knoten> an|aus' };
       return { code: 200, text: mutate((s) => { const n = nodeById(s, id)!; if (on === 'an' || on === 'on') n.legate = true; else delete n.legate; return `ok: ${id} ${on}`; }) };
     }
-    case 'kontakt-fund': case 'kontakt-neu': {
+    case 'kontakt-fund': case 'kontakt-neu': case 'kontakt-offen': {
       // legates (and the owner) record what a Legatio found: one finding per contact, new contacts as suggestions
       if (!mandate && !nodeById(s0, actor)?.legate) return { code: 403, text: tr('dg: nur Legaten und der Besitzer.', 'dg: legates and the owner only.') };
       const a2 = [...args]; const opt = (f: string) => { const i = a2.indexOf(f); if (i < 0) return null; const v = a2[i + 1]; a2.splice(i, 2); return v ?? ''; };
       const source = (opt('--quelle') ?? opt('--source') ?? '').slice(0, 400); const via = opt('--via'); const skill = (opt('--skill') ?? '').slice(0, 160); const note = (opt('--notiz') ?? opt('--note') ?? '').slice(0, 300);
       // a legate's evidence must come from a page the local reader (dg lies) has read for it – search snippets alone do not count
       if (!mandate && source && source !== '-' && !readByLegate(actor, source)) return { code: 400, text: tr(`dg: ${source} hat der lokale Leser für dich noch nicht gelesen. Erst \`dg lies "<frage>" <adressen …>\` und \`dg lies warte <id>\`, dann den Fund mit einer gelesenen Adresse festhalten.`, `dg: the local reader has not read ${source} for you yet. First \`dg lies\`, then record the finding with a page that was read.`) };
+      if (cmd === 'kontakt-offen') {
+        // no finding, but a reason: the contact moves to the back of the queue
+        const [id, ...rest] = a2; const why = rest.join(' ').trim().slice(0, 200); const c0 = id ? nodeById(s0, id) : null;
+        if (!c0 || c0.type !== 'Person' || !isContact(s0, id) || !why) return { code: 400, text: tr('dg kontakt-offen <kontakt-id> "<warum nicht recherchierbar, z. B. Merkmal fehlt>"', 'dg kontakt-offen <contact-id> "<why it cannot be researched>"') };
+        return { code: 200, text: mutate((s) => { const c = nodeById(s, id)!; (c.connectionAttempts ??= []).push({ at: now(), by: actor, reason: why }); touch(s, id, 'bot', tr(`${who} (Legatio): offen – ${why}.`, `${who} (Legatio): open – ${why}.`)); return tr('ok: vermerkt, Kontakt rückt nach hinten', 'ok: noted, contact moves to the back'); }) };
+      }
       if (cmd === 'kontakt-fund') {
         const [id, ...rest] = a2; const found = rest.join(' ').trim().slice(0, 400); const c0 = id ? nodeById(s0, id) : null;
         if (!c0 || c0.type !== 'Person' || !isContact(s0, id) || !found || !source) return { code: 400, text: tr('dg kontakt-fund <kontakt-id> "<Fund, höchstens 400 Zeichen>" --quelle <adresse|->', 'dg kontakt-fund <contact-id> "<finding, at most 400 characters>" --quelle <address|->') };
@@ -1264,7 +1342,10 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
         if (!reason || rules.length < 40) return { code: 400, text: tr('dg set-rules "<alle Regeln, eine je Zeile>" --grund "<Beobachtet … Erwartet …>" – vollständiger neuer Wortlaut und Begründung nötig', 'dg set-rules "<all rules, one per line>" --reason "<observed … expected …>" – full new wording and a reason are required') };
         return { code: 200, text: mutate((s) => { (s.rulesHistory ??= []).push({ text: s.globalInstruction ?? '', at: now(), by: actor, reason }); if (s.rulesHistory.length > 30) s.rulesHistory.shift(); s.globalInstruction = rules; touch(s, OWNER_ID, 'bot', tr(`Regierung hat die Grundregeln geändert. Grund: ${reason} · Veto: dg rules-undo`, `The government changed the ground rules. Reason: ${reason} · veto: dg rules-undo`)); return tr('ok: Grundregeln geändert (vorherige Fassung gesichert)', 'ok: ground rules changed (previous version kept)'); }) };
       }
-      if (!mandate) return ownerOnly;
+      if (cmd === 'set-model' && !mandate) {
+        const b0 = args.find((x) => !x.startsWith('--'));
+        if (!b0 || !nodeById(s0, b0) || hid(b0) || !canManageBot(s0, actor, b0, true)) return { code: 403, text: tr(`dg: ${actor} darf das Modell von ${b0 ?? '?'} nicht ändern – nur das eigene oder das von Bots im eigenen Ast.`, `dg: ${actor} may not change the model of ${b0 ?? '?'} – only its own or that of bots in its own branch.`) };
+      } else if (!mandate) return ownerOnly;
       if (cmd === 'owner') {
         if (!text) return { code: 400, text: 'dg owner "<name>"' };
         return { code: 200, text: mutate((s) => { nodeById(s, OWNER_ID)!.title = text.slice(0, 60); touch(s, OWNER_ID, 'bot', tr(`Besitzer heißt jetzt ${text}.`, `Owner is now ${text}.`)); return `ok: ${text}`; }) };
@@ -1455,7 +1536,7 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
       const r = await startRun({ nodeId: to, text: q, from: actor, threadId: body.thread, edgeId: null, depth: body.depth + 1, via: 'bot' }, true);
       return { code: r.status === 'fertig' ? 200 : 500, text: r.reply ?? r.error ?? '' };
     }
-    default: return { code: 400, text: tr(`dg: unbekannter Befehl ${cmd}. Befehle: zep hub connect contacts disconnect share-with share unshare join leave shares owner rules set-rules lang set-model setup-done add-contact government gate rules-history rules-undo reich request show tree search messages files read bots folder set-summary set-title add-open close-open add-child move set-plane note set-todos set-best set-best-rule instruction set-instruction update ask set-ok oks ok budget block unblock cockpit sweep fill-ok blockers auto remove restore decide decisions why research-sync research-import person-now person-need kontakt-fund kontakt-neu lies read-web pdf make-bot set-look statistik vox legat. Form eines Befehls: ihn ohne Argumente aufrufen`, `dg: unknown command ${cmd}. Commands: zep hub connect contacts disconnect share-with share unshare join leave shares owner rules set-rules lang set-model setup-done add-contact government gate rules-history rules-undo reich request show tree search messages files read bots folder set-summary set-title add-open close-open add-child move set-plane note set-todos set-best set-best-rule instruction set-instruction update ask set-ok oks ok budget block unblock cockpit sweep fill-ok blockers auto remove restore decide decisions why research-sync research-import`) };
+    default: return { code: 400, text: tr(`dg: unbekannter Befehl ${cmd}. Befehle: zep hub connect contacts disconnect share-with share unshare join leave shares owner rules set-rules lang set-model setup-done add-contact government gate rules-history rules-undo reich request show tree search messages files read bots folder set-summary set-title add-open close-open add-child move set-plane note set-todos set-best set-best-rule instruction set-instruction update ask set-ok oks ok budget block unblock cockpit sweep fill-ok blockers auto remove restore decide decisions why research-sync research-import prüfe-am takt-import fällig person-now person-need kontakt-fund kontakt-neu lies read-web pdf make-bot remove-bot show-file hide-file set-look statistik vox legat. Form eines Befehls: ihn ohne Argumente aufrufen`, `dg: unknown command ${cmd}. Commands: zep hub connect contacts disconnect share-with share unshare join leave shares owner rules set-rules lang set-model setup-done add-contact government gate rules-history rules-undo reich request show tree search messages files read bots folder set-summary set-title add-open close-open add-child move set-plane note set-todos set-best set-best-rule instruction set-instruction update ask set-ok oks ok budget block unblock cockpit sweep fill-ok blockers auto remove restore decide decisions why research-sync research-import`) };
   }
 }
 
@@ -1692,8 +1773,14 @@ function spawnRuntimeInner(rt: Runtime, model: string, cwd: string, prompt: stri
     // realm: writing only here (sandbox), foreign/personal folders not even readable
     const reich: { nodes: string[]; work: string[] } = env.DG_REICH ? JSON.parse(env.DG_REICH) : { nodes: [cwd], work: [] };
     const denies: string[] = env.DG_DENY ? JSON.parse(env.DG_DENY) : [];
-    const writable = [...new Set([...reich.nodes, ...reich.work])];
-    if (rt === 'claude') {
+    // only folders that exist: a bot over hundreds of contacts would otherwise hand the sandbox one rule per never-created folder (E2BIG)
+    const writable = [...new Set([...reich.nodes, ...reich.work])].filter((d) => existsSync(d));
+    if (rt === 'claude' && env.DG_CONCEPT === '1') {
+      cmd = 'claude';
+      argv = ['-p', prompt, '--output-format', 'stream-json', '--verbose', '--model', model,
+        '--tools', '', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence',
+        '--setting-sources', 'project', '--permission-mode', 'dontAsk', '--effort', 'low'];
+    } else if (rt === 'claude') {
       cmd = 'claude';
       const rule = (p: string) => `//${p.replace(/^\//, '')}/**`;
       // web, Google accounts (via your claude.ai account): read/draft for everyone; sending only with OK or permanent permission
@@ -1802,6 +1889,7 @@ function spawnRuntimeInner(rt: Runtime, model: string, cwd: string, prompt: stri
 function remoteRun(a: { nodeId: string; text: string; from: string; threadId?: string | null; edgeId: string | null; depth: number; via: BotMessage['via']; about?: string | null }, origin: string, wait: boolean): Promise<RunInfo> {
   const info: RunInfo = { id: rid('run'), nodeId: a.nodeId, from: a.from, threadId: a.threadId || rid('thr'), edgeId: a.edgeId, depth: a.depth, status: 'läuft', runtime: 'chat', model: tr(`Mind von ${origin}`, `${origin}'s Mind`), startedAt: now(), steps: [] };
   runs.set(info.id, info);
+  void import('./hub.ts').then((h) => h.nudgeShares()).catch(() => {});
   addMessage({ threadId: info.threadId, from: a.from, to: a.nodeId, text: a.text, edgeId: a.edgeId, runId: info.id, kind: 'frage', via: a.via, about: a.nodeId });
   const done = askRemote(a.nodeId, a.text, () => info.steps.push({ at: now(), text: tr(`${origin}s Mind ist gerade offline – die Frage wartet beim Hub.`, `${origin}'s Mind is offline right now – the question waits at the hub.`) }))
     .then((r) => { info.status = 'fertig'; info.reply = r ?? ''; })
@@ -1831,7 +1919,7 @@ function cockpitSnap() {
   } catch { /* never break a run */ }
 }
 export async function startRun(
-  a: { nodeId: string; text: string; from: string; threadId?: string | null; edgeId: string | null; depth: number; via: BotMessage['via']; about?: string | null; newSection?: boolean; update?: boolean; viaConnector?: boolean; brief?: boolean; partnerShare?: string | null; modelCap?: string; round?: { round: Round; roundId: string } | null },
+  a: { nodeId: string; text: string; from: string; threadId?: string | null; edgeId: string | null; depth: number; via: BotMessage['via']; about?: string | null; newSection?: boolean; update?: boolean; viaConnector?: boolean; brief?: boolean; partnerShare?: string | null; modelCap?: string; round?: { round: Round; roundId: string } | null; fresh?: boolean },
   wait: boolean,
 ): Promise<RunInfo> {
   ensureBin();
@@ -1860,6 +1948,7 @@ export async function startRun(
     if (info.steps.length > 60) info.steps.splice(0, info.steps.length - 60);
   };
   runs.set(info.id, info);
+  void import('./hub.ts').then((h) => h.nudgeShares()).catch(() => {});
   {
     const parentRunId = runCtx.getStore()?.parentRunId ?? null;
     const r0 = a.round ?? (parentRunId && roundOf(parentRunId).round ? roundOf(parentRunId) : threadRound.get(info.threadId) ?? null);
@@ -1875,7 +1964,7 @@ export async function startRun(
   // memory: continue the Claude session per bot (single model, Claude only) until the section gets long
   const SECTION_MAX = 25;
   const backup = members.length > 1 && prof?.team === 'backup';
-  const resumable = !auto && (members.length === 1 || backup) && (chair.runtime === 'claude' || chair.runtime === 'claude-api') && a.from === OWNER_ID;
+  const resumable = !a.fresh && !auto && (members.length === 1 || backup) && (chair.runtime === 'claude' || chair.runtime === 'claude-api') && a.from === OWNER_ID;
   const session = resumable && prof?.session?.id ? prof.session : null;
   const rollover = !!session && session.runs + 1 >= SECTION_MAX;
   addMessage({ threadId: info.threadId, from: a.from, to: a.nodeId, text: a.text, edgeId: a.edgeId, runId: info.id, kind: 'frage', via: a.via, about: a.about ?? null, section });
@@ -1928,7 +2017,7 @@ This node stands for the person ${mem.name}. When ${OWNER()} gives you a convers
   // Include only references attached to this node, never inject private data from other branches.
   const sourceRefs = !a.partnerShare ? selectedIds.filter(id => node.sourceIds.includes(id)).map(id => s.sources.find(x => x.id === id)).filter(x => x != null).map(x => `- ${x.title}${x.link ? ' · ' + x.link : ''}${x.path ? ' · ' + x.path : ''}`).join('\n') : '';
   const sourceNote = tr(`\n\nQuellenauswahl dieses Bots: ${sources.join(', ') || 'keine externen Connectoren'}. Verwende keine nicht ausgewählten Connectoren, auch nicht über Bash. ${sourceRefs ? 'Ausgewählte Knotenquellen:\n' + sourceRefs : 'Keine ausgewählten Knotenquellen zum Einfügen.'}`, `\n\nSource selection for this bot: ${sources.join(', ') || 'no external connectors'}. Do not use unselected connectors, including through Bash. ${sourceRefs ? 'Selected node sources:\n' + sourceRefs : 'No selected node sources to include.'}`);
-  const base = `${zepCtx ? tr(`Gedächtnis (Zep) zu ${mem!.name} und euren Absprachen:\n${zepCtx}\n\n`, `Memory (Zep) of ${mem!.name} and your agreements:\n${zepCtx}\n\n`) : ''}${buildPrompt(s, a.nodeId, a.from, askText, a.about ?? null, !session)}${instr}\n\n${accessNote}${readNote}${memNote}${okRule}${missionPolicy(s,a.nodeId)}${sourceNote}${closing}`;
+  const base = `${zepCtx ? tr(`Gedächtnis (Zep) zu ${mem!.name} und euren Absprachen:\n${zepCtx}\n\n`, `Memory (Zep) of ${mem!.name} and your agreements:\n${zepCtx}\n\n`) : ''}${buildPrompt(s, a.nodeId, a.from, askText, a.about ?? null, !session && !a.fresh)}${instr}\n\n${accessNote}${readNote}${memNote}${okRule}${missionPolicy(s,a.nodeId)}${sourceNote}${closing}`;
   let newSession: string | null = null;
   let usedLabel = label(chair);
 
@@ -1972,6 +2061,7 @@ This node stands for the person ${mem.name}. When ${OWNER()} gives you a convers
   const done = job
     .then((reply) => {
       info.status = 'fertig'; info.reply = reply || tr('(keine Antwort)', '(no answer)');
+      void import('./hub.ts').then((h) => h.nudgeShares()).catch(() => {});
       const ok = extractOk(info.reply);
       if (ok) mutate((st) => { const n = nodeById(st, a.nodeId); if (n) n.okNext = { text: ok, at: now(), by: a.nodeId }; });
     })
@@ -2014,6 +2104,8 @@ export const queued = () => queue.length + active;
 const waiting = new Set<string>();
 export const waitingIds = () => [...waiting];
 const busy = (x: string) => waiting.has(x) || [...runs.values()].some((r) => r.nodeId === x && r.status === 'läuft');
+/** Is this bot working right now (running or queued)? Used for the snapshot partners see. */
+export const botBusy = (x: string) => busy(x);
 /** Bots of an area: self = only this one, next = the next bot level below, zone = all bots below (including itself). */
 export function botsIn(s: GraphState, id: string, scope: 'self' | 'next' | 'zone'): string[] {
   const r = rootOf(s);
@@ -2111,7 +2203,7 @@ async function pingLevels(p: PingLive, textFor: (id: string) => string | null, f
         if (text === null) { p.done[x] = 'übersprungen'; p.skipReasons![x] ??= 'Kein Auftrag in dieser Runde'; continue; }
         p.running.push(x);
         try {
-          const r = await startRun({ nodeId: x, text, from: fromFor(x), edgeId: null, depth: 0, via: 'vorlage', update: true, round: { round: p.kind === 'ultra' ? 'legatio' : p.phase === 'hin' ? 'census' : 'edictum', roundId: p.id }, modelCap: p.kind === 'ping' && p.phase === 'hin' ? normalize(readState() ?? starterState()).pingModel || undefined : undefined }, true);
+          const r = await startRun({ nodeId: x, text, from: fromFor(x), edgeId: null, depth: 0, via: 'vorlage', update: true, fresh: p.kind === 'ultra', round: { round: p.kind === 'ultra' ? 'legatio' : p.phase === 'hin' ? 'census' : 'edictum', roundId: p.id }, modelCap: p.kind === 'ping' && p.phase === 'hin' ? normalize(readState() ?? starterState()).pingModel || undefined : undefined }, true);
           p.auditRuns![x] = {runId:r.id,runtime:r.runtime,model:r.model,ms:Date.parse(r.endedAt ?? now())-Date.parse(r.startedAt),error:r.error?.slice(0,200)};
           if (r.status === 'fertig' && r.reply) { p.replies[x] = r.reply; p.done[x] = UNCHANGED.test(r.reply) ? 'unverändert' : 'ok'; } else { p.done[x] = 'fehler'; failed++; }
         } catch(e) { p.done[x] = 'fehler'; p.skipReasons![x] = String(e).slice(0,200); failed++; }
@@ -2228,7 +2320,7 @@ export function pingBack(): { ok: boolean; text: string } {
     // The supervisor decides which specialist runs; honor their existing daily delegation budget.
     if (hasChief && assignment) {
       const chefMandate=nodeById(st,chef!)?.mission;
-      if(chefMandate&&chefMandate.autonomy<3){p.skipReasons![x]='Chef-Mandat erlaubt keine Delegation';return null;}
+      if(chefMandate?.autonomy !== undefined && chefMandate.autonomy<3){p.skipReasons![x]='Chef-Mandat erlaubt keine Delegation';return null;}
       if (okLeft(st, chef!) < 1) { p.skipReasons![x] = 'Auftrag offen: OK-Budget des Chefs erschöpft'; return null; }
       mutate(ss => {
         const cn = nodeById(ss, chef!)!;
@@ -2285,19 +2377,59 @@ const norm = (x: string) => x.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]
 /** People in the network (data points, not bots). */
 export function networkPeople(s: GraphState) { return s.nodes.filter((n) => n.type === 'Person' && !n.isBot && !n.remote && isContact(s, n.id)); }
 /** Not yet researched: no profile and no legate has been there. */
-const unresearched = (s: GraphState) => networkPeople(s).filter((n) => !n.connectionProfile && !n.connectionResearched && !n.private);
+const unresearched = (s: GraphState) => networkPeople(s).filter((n) => !n.connectionProfile && !n.connectionResearched && !n.private && !n.connectionUnresearchable);
+const LEGATIO_MAX_TRIES = 3;
+const NUR_EIN_NAME = 'nur ein Name – Nachname oder Firma fehlt';
+/** Takes out what a legate cannot research: only one name, family, or tried too often without a finding. A contact that has since got a second name comes back. */
+function legatioSortOut(): number {
+  return mutate((s) => {
+    let n = 0;
+    for (const c of networkPeople(s)) {
+      if (c.connectionProfile || c.connectionResearched || c.private) continue;
+      const oneName = c.title.trim().split(/\s+/).length < 2;
+      if (c.connectionUnresearchable?.reason === NUR_EIN_NAME && !oneName) { delete c.connectionUnresearchable; c.connectionAttempts = []; continue; }
+      if (c.connectionUnresearchable) continue;
+      const reason = oneName ? NUR_EIN_NAME
+        : ancestors(s, c.id).includes('familie') ? tr(`Familie – Angaben nur von ${OWNER()}`, `family – details only from ${OWNER()}`)
+        : (c.connectionAttempts?.length ?? 0) >= LEGATIO_MAX_TRIES ? tr(`${LEGATIO_MAX_TRIES} Versuche ohne Fund`, `${LEGATIO_MAX_TRIES} tries without a finding`) : '';
+      if (!reason) continue;
+      c.connectionUnresearchable = { at: now(), reason }; n++;
+      touch(s, c.id, 'bot', tr(`Legatio: nicht recherchierbar (${reason}).`, `Legatio: cannot be researched (${reason}).`));
+    }
+    return n;
+  });
+}
+/** After a Legatio: every assigned contact without a finding or reason gets a try, so the next round takes others first. Failed runs (outage, limit) do not count. */
+function legatioTries(p: PingLive) {
+  mutate((s) => {
+    for (const [legate, ids] of Object.entries(p.targets ?? {})) {
+      if (p.done[legate] !== 'ok' && p.done[legate] !== 'unverändert') continue;
+      for (const id of ids) {
+        const c = nodeById(s, id); if (!c) continue;
+        if (c.connectionResearched && c.connectionResearched.at >= p.startedAt) continue;
+        if (c.connectionAttempts?.some((t) => t.at >= p.startedAt)) continue;
+        (c.connectionAttempts ??= []).push({ at: now(), by: legate, reason: tr('kein Fund festgehalten', 'no finding recorded') });
+      }
+    }
+  });
+}
 export function legatioStart(): { ok: boolean; text: string } {
   if (pingBusy()) return { ok: false, text: tr('Ein Vox läuft schon.', 'A ping is already running.') };
   const s = normalize(readState() ?? starterState());
   const legates = s.nodes.filter((n) => n.legate && n.isBot).map((n) => n.id);
   if (!legates.length) return { ok: false, text: tr('Keine Legaten angelegt (dg legat <bot> an).', 'No legates set up (dg legat <bot> on).') };
-  const open = unresearched(s); const people = networkPeople(s).length;
+  legatioSortOut();
+  const s1 = normalize(readState() ?? starterState());
+  const open = unresearched(s1); const people = networkPeople(s1).length;
   // the pile of unknowns should shrink while the network still grows: research first, always look for at least one new contact;
   // once fewer than 10 % are unresearched, most of the work goes into finding new ones
   const few = people > 0 && open.length / people < 0.1;
   const per = few ? 2 : 5; const targets: Record<string, string[]> = {};
   // suggestions (found by legates, unconfirmed) come last; oldest first otherwise
-  const pile = [...open].sort((a, b) => Number(!!a.connectionSuggested) - Number(!!b.connectionSuggested) || a.createdAt.localeCompare(b.createdAt));
+  // fewest tries first, then the longest-ago try; suggestions after the owner's own contacts; oldest first otherwise
+  const tries = (n: typeof open[number]) => n.connectionAttempts?.length ?? 0;
+  const lastTry = (n: typeof open[number]) => n.connectionAttempts?.at(-1)?.at ?? '';
+  const pile = [...open].sort((a, b) => tries(a) - tries(b) || lastTry(a).localeCompare(lastTry(b)) || Number(!!a.connectionSuggested) - Number(!!b.connectionSuggested) || a.createdAt.localeCompare(b.createdAt));
   for (const l of legates) targets[l] = pile.splice(0, per).map((n) => n.id);
   const p: PingLive = GP.__mindPing = { id: rid('legatio'), root: rootOf(s), kind: 'ultra', phase: 'hin', startedAt: now(), levels: [legates], level: 0, depth: Object.fromEntries(legates.map((l) => [l, 0])), running: [], done: {}, replies: {}, targets };
   pingSave(p);
@@ -2308,20 +2440,20 @@ export function legatioStart(): { ok: boolean; text: string } {
     return tr(`Legatio. Du bist Legat: Du arbeitest an ${OWNER()}s Kontakten, damit er weiß, wen er kennt und wofür.
 
 Deine Kontakte in diesem Lauf (noch nicht recherchiert):
-${list || '- (keine offen – nutze den Lauf ganz für neue Kontakte)'}
+${list || `- (keine offen) – Frag zuerst den Network-Bot nach der Richtung: \`dg ask netzwerken "Legatio: Ich habe keine offenen Kontakte. In welche Richtung soll ich ${OWNER()}s Netz ausbauen, und über welche 3–5 Schlüsselkontakte (Knoten-IDs) soll ich neue Menschen suchen?"\`. Schritt 1 und 2 entfallen dann; arbeite Schritt 3 mit genau diesen Schlüsselkontakten als --via ab.`}
 
 1. Recherchiere jeden davon nur aus öffentlichen Quellen: Wer ist das heute, was macht die Person, wo, womit könnte sie ${OWNER()} nützen oder er ihr? So gehst du vor – du suchst, der Leser liest im eingestellten Legatio-Modus:
    a) Such mit WebSearch je Kontakt und sammle je Kontakt 2–3 Adressen, die wirklich zu dieser Person passen könnten. Nur Adressen aus deiner Suche, keine geratenen.
    b) Gib ALLE Adressen dieses Laufs in EINEM Auftrag an den Leser: \`dg lies "Wer ist die Person, was macht sie heute, mit wem arbeitet sie?" <adresse> <adresse> …\` (höchstens 15 – mehr schafft der Leser im Zeitlimit deines Laufs nicht).
    c) Warte auf das Ergebnis: \`dg lies warte <id>\` – so oft wiederholen, bis „fertig“ kommt. Das dauert grob eine Minute je Seite; das ist gewollt, warte geduldig.
    d) Erst danach hältst du Funde fest. Ein Fund braucht als Quelle eine Seite, die der Leser gelesen hat – das Werkzeug prüft das. Suchtreffer allein reichen nicht.
-2. Halte je Kontakt genau einen Fund fest: \`dg kontakt-fund <kontakt-id> "<was du belegt gefunden hast, höchstens 400 Zeichen>" --quelle <adresse>\`. Findest du nichts Belegbares oder ist unklar, ob es dieselbe Person ist: \`dg kontakt-fund <kontakt-id> "nichts Belegtes gefunden" --quelle -\`. Rate nicht, verwechsle keine Namensvettern. „nichts Belegtes“ gilt nur, wenn der Leser die Seiten gelesen und nichts Passendes gefunden hat.
+2. Halte je Kontakt genau einen Fund fest: \`dg kontakt-fund <kontakt-id> "<was du belegt gefunden hast, höchstens 400 Zeichen>" --quelle <adresse>\`. Findest du nichts Belegbares oder ist unklar, ob es dieselbe Person ist: \`dg kontakt-fund <kontakt-id> "nichts Belegtes gefunden" --quelle -\`. Rate nicht, verwechsle keine Namensvettern. „nichts Belegtes“ gilt nur, wenn der Leser die Seiten gelesen und nichts Passendes gefunden hat. Lässt sich ein Kontakt so nicht recherchieren (Merkmal fehlt, Seiten gesperrt): \`dg kontakt-offen <kontakt-id> "<Grund>"\` – dann rückt er nach hinten.
 3. Suche neue Kontakte hinter deinen Kontakten: Menschen, die ${OWNER()} noch nicht kennt und die mit deinen Kontakten nachweislich arbeiten oder verbunden sind (Mitgründer, Kollegen, Partner) – genau dafür bist du da: sein Netz wächst über die Menschen, die er schon kennt. Mindestens 1, höchstens 5 in diesem Lauf, je mit Quelle: \`dg kontakt-neu "<Vor- und Nachname>" --via <kontakt-id> --quelle <adresse> --skill "<Beruf/Rolle>" --notiz "<woher die Verbindung, ein Satz>"\`. Das Werkzeug weist Doppelte ab; neue Kontakte sind Vorschläge, bis ${OWNER()} sie bestätigt.
 Grenzen: nur öffentlich Zugängliches, nichts Privates (Adresse, Familie, Gesundheit), niemanden anschreiben, nichts an anderen Knoten ändern.
 Antworte in höchstens fünf Zeilen: je Kontakt ein Halbsatz, dazu die neuen Namen.`, `Legatio. You are a legate: you work on ${OWNER()}'s contacts so that they know whom they know and what for.
 
 Your contacts in this run (not researched yet):
-${list || '- (none open – use the run entirely for new contacts)'}
+${list || `- (none open) – First ask the network bot for direction: \`dg ask netzwerken "Legatio: I have no open contacts. In which direction should I grow ${OWNER()}'s network, and through which 3–5 key contacts (node IDs) should I look for new people?"\`. Steps 1 and 2 then do not apply; do step 3 with exactly those key contacts as --via.`}
 
 1. Research each of them from public sources only: who is this today, what do they do, where, how could they be useful to ${OWNER()} or the other way round? You search, the configured reader reads: collect 2–3 addresses per contact with WebSearch, hand ALL of them to the reader in ONE job (\`dg lies "<question>" <address> …\`, at most 15), wait with \`dg lies warte <id>\` until it is finished (about a minute per page – be patient), and only then record findings. A finding's source must be a page the reader has read; the tool checks this.
 2. Record exactly one finding per contact: \`dg kontakt-fund <contact-id> "<what you found with evidence, at most 400 characters>" --quelle <address>\`. If you find nothing provable or it is unclear whether it is the same person: \`dg kontakt-fund <contact-id> "nichts Belegtes gefunden" --quelle -\`. Do not guess, do not confuse namesakes.
@@ -2329,7 +2461,7 @@ ${list || '- (none open – use the run entirely for new contacts)'}
 Limits: only what is publicly accessible, nothing private (address, family, health), write to nobody, change nothing at other nodes.
 Answer in at most five lines: half a sentence per contact, plus the new names.`);
   };
-  void (async () => { const ok = await pingLevels(p, textFor); pingEnd(p, ok ? 'fertig' : 'abgebrochen'); })();
+  void (async () => { const ok = await pingLevels(p, textFor); legatioTries(p); pingEnd(p, ok ? 'fertig' : 'abgebrochen'); })();
   return { ok: true, text: tr(`Legatio gestartet: ${legates.length} Legaten, je ${per} Kontakte; ${open.length} von ${people} Kontakten sind noch nicht recherchiert.`, `Legatio started: ${legates.length} legates, ${per} contacts each; ${open.length} of ${people} contacts are not researched yet.`) };
 }
 export function pingStop(): { ok: boolean; text: string } {
@@ -2355,7 +2487,8 @@ export function cockpitText(): string {
   const bl = s.nodes.filter((n) => n.blocker).map((n) => `- ${path(n.id)} (\`${n.id}\`, ${tr('seit', 'since')} ${n.blocker!.at.slice(0, 16).replace('T', ' ')}): ${n.blocker!.text}`);
   const ok = s.nodes.filter((n) => n.isBot && n.id !== r).map((n) => `- ${n.title} (\`${n.id}\`${membersFor(s, n.id)[0].runtime === 'chat' ? ', Chat' : ''}${busy(n.id) ? tr(', arbeitet', ', working') : ''}): ${n.okNext ? tr(`Bei OK → ${n.okNext.text}`, `On OK → ${n.okNext.text}`) : tr('(kein „Bei OK“)', '(no "On OK")')}`);
   const a = autoStatus();
-  return tr(`# Cockpit\n\n## Wo ${OWNER()} gebraucht wird (${bl.length})\n${bl.join('\n') || '- nichts blockiert'}\n\n## Bei OK\n${ok.join('\n')}\n\n## Autorun\n${a.on ? `läuft seit ${a.since?.slice(11, 16)}, ${a.oks} OKs gegeben${a.idleHours ? `, stoppt nach ${a.idleHours} h ohne Aktivität` : ', unbegrenzt'}` : `aus${a.stopReason ? ` (zuletzt: ${a.stopReason})` : ''}`} · Warteschlange ${queued()}`, `# Cockpit\n\n## Where ${OWNER()} is needed (${bl.length})\n${bl.join('\n') || '- nothing blocked'}\n\n## On OK\n${ok.join('\n')}\n\n## Autorun\n${a.on ? `running since ${a.since?.slice(11, 16)}, ${a.oks} OKs given${a.idleHours ? `, stops after ${a.idleHours} h without activity` : ', unlimited'}` : `off${a.stopReason ? ` (last: ${a.stopReason})` : ''}`} · queue ${queued()}`);
+  const due = faelligText(faelligFeed(s, now().slice(0, 10)), tr);
+  return tr(`# Cockpit\n\n${due ? `## ${due}\n\n` : ''}## Wo ${OWNER()} gebraucht wird (${bl.length})\n${bl.join('\n') || '- nichts blockiert'}\n\n## Bei OK\n${ok.join('\n')}\n\n## Autorun\n${a.on ? `läuft seit ${a.since?.slice(11, 16)}, ${a.oks} OKs gegeben${a.idleHours ? `, stoppt nach ${a.idleHours} h ohne Aktivität` : ', unbegrenzt'}` : `aus${a.stopReason ? ` (zuletzt: ${a.stopReason})` : ''}`} · Warteschlange ${queued()}`, `# Cockpit\n\n## Where ${OWNER()} is needed (${bl.length})\n${bl.join('\n') || '- nothing blocked'}\n\n## On OK\n${ok.join('\n')}\n\n## Autorun\n${a.on ? `running since ${a.since?.slice(11, 16)}, ${a.oks} OKs given${a.idleHours ? `, stops after ${a.idleHours} h without activity` : ', unlimited'}` : `off${a.stopReason ? ` (last: ${a.stopReason})` : ''}`} · queue ${queued()}`);
 }
 /** Autorun: gives OKs automatically while switched on. Stops after idleHours without the owner's activity (0 = never). */
 type Auto = { on: boolean; nodeId: string; since: string | null; oks: number; idleHours: number; lastActive: number; timer: ReturnType<typeof setInterval> | null; stopReason: string | null };

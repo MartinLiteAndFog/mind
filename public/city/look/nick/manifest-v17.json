@@ -63,9 +63,5 @@
     "reach": 2.2
   },
   "guitar": false,
-  "bytes": 32465856,
-  "idleShoulders": {
-    "from": "Walk",
-    "amount": 1
-  }
+  "bytes": 32468328
 }

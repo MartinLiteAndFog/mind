@@ -1,4 +1,6 @@
 import { bureaucracyReport, candidates, tournament } from './governance.ts';
+import { currentProjectPlan, startGoalReviews } from './goal-reviews.ts';
+import { assignProject } from './projects.ts';
 import { researchArenaStatus, researchArenaStart, researchArenaStop } from './research-arena.ts';
 import {emailPreview} from './email-preview.ts';
 import {subscribeMessageEvents,pushMessageEvents} from './message-events.ts';
@@ -175,6 +177,7 @@ export const handler = async (req: IncomingMessage, res: ServerResponse, next: (
     }
     if (url.pathname === '/api/governance/bureaucracy' && req.method === 'GET') return send(res,200,bureaucracyReport(normalize(readState()??starterOf()),Number(url.searchParams.get('days'))||7));
     if (url.pathname === '/api/governance/tournament' && req.method === 'GET') return send(res,200,{...tournament,candidates});
+    if (url.pathname === '/api/takt/faellig' && req.method === 'GET') { const { faelligFeed } = await import('./takt.ts'); return send(res, 200, faelligFeed(normalize(readState() ?? starterOf()), new Date().toISOString().slice(0, 10))); }
     if (url.pathname === '/api/usage/24h' && req.method === 'GET') return send(res, 200, usageLast24Hours());
     if (url.pathname === '/api/usage' && req.method === 'GET') {
       const to = Date.parse(url.searchParams.get('to') ?? '') || Date.now() + 1;
@@ -218,6 +221,17 @@ export const handler = async (req: IncomingMessage, res: ServerResponse, next: (
     }
     if (url.pathname === '/api/agent/reports' && req.method === 'GET') return send(res, 200, listReports());
     if (url.pathname === '/api/rev') return send(res, 200, { revision: readState()?.revision ?? 0 });
+    if (url.pathname === '/api/goals/assign' && req.method === 'POST') {
+      if (req.headers.origin !== 'http://' + req.headers.host) return send(res, 403, { error: 'Local origin required' });
+      try {
+        const input = JSON.parse((await body(req)).toString('utf8'));
+        const job = assignProject(input, currentProjectPlan);
+        job.finished.catch(error => console.error('Project report failed', error));
+        return send(res, 202, { taskId: job.taskId });
+      } catch (error) {
+        return send(res, 409, { error: (error as Error).message });
+      }
+    }
     if (url.pathname === '/api/bot/run' && req.method === 'POST') {
       const b = JSON.parse((await body(req)).toString('utf8'));
       const r = await startRun({ nodeId: b.nodeId, text: b.text, from: OWNER_ID, threadId: b.threadId ?? null, edgeId: b.edgeId ?? null, depth: 0, via: b.via ?? 'text', about: b.about ?? null, brief: !!b.brief }, !!b.wait);
@@ -389,6 +403,7 @@ export function onListening(port: number) {
   migrateStoredOwner();
   startHub();
   startNightly();
+  startGoalReviews();
   setApiBase(`http://127.0.0.1:${port}`); serverPort = port;
   if (tunnelStatus().enabled) startTunnel(port);
   ensureBin(); ensureTestBot(); restoreInbox();
