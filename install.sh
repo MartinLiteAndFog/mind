@@ -15,7 +15,16 @@ say() { printf '\033[1m[mind]\033[0m %s\n' "$*"; }
 fail() { printf '\033[31m[mind] %s\033[0m\n' "$*" >&2; exit 1; }
 
 [ "$(uname -s)" = "Darwin" ] || fail "Mind runs on macOS only."
-mkdir -p "$MIND_HOME" "$DATA" "$HOME/.config/mind"
+[[ "$PORT" =~ ^[0-9]+$ ]] || fail "Invalid Mind port."
+check_idle() {
+  local pid
+  pid=$(lsof -nP -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null || true)
+  [ -n "$pid" ] || return 0
+  [ -d "$APP" ] && lsof -a -p "$pid" -d cwd -Fn | grep -Fxq "n$(cd "$APP" && pwd -P)" || fail "Another app is using port $PORT. Quit it first."
+  curl -fsS --max-time 10 "http://127.0.0.1:$PORT/api/bot/runs" | node -e 'let s=""; process.stdin.on("data",c=>s+=c).on("end",()=>{const r=JSON.parse(s);if(!Array.isArray(r)||r.some(x=>x.status==="läuft"))process.exit(1)})' || fail "Cannot confirm Mind is idle. Wait for jobs to finish and retry."
+  RUNNING_PID=$pid
+}
+mkdir -p "$MIND_HOME" "$DATA"  "$HOME/.config/mind"
 echo "$MIND_HOME" > "$HOME/.config/mind/home"
 
 # 1) Node.js (>= 20). Use the system one if present, otherwise a private copy inside ~/Mind/runtime (no admin rights needed).
@@ -31,17 +40,29 @@ fi
 say "Node $(node -v)"
 
 # 2) Code: prebuilt release from GitHub (no build step). Data in ~/Mind/data stays untouched.
+check_idle
 say "Downloading Mind …"
 TMP=$(mktemp -d)
 if [ -n "${MIND_TARBALL:-}" ]; then tar -xzf "$MIND_TARBALL" -C "$TMP" --strip-components 1   # local test package
 else curl -fsSL "https://github.com/$REPO/archive/refs/heads/main.tar.gz" | tar -xz -C "$TMP" --strip-components 1; fi
 [ -f "$TMP/dist/index.html" ] || fail "Download incomplete (no prebuilt app)."
-rm -rf "$APP.old"; [ -d "$APP" ] && mv "$APP" "$APP.old"
-mv "$TMP" "$APP"
-rm -rf "$APP.old"
-cd "$APP"
+[ -f "$TMP/src/server/mail.ts" ] && [ -f "$TMP/dist/universe.html" ] || fail "Inbox release missing. Existing installation untouched."
 say "Installing runtime packages …"
-npm ci --omit=dev --no-audit --no-fund --loglevel=error
+(cd "$TMP" && npm ci --omit=dev --no-audit --no-fund --loglevel=error)
+RUNNING_PID=""
+check_idle
+if [ -n "$RUNNING_PID" ]; then
+  kill -TERM "$RUNNING_PID" || fail "Could not stop Mind."
+  for i in $(seq 1 30); do kill -0 "$RUNNING_PID" 2>/dev/null || break; sleep 0.5; done
+  kill -0 "$RUNNING_PID" 2>/dev/null && fail "Mind is still running."
+fi
+previous="$MIND_HOME/app.before-$(date +%Y%m%d-%H%M%S)-$$"
+if [ -d "$APP" ]; then mv "$APP" "$previous"; say "Previous app saved in $previous"; fi
+if ! mv "$TMP" "$APP"; then
+  if [ -d "$previous" ] && [ ! -e "$APP" ]; then mv "$previous" "$APP"; fi
+  fail "Could not install Mind."
+fi
+cd "$APP"
 
 # 3) AI subscriptions: Claude Code (claude) and optionally Codex (codex). Bots only use subscription logins, never API keys.
 if ! command -v claude >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/claude" ]; then
@@ -96,10 +117,11 @@ PLIST
 fi
 
 # 6) Start (or restart after an update) and check
-pkill -f "standalone.ts --port $PORT" 2>/dev/null || true
-for i in $(seq 1 20); do lsof -nP -tiTCP:$PORT -sTCP:LISTEN >/dev/null 2>&1 || break; sleep 0.5; done
 MIND_HOME="$MIND_HOME" MIND_PORT="$PORT" /bin/zsh "$APP/mac/mind-launch.sh" --server
-curl -fs -o /dev/null "http://127.0.0.1:$PORT/api/health" || fail "Mind did not start – see $MIND_HOME/mind.log"
+curl -fsS "http://127.0.0.1:$PORT/api/health" | grep -q '"inbox-2026-12-21"' || fail "New Mind build did not start. Check $MIND_HOME/mind.log"
+curl -fsS "http://127.0.0.1:$PORT/api/direct" | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{if(!Array.isArray(JSON.parse(s)))process.exit(1)})' || fail "Inbox check failed."
+curl -fsS "http://127.0.0.1:$PORT/universe.html" | cmp -s - "$APP/dist/universe.html" || fail "Universe page mismatch."
+say "Verified Mind inbox-2026-12-21. Reopen Universe and look for Messages."
 [ -z "${MIND_NO_OPEN:-}" ] && open "$DEST" || true
 
 say "Mind is running: http://127.0.0.1:$PORT  ·  data: $DATA"

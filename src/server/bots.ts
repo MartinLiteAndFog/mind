@@ -1542,8 +1542,8 @@ export async function dgCommand(body: { cmd: string; args: string[]; node: strin
 
 // ───────── Runs ─────────
 
-export function addMessage(m: Omit<BotMessage, 'id' | 'at'>) {
-  mutate((s) => { s.botMessages.push({ ...m, id: rid('msg'), at: now() }); });
+export function addMessage(m: Omit<BotMessage, 'id' | 'at'>, sentAt?:string) {
+  mutate((s) => { s.botMessages.push({ ...m, id: rid('msg'), at: sentAt ?? now() }); });
 }
 
 /** The card of a person as plain text – handed to the bot that talks with the owner ABOUT that person. */
@@ -1891,7 +1891,8 @@ function remoteRun(a: { nodeId: string; text: string; from: string; threadId?: s
   runs.set(info.id, info);
   void import('./hub.ts').then((h) => h.nudgeShares()).catch(() => {});
   addMessage({ threadId: info.threadId, from: a.from, to: a.nodeId, text: a.text, edgeId: a.edgeId, runId: info.id, kind: 'frage', via: a.via, about: a.nodeId });
-  const done = askRemote(a.nodeId, a.text, () => info.steps.push({ at: now(), text: tr(`${origin}s Mind ist gerade offline – die Frage wartet beim Hub.`, `${origin}'s Mind is offline right now – the question waits at the hub.`) }))
+  let answerAt:string|undefined;
+  const done = askRemote(a.nodeId, a.text, () => info.steps.push({ at: now(), text: tr(`${origin}s Mind ist gerade offline – die Frage wartet beim Hub.`, `${origin}'s Mind is offline right now – the question waits at the hub.`) }),at=>{answerAt=at})
     .then((r) => { info.status = 'fertig'; info.reply = r ?? ''; })
     .catch((e: Error) => { info.status = 'fehlgeschlagen'; info.error = e.message; })
     .finally(() => {
@@ -1899,7 +1900,7 @@ function remoteRun(a: { nodeId: string; text: string; from: string; threadId?: s
       logRun(info, a.via);
       // no answer within 30 min: it is recorded later, whenever the other Mind answers
       if (info.status === 'fertig' && !info.reply) { info.reply = tr(`Die Antwort von ${origin} kommt nach – sie erscheint hier, sobald sein Mind geantwortet hat.`, `The answer from ${origin} will follow – it appears here once their Mind has answered.`); return; }
-      addMessage({ threadId: info.threadId, from: a.nodeId, to: a.from, text: info.reply ?? tr(`Fehler: ${info.error}`, `Error: ${info.error}`), edgeId: a.edgeId, runId: info.id, kind: info.status === 'fertig' ? 'antwort' : 'fehler', via: 'bot', runtime: info.model, about: a.nodeId });
+      addMessage({ threadId: info.threadId, from: a.nodeId, to: a.from, text: info.reply ?? tr(`Fehler: ${info.error}`, `Error: ${info.error}`), edgeId: a.edgeId, runId: info.id, kind: info.status === 'fertig' ? 'antwort' : 'fehler', via: 'bot', runtime: info.model, about: a.nodeId }, answerAt);
     });
   return wait ? done.then(() => info) : Promise.resolve(info);
 }
@@ -1919,7 +1920,7 @@ function cockpitSnap() {
   } catch { /* never break a run */ }
 }
 export async function startRun(
-  a: { nodeId: string; text: string; from: string; threadId?: string | null; edgeId: string | null; depth: number; via: BotMessage['via']; about?: string | null; newSection?: boolean; update?: boolean; viaConnector?: boolean; brief?: boolean; partnerShare?: string | null; modelCap?: string; round?: { round: Round; roundId: string } | null; fresh?: boolean },
+  a: { nodeId: string; text: string; from: string; threadId?: string | null; edgeId: string | null; depth: number; via: BotMessage['via']; about?: string | null; newSection?: boolean; update?: boolean; viaConnector?: boolean; brief?: boolean; partnerPeer?:string; partnerAt?:string; partnerShare?: string | null; modelCap?: string; round?: { round: Round; roundId: string } | null; fresh?: boolean },
   wait: boolean,
 ): Promise<RunInfo> {
   ensureBin();
@@ -1967,7 +1968,7 @@ export async function startRun(
   const resumable = !a.fresh && !auto && (members.length === 1 || backup) && (chair.runtime === 'claude' || chair.runtime === 'claude-api') && a.from === OWNER_ID;
   const session = resumable && prof?.session?.id ? prof.session : null;
   const rollover = !!session && session.runs + 1 >= SECTION_MAX;
-  addMessage({ threadId: info.threadId, from: a.from, to: a.nodeId, text: a.text, edgeId: a.edgeId, runId: info.id, kind: 'frage', via: a.via, about: a.about ?? null, section });
+  addMessage({ threadId: info.threadId, from: a.from, to: a.nodeId, text: a.text, edgeId: a.edgeId, runId: info.id, kind: 'frage', via: a.via, about: a.about ?? null, section, partnerPeer:a.partnerPeer }, a.partnerAt);
   const env = (readonly: boolean) => ({
     ...cleanEnv(), PATH: `${BIN_DIR}:${process.env.PATH}`, DG_API: apiBase, DG_NODE: a.nodeId, DG_THREAD: info.threadId,
     DG_DEPTH: String(a.depth), DG_READONLY: readonly ? '1' : '0', DG_FROM: a.from, DG_EDGE: a.edgeId ?? '', DG_RUNID: info.id,

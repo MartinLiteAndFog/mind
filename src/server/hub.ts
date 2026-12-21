@@ -4,9 +4,9 @@
 //     and bots/owner can ask the bots of a shared branch.
 import { NETWORK_ROOT, NETWORK_RELATIONS, networkSnapshot, peerAnchor, ensureNetwork, localPeople, type NetworkSnapshot } from '../core/network-sharing.ts';
 import { randomBytes, createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync, readdirSync, rmSync, realpathSync } from 'node:fs';
+import { statSync, existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync, readdirSync, rmSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { readState, writeState, DATA_DIR } from './store.ts';
+import { STATE_FILE, readState, writeState, DATA_DIR } from './store.ts';
 import { syncPrivateState } from './private-sync.ts';
 import { normalize } from '../core/io.ts';
 import { starterState } from '../core/seed.ts';
@@ -146,16 +146,57 @@ async function handleJob(job: { id: string; kind: string; msg?: unknown; share?:
 }
 
 // ───────── durable mail between Minds ─────────
+import {letters,record,routes,type Route} from './mail.ts';
+const dmPrefix='mind-dm-v1:';
+import {branchInbox} from './inbox.ts';
+let inboxCache:{stamp:string;nodes:GraphState['nodes'];messages:GraphState['botMessages']}|undefined;
+function inboxSource(){
+  const st=statSync(STATE_FILE,{throwIfNoEntry:false});
+  const stamp=st?[st.ino,st.mtimeMs,st.size].join('/'):'empty';
+  if(inboxCache?.stamp!==stamp){
+    const state=readState();
+    inboxCache={stamp,nodes:state?.nodes??[],messages:state?.botMessages??[]};
+  }
+  return inboxCache;
+}
+export function directList(){
+  const history=letters();
+  const shares=H.shares as Route[], peers=routes(shares);
+  if(!peers.length)return [];
+  const {nodes,messages}=inboxSource();
+  return peers.map(({peer,name,route})=>({
+    branches:branchInbox(nodes,messages,shares,peer,name,peers.filter(p=>p.name===name).length===1),
+    peer,name,canSend:route.own||history.some(m=>m.peer===peer&&!m.mine),
+    messages:history.filter(m=>m.peer===peer)
+  }));
+}
+export async function directSend(peer:string,text:string){
+  const dest=routes(H.shares as Route[]).find(p=>p.peer===peer);
+  if(!dest||typeof text!=='string'||!text.trim()||text.length>8000)throw Error('Invalid direct message');
+  const {route}=dest;
+  // Older owners would treat an ask as a bot command. Only reply after a v1 message.
+  if(!route.own&&!letters().some(m=>m.peer===peer&&!m.mine))throw Error('Peer update required');
+  const id=dmPrefix+randomBytes(16).toString('hex');
+  const result=await api('/v1/mail',{json:{kind:route.own?'answer':'ask',to:peer,
+    share:route.id,nodeId:route.rootId,ref:id,text:text.trim()}});
+  record({peer,id,at:new Date().toISOString(),text:text.trim(),mine:true});
+  return {online:!!result.online};
+}
 const busy = new Set<string>();
-const pendingAsks = new Map<string, (text: string) => void>(); // ref -> resolver of a waiting remoteRun
+const pendingAsks = new Map<string, (text: string,at:string) => void>(); // ref -> resolver of a waiting remoteRun
 const ack = (ids: string[]) => api('/v1/ack', { json: { ids } }).catch(() => {});
 function markDone(id: string) { const d = [...(cfg()?.done ?? []), id].slice(-300); saveCfg({ done: d }); }
 
 async function handleMail(m: Mail) {
   if (busy.has(m.id)) return; // still working on it; the hub offers it again later
   if (cfg()?.done?.includes(m.id)) return ack([m.id]);
+  const sentAt=Number.isFinite(Date.parse(m.at))?new Date(m.at).toISOString():new Date().toISOString();
   busy.add(m.id);
   try {
+    if ((m.kind==='ask'||m.kind==='answer') && typeof m.ref==='string' && /^mind-dm-v1:[0-9a-f]{32}$/.test(m.ref)) {
+      record({peer:m.from,id:m.ref,at:sentAt,text:m.text,mine:false});
+      markDone(m.id); await ack([m.id]); return;
+    }
     if (m.kind === 'write' || m.kind === 'filewrite') {
       // Eine abgelehnte Änderung wird genauso beantwortet und quittiert wie eine angenommene –
       // sonst bietet der Hub sie nach Ablauf der Haltefrist endlos wieder an.
@@ -172,14 +213,14 @@ async function handleMail(m: Mail) {
       await api('/v1/mail', { json: { kind: 'answer', to: m.from, share: m.share, nodeId: m.nodeId, text: reply, replyTo: m.id, ref: m.ref } }).catch(() => {});
     } else if (m.kind === 'ask') {
       let reply: string;
-      try { reply = await answerPartner(m.share, m.nodeId, m.text, m.fromName); } catch (e) { reply = tr(`Fehler: ${(e as Error).message}`, `Error: ${(e as Error).message}`); }
+      try { reply = await answerPartner(m.share, m.nodeId, m.text, m.fromName,m.from,sentAt); } catch (e) { reply = tr(`Fehler: ${(e as Error).message}`, `Error: ${(e as Error).message}`); }
       await api('/v1/mail', { json: { kind: 'answer', to: m.from, share: m.share, nodeId: m.nodeId, text: reply, replyTo: m.id, ref: m.ref } });
     } else {
       const wait = m.ref ? pendingAsks.get(m.ref) : undefined;
-      if (wait) { pendingAsks.delete(m.ref!); wait(m.text); }
+      if (wait) { pendingAsks.delete(m.ref!); wait(m.text,sentAt); }
       else { // the question was asked before a restart: record the late answer here
         const nid = mid(m.share, m.nodeId);
-        addMessage({ threadId: `thr-hub-${m.share}`, from: nid, to: OWNER_ID, text: m.text, edgeId: null, runId: m.replyTo ?? m.id, kind: 'antwort', via: 'bot', runtime: tr(`Mind von ${m.fromName}`, `${m.fromName}'s Mind`), about: nid });
+        addMessage({ threadId: `thr-hub-${m.share}`, from: nid, to: OWNER_ID, text: m.text, edgeId: null, runId: m.replyTo ?? m.id, kind: 'antwort', via: 'bot', runtime: tr(`Mind von ${m.fromName}`, `${m.fromName}'s Mind`), about: nid },sentAt);
         mutate((s) => { const n = nodeById(s, nid); if (n) n.lastWorkedAt = new Date().toISOString(); });
       }
     }
@@ -353,7 +394,7 @@ export async function applyPartnerFile(shareId: string, fromMindId: string, from
 }
 
 /** A partner asks a bot of one of our shared branches. Runs like a connector call: own node folder only, no sending. */
-async function answerPartner(shareId: string, nodeId: string, text: string, from: string): Promise<string> {
+async function answerPartner(shareId: string, nodeId: string, text: string, from: string,partnerPeer:string,partnerAt:string): Promise<string> {
   const rootId = ownedRoot(shareId);
   if(rootId===NETWORK_ROOT)throw new Error('Network snapshots do not grant bot access.');
   if (!rootId) throw new Error('share not found');
@@ -364,7 +405,7 @@ async function answerPartner(shareId: string, nodeId: string, text: string, from
   let bot: string | null = nodeId;
   while (bot && !nodeById(s, bot)?.isBot) { bot = bot === rootId ? null : s.edges.find((e) => e.primary && e.to === bot)?.from ?? null; }
   if (!bot) throw new Error(tr('In diesem geteilten Ast arbeitet kein Bot.', 'No bot works in this shared branch.'));
-  const r = await startRun({ nodeId: bot, text, from: `partner:${from}`, edgeId: null, depth: 1, via: 'bot', about: nodeId !== bot ? nodeId : null, viaConnector: true, partnerShare: rootId }, true);
+  const r = await startRun({ nodeId: bot, text, from: `partner:${from}`, edgeId: null, depth: 1, via: 'bot', about: nodeId !== bot ? nodeId : null, viaConnector: true, partnerShare: rootId,partnerPeer,partnerAt }, true);
   return r.reply ?? r.error ?? '';
 }
 
@@ -454,11 +495,11 @@ export async function syncShares() {
 
 /** Ask the bot of a mirrored node (partner side). The question is stored at the hub until the other Mind picks it up;
  *  resolves with the answer, or after 30 min with null (the answer is then recorded whenever it arrives). */
-export async function askRemote(nodeId: string, text: string, onWait: () => void = () => {}): Promise<string | null> {
+export async function askRemote(nodeId: string, text: string, onWait: () => void = () => {}, onTime:(at:string)=>void=()=>{}): Promise<string | null> {
   const s = S(); const n = nodeById(s, nodeId);
   if (!n?.remote) throw new Error('not a mirrored node');
   const ref = `r${randomBytes(8).toString('hex')}`;
-  const got = new Promise<string>((res) => pendingAsks.set(ref, res));
+  const got = new Promise<string>((res) => pendingAsks.set(ref, (text,at)=>{onTime(at);res(text)}));
   const r = await api('/v1/mail', { json: { kind: 'ask', share: n.remote.share, nodeId: n.remote.origId, text, ref } });
   if (!r.online) onWait();
   const late = new Promise<null>((res) => setTimeout(() => { pendingAsks.delete(ref); res(null); }, 30 * 60_000));

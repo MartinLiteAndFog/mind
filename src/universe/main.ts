@@ -575,6 +575,7 @@ async function loadState() {
     if (!raw) { const r = await fetch('/api/state'); if (!r.ok) throw new Error(String(r.status)); raw = await r.json(); }
     applyStateLang(raw as GraphState);
     const s = normalize(raw as GraphState);
+    direct.sync(s);
     if (s.revision !== revision || !u.bodies.length) rebuild(s);
     document.body.classList.remove('offline');
   } catch { document.body.classList.add('offline'); if (revision < 0) note(tr('Keine Verbindung zum Mind-Server.', 'No connection to the Mind server.')); }
@@ -688,6 +689,8 @@ function updateCamera(now: number, dt: number): number {
 interface Lbl { el: HTMLDivElement; text: string }
 const labels = new Map<string, Lbl>();
 startWhatsAppStatus();startEmailStatus();
+import {directChat} from './direct.ts';
+const direct=directChat();
 const messageMarkers=createMessageMarkers(labelsEl,id=>{const i=u.byId.get(id);if(i!==undefined)goTo(i);});
 const PRIO: Record<string, number> = { focus: 0, hover: 1, star: 2, child: 3, region: 4 };
 let focusAt: [number, number] | null = null;
@@ -699,6 +702,7 @@ let orbitLabelOwner='';
 
 function updateLabels(w: number, h: number, pxPerUnit: (z: number) => number) {
   focusAt = null; labelHits=[]; orbitLeaders=[];
+  direct.place(id=>u.byId.get(id),screen,w,h,camera.near,selected);
   messageMarkers(u.bodies.filter(b=>b.node.type==='Person'&&messageCount(b.id)).map(b=>{
     const j=b.i*4,x=screen[j],y=screen[j+1],radius=screen[j+3];
     return {id:b.id,name:b.node.title,x,y,radius,visible:screen[j+2]>camera.near&&x>=0&&x<=w&&y>=0&&y<=h};

@@ -403,6 +403,7 @@ export const DEFAULT_PRESETS = [
 
 /** Conversation message between the owner and bots or between bots. */
 export interface BotMessage {
+  partnerPeer?: string;
   id: string;
   threadId: string;
   from: string; // OWNER_ID or node id

@@ -32,7 +32,9 @@ Node.js is installed automatically if missing.
 
 ## Update
 
-Run the install command again – the code is replaced, your data stays.
+For a standard installation, finish active jobs, back up ~/Mind/app and ~/Mind/data, then rerun the install command above. If you have local customisations, pause and review them before replacing any files.
+
+The installer keeps the previous app and checks the running build. Look for "Verified Mind inbox-2026-12-21", reopen Universe and select **Messages**. Shared conversations appear with their branch names. For direct replies the branch owner must send a direct message after both sides have updated. Confirm success with the person who shared the branch.
 
 ## Uninstall
 
