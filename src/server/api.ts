@@ -169,7 +169,7 @@ export const handler = async (req: IncomingMessage, res: ServerResponse, next: (
       }
       return send(res,405,{error:'method'});
     }
-    if (url.pathname === '/api/health') return send(res, 200, { ok: true, build: "inbox-2026-12-21", dataDir: DATA_DIR });
+    if (url.pathname === '/api/health') return send(res, 200, { ok: true, build: "inbox-2026-12-21", edition: "universe-only", dataDir: DATA_DIR });
     if (url.pathname === '/api/legatio/reader-mode') {
       if (req.method === 'GET') return send(res, 200, {mode:readerMode()});
       if (req.method === 'PUT') {

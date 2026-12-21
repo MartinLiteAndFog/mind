@@ -8,13 +8,15 @@
   <link rel="manifest" href="/universe.webmanifest" />
   <link rel="apple-touch-icon" href="/mind-192.png" />
   <meta name="theme-color" content="#03040b" />
-  <script type="module" crossorigin src="/assets/universe-3D1mclyV.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/universe-BiEj2nz7.css">
+  <script type="module" crossorigin src="/assets/universe-BCNsUg3Q.js"></script>
+  <link rel="modulepreload" crossorigin href="/assets/playlist-Cg4Wzd75.js">
+  <link rel="stylesheet" crossorigin href="/assets/playlist-CW8AGtli.css">
+  <link rel="stylesheet" crossorigin href="/assets/universe-BZG_DoHR.css">
 </head>
 <body>
   <canvas id="sky"></canvas>
   <div id="labels"></div>
-  <nav id="top"><a href="/" id="to-map" title="Zurück zur 2D-Karte – der gewählte Körper bleibt ausgewählt">← Karte</a><div id="worlds" title="Welt wechseln"></div><a id="to-city" href="/city.html" title="Mind City · Madison Square Park">City</a><button type="button" data-mind-playlist aria-haspopup="dialog">♫ Playlist</button><span id="offline">keine Verbindung</span></nav>
+  <nav id="top"><a href="/" id="to-map" title="Zurück zur 2D-Karte – der gewählte Körper bleibt ausgewählt">← Karte</a><div id="worlds" title="Welt wechseln"></div><button type="button" data-mind-playlist aria-haspopup="dialog">♫ Playlist</button><span id="offline">keine Verbindung</span></nav>
   <aside id="card" hidden></aside>
   <div id="credit"></div>
   <div id="dock">
@@ -23,12 +25,11 @@
     <form id="cmd" autocomplete="off" hidden>
       <div id="say"></div>
       <div class="row">
-        <input id="q" type="text" spellcheck="false" placeholder="Bring mich zu … · Zeig mir meine … · Enterprise · Bring mich zurück · Welt Unterwasser" aria-label="Befehl" />
+        <input id="q" type="text" spellcheck="false" placeholder="Bring mich zu … · Zeig mir meine … · Enterprise · Bring mich zurück" aria-label="Befehl" />
         <button type="button" id="mic" title="Befehl sprechen" aria-label="Befehl sprechen">●</button>
       </div>
       <div class="hint">Ziehen dreht · Rad zoomt · W A S D bewegt · Klick fliegt an · / schreibt · ⌫ zurück</div>
     </form>
   </div>
-<script>(()=>{const w=document.getElementById('worlds'),a=document.getElementById('to-city');if(!w)return;if(a)a.hidden=true;const add=()=>{if(!w.children.length||w.querySelector('[data-world=city]'))return;const b=document.createElement('button');b.type='button';b.textContent='City';b.dataset.world='city';b.title='Mind City · Madison Square Park';b.onclick=()=>{location.href='/city.html'};w.append(b)};new MutationObserver(add).observe(w,{childList:true});add()})();</script>
 </body>
 </html>

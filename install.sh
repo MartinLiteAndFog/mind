@@ -47,7 +47,9 @@ if [ -n "${MIND_TARBALL:-}" ]; then tar -xzf "$MIND_TARBALL" -C "$TMP" --strip-c
 else curl -fsSL "https://github.com/$REPO/archive/refs/heads/main.tar.gz" | tar -xz -C "$TMP" --strip-components 1; fi
 [ -f "$TMP/dist/index.html" ] || fail "Download incomplete (no prebuilt app)."
 [ -f "$TMP/src/server/mail.ts" ] && [ -f "$TMP/dist/universe.html" ] || fail "Inbox release missing. Existing installation untouched."
+[ ! -e "$TMP/dist/city" ] && [ ! -e "$TMP/dist/city.html" ] || fail "Unexpected City bundle. Please retry with the Universe release."
 say "Installing runtime packages …"
+
 (cd "$TMP" && npm ci --omit=dev --no-audit --no-fund --loglevel=error)
 RUNNING_PID=""
 check_idle
@@ -121,7 +123,9 @@ MIND_HOME="$MIND_HOME" MIND_PORT="$PORT" /bin/zsh "$APP/mac/mind-launch.sh" --se
 curl -fsS "http://127.0.0.1:$PORT/api/health" | grep -q '"inbox-2026-12-21"' || fail "New Mind build did not start. Check $MIND_HOME/mind.log"
 curl -fsS "http://127.0.0.1:$PORT/api/direct" | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{if(!Array.isArray(JSON.parse(s)))process.exit(1)})' || fail "Inbox check failed."
 curl -fsS "http://127.0.0.1:$PORT/universe.html" | cmp -s - "$APP/dist/universe.html" || fail "Universe page mismatch."
-say "Verified Mind inbox-2026-12-21. Reopen Universe and look for Messages."
+curl -fsS "http://127.0.0.1:$PORT/api/health" | grep -q '"universe-only"' || fail "Expected the Universe edition."
+say "Verified Mind inbox-2026-12-21 (Universe edition). Reopen Universe and look for Messages."
+
 [ -z "${MIND_NO_OPEN:-}" ] && open "$DEST" || true
 
 say "Mind is running: http://127.0.0.1:$PORT  ·  data: $DATA"

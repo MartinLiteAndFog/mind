@@ -11,6 +11,8 @@ subscription** (no API keys, no cloud backend). Runs on macOS.
 - **Cockpit**: everything that needs you – blockers, questions, OKs – in one place.
 - Your data stays on your Mac (`~/Mind/data`).
 
+This edition includes the map, Connections, Universe and Messages. City, Ocean and Garden are excluded. Your existing data and shared branches stay in place.
+
 ## Install
 
 The easiest way: open **Claude Code** (included in Claude Pro/Max – in the Claude desktop app choose "Code") or **Codex**

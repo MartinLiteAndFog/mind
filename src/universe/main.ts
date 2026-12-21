@@ -44,7 +44,7 @@ function staticTexts() {
   worldsEl.title = tr('Welt wechseln', 'Change world');
   $('offline').textContent = tr('keine Verbindung', 'no connection');
   $('talk').setAttribute('aria-label', tr('Gespräch', 'Conversation'));
-  input.placeholder = tr('Bring mich zu … · Zeig mir meine … · Enterprise · Bring mich zurück · Welt Unterwasser', 'Take me to … · Show me my … · Enterprise · Take me back · World Underwater');
+  input.placeholder = tr('Bring mich zu … · Zeig mir meine … · Enterprise · Bring mich zurück', 'Take me to … · Show me my … · Enterprise · Take me back');
   input.setAttribute('aria-label', tr('Befehl', 'Command'));
   mic.title = tr('Befehl sprechen', 'Speak a command'); mic.setAttribute('aria-label', mic.title);
   const hint = document.querySelector('#cmd .hint'); if (hint) hint.textContent = tr('Ziehen dreht · Rad zoomt · W A S D bewegt · Klick fliegt an · / schreibt · ⌫ zurück', 'Drag rotates · wheel zooms · W A S D moves · click flies there · / types · ⌫ back');
