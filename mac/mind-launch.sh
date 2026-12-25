@@ -28,7 +28,11 @@ if ! curl -s -o /dev/null "${URL}api/health"; then
 fi
 
 # Autostart (--server): server only, no window
-[ "$1" = "--server" ] && exit 0
+if [ "$1" = "--server" ]; then
+  # look for a new release (hourly, only what the user allowed: mind-update.sh)
+  [ -z "$MIND_UPDATING" ] && [ -f "$DIR/mac/mind-update.sh" ] && /bin/bash "$DIR/mac/mind-update.sh"
+  exit 0
+fi
 
 # Prefer the installed Mind app (installed as an app by Chrome: own Dock icon)
 PWA="$(ls -d "$HOME/Applications/Chrome Apps.localized/Mind.app" "$HOME/Applications/Chrome Apps/Mind.app" 2>/dev/null | head -1)"

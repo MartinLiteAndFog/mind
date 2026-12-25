@@ -690,7 +690,7 @@ interface Lbl { el: HTMLDivElement; text: string }
 const labels = new Map<string, Lbl>();
 startWhatsAppStatus();startEmailStatus();
 import {directChat} from './direct.ts';
-const direct=directChat();
+const direct=directChat(()=>renderCard());   // redraw so the message button at the contact is up to date
 const messageMarkers=createMessageMarkers(labelsEl,id=>{const i=u.byId.get(id);if(i!==undefined)goTo(i);});
 const PRIO: Record<string, number> = { focus: 0, hover: 1, star: 2, child: 3, region: 4 };
 let focusAt: [number, number] | null = null;

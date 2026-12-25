@@ -4,13 +4,14 @@ import type {OrbitLeader} from './orbit-labels.ts';
 // body: show the way, unfold what orbits it, fly there. Talking to it is the talk button, which main.ts puts beside them.
 //
 // A contact (a person under Network) gets more: "Über <Name> sprechen" – the owner talks with the network bot ABOUT the
-// person, never with a played person – and three small signs for mail, WhatsApp and LinkedIn. A sign whose detail is
+// person, never with a played person – and small signs for a direct message (Mind to Mind), mail, WhatsApp and LinkedIn. A sign whose detail is
 // missing is pale; a click asks for it once and stores it on the contact (the only thing this file ever writes, and only
 // what the owner typed himself).
 //
 // Draws on its own 2D layer above the sky, from the screen positions main.ts has worked out anyway.
 import type { Body, Universe } from './model.ts';
 import { tr } from '../core/i18n.ts';
+import { dmOpen, dmState } from './direct.ts';
 
 export interface MarkFrame {
   /** ms */ now: number; u: Universe; /** per body: x, y on screen (css px), depth (≤ 0 = behind the camera), radius in px */ screen: Float32Array;
@@ -22,6 +23,8 @@ const CSS = `
 .mark-row { display:flex; gap:7px; justify-content:center; }
 .mark-sep { width:1px; margin:6px 2px; background:color-mix(in srgb,var(--accent) 35%,transparent); }
 .mark-b.none { opacity:.42; border-style:dashed; }
+.mark-b i { position:absolute; right:-4px; top:-4px; min-width:15px; height:15px; box-sizing:border-box; padding:0 4px; border-radius:8px; font:600 10px/15px system-ui; text-align:center; background:#a9f3ff; color:#052235; }
+.mark-b i[hidden] { display:none; }
 .mark-b[hidden], .mark-sep[hidden], .mark-about[hidden] { display:none; }
 .mark-b.mark-about { color:#f3e2c4; background:color-mix(in srgb,#caa46a 18%,var(--panel)); border-color:#caa46a; }
 .mark-b.mark-about:hover { border-color:#f3d9aa; background:color-mix(in srgb,#caa46a 35%,var(--panel)); }
@@ -35,6 +38,7 @@ const CSS = `
 const ICON = {
   way: '<svg viewBox="0 0 20 20"><circle cx="4" cy="15.5" r="1.8"/><circle cx="16" cy="4.5" r="1.8"/><path d="M5.6 14.4C9 12 7 8.5 10.2 7.6c1.8-.5 3 .2 4.4-2"/></svg>',
   open: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="2"/><path d="M10 8V3.2M10 12v4.8M8 10H3.2M12 10h4.8"/><circle cx="10" cy="2.6" r=".9"/><circle cx="10" cy="17.4" r=".9"/><circle cx="2.6" cy="10" r=".9"/><circle cx="17.4" cy="10" r=".9"/></svg>',
+  dm: '<svg viewBox="0 0 20 20"><path d="M4.600 3.600h10.800a1.800 1.800 0 0 1 1.800 1.800v6.400a1.800 1.800 0 0 1-1.800 1.800H9.800L6.200 16.800v-3.200H4.600a1.800 1.800 0 0 1-1.800-1.800V5.400a1.800 1.800 0 0 1 1.800-1.800z"/><path d="M6.800 8.600v.1M10 8.600v.1M13.200 8.600v.1" stroke-width="2"/></svg>',
   mail: '<svg viewBox="0 0 20 20"><rect x="2.8" y="4.8" width="14.4" height="10.4" rx="1.8"/><path d="m3.4 6 6.6 5 6.6-5"/></svg>',
   wa: '<svg viewBox="0 0 20 20"><path d="M10 2.8a7.2 7.2 0 0 0-6.2 10.9L3 17l3.4-.8A7.2 7.2 0 1 0 10 2.8z"/><path d="M7.4 7.2c-.3 1.200.6 2.800 1.800 3.900 1.100 1 2.400 1.600 3.400 1.400l.5-1.300-1.500-.8-.7.7c-.8-.3-1.700-1.200-2-2l.7-.7-.8-1.500z"/></svg>',
   li: '<svg viewBox="0 0 20 20"><rect x="2.8" y="2.8" width="14.4" height="14.4" rx="2.4"/><path d="M6.4 8.6v5M6.4 6.1v.1M9.6 13.600v-5M9.600 10.800c0-1.400 1-2.200 2.100-2.200s1.900.8 1.900 2.200v2.800"/></svg>',
@@ -92,11 +96,21 @@ export function installMark(opts: { /** fly to this body */ fly(i: number): void
   const paint = () => { wayB.classList.toggle('on', way); openB.classList.toggle('on', open); };
   // ---------- a contact: reach the person, or talk about the person ----------
   const sep = document.createElement('div'); sep.className = 'mark-sep'; row.append(sep);
+  // direct message, Mind to Mind (direct.ts): on every contact, pale while the person has no connected Mind
+  const dmB = btn(ICON.dm, tr('Direktnachricht', 'Direct message'), () => { if (person && !dmOpen(person.id, dmB)) opts.note(tr(`${person.node.title} ist noch nicht per Mind verbunden.`, `${person.node.title} is not connected via Mind yet.`)); });
+  const dmN = document.createElement('i'); dmN.hidden = true; dmB.append(dmN);
+  const paintDm = () => {
+    dmB.hidden = !person; if (!person) return;
+    const s = dmState(person.id), name = person.node.title, tip = s ? tr(`Direktnachricht an ${name}`, `Direct message to ${name}`) : tr(`Direktnachricht: ${name} ist noch nicht per Mind verbunden`, `Direct message: ${name} is not connected via Mind yet`);
+    dmB.classList.toggle('none', !s); dmB.querySelector('span')!.textContent = tip; dmB.setAttribute('aria-label', tip + (s?.unread ? tr(` · ${s.unread} ungelesen`, ` · ${s.unread} unread`) : ''));
+    dmN.hidden = !s?.unread; dmN.textContent = String(s?.unread ?? '');
+  };
   const reachB: Record<Reach, HTMLButtonElement> = { mail: btn(ICON.mail, tr('E-Mail', 'Email'), () => void reach('mail')), whatsapp: btn(ICON.wa, 'WhatsApp', () => void reach('whatsapp')), linkedin: btn(ICON.li, 'LinkedIn', () => void reach('linkedin')) };
   const aboutB = btn(ICON.about, tr('Über diese Person sprechen', 'Talk about this person'), () => { if(target>=0) opts.about(target); });
   aboutB.classList.add('mark-about'); row.insertBefore(aboutB,sep);
   const contactOf = (b: Body): Contact => (b.node as { connectionContact?: Contact }).connectionContact ?? {};
   const paintReach = () => {
+    paintDm();
     const c = person ? contactOf(person) : {}, has: Record<Reach, string | undefined> = { mail: c.email ?? c.emails?.[0], whatsapp: c.phone, linkedin: c.linkedin }, name = person?.node.title ?? '';
     (Object.keys(reachB) as Reach[]).forEach((k) => { const b = reachB[k]; b.hidden = !person; b.classList.toggle('none', !has[k]); const word = k === 'mail' ? tr('E-Mail', 'Email') : k === 'whatsapp' ? 'WhatsApp' : 'LinkedIn'; b.querySelector('span')!.textContent = has[k] ? tr(`${word} an ${name}`, `${word} to ${name}`) : tr(`${word}: noch nicht hinterlegt – Klick trägt es ein`, `${word}: not stored yet – a click adds it`); });
     sep.hidden = !person; aboutB.hidden = !person;

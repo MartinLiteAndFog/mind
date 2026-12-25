@@ -20,6 +20,8 @@ import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFileSync, existsSync, statSync, renameSync, realpathSync } from 'node:fs';
 import { readState, writeState, storeSourceFile, safeDataPath, writeTask, listReports, DATA_DIR, APP_DIR } from './store.ts';
+/** version.json at the package root: read once at start, so /api/health names the build that is really running */
+const VERSION = JSON.parse(readFileSync(join(APP_DIR, 'version.json'), 'utf8')) as { build: string; edition: string };
 import { cleanupUndoStatus, restoreCleanup } from './cleanup-recovery.ts';
 import { readPreview, startPreview, applyPreview, startNightly, cleanupRunning } from './cleanup.ts';
 import { normalize as normalizeState } from '../core/io.ts';
@@ -169,7 +171,7 @@ export const handler = async (req: IncomingMessage, res: ServerResponse, next: (
       }
       return send(res,405,{error:'method'});
     }
-    if (url.pathname === '/api/health') return send(res, 200, { ok: true, build: "inbox-2026-12-21", edition: "universe-only", dataDir: DATA_DIR });
+    if (url.pathname === '/api/health') return send(res, 200, { ok: true, ...VERSION, dataDir: DATA_DIR });
     if (url.pathname === '/api/legatio/reader-mode') {
       if (req.method === 'GET') return send(res, 200, {mode:readerMode()});
       if (req.method === 'PUT') {

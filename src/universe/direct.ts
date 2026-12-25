@@ -2,7 +2,11 @@ import type {GraphState} from '../core/model.ts';
 import {tr as translate} from '../core/i18n.ts';
 type Msg={id:string;text:string;at:string;mine:boolean;branch?:string;bot?:boolean};
 type Peer={english?:boolean;peer:string;name:string;branches?:Msg[];messages:Msg[];canSend:boolean};
-export function directChat(){
+let current:{stateOf:(id:string)=>{unread:number}|null;openFor:(id:string,b:HTMLButtonElement)=>boolean}|undefined;
+/** for the button row at a contact (mark.ts); safe before directChat() has run */
+export const dmState=(nodeId:string)=>current?.stateOf(nodeId)??null;
+export const dmOpen=(nodeId:string,b:HTMLButtonElement)=>current?.openFor(nodeId,b)??false;
+export function directChat(onPeers:()=>void=()=>{}){
  let english=false;
  const tr=(de:string,en:string)=>english?en:translate(de,en);
  const css=document.createElement('style');
@@ -130,6 +134,17 @@ export function directChat(){
   box.style.top=Math.max(10,Math.min(innerHeight-box.offsetHeight-10,rect.bottom+6))+'px';
   input.focus();refresh();
  }
+ /** the one map node that stands for this peer (linked by peerId, else by a unique name); '' if none or ambiguous */
+ function nodeOf(p:Peer){
+  if(!graph)return '';
+  const links=graph.nodes.filter(n=>n.connectionMind?.peerId===p.peer);
+  const match=links.length?links:graph.nodes.filter(n=>!n.connectionMind?.peerId&&n.connectionMind?.name===p.name);
+  return match.length===1&&(links.length||peers.filter(x=>x.name===p.name).length===1)?match[0].id:'';
+ }
+ /** is this contact a connected Mind, and how many messages are unread? */
+ function stateOf(nodeId:string){const p=peers.find(x=>nodeOf(x)===nodeId);return p?{unread:unread(p)}:null}
+ function openFor(nodeId:string,b:HTMLButtonElement){const p=peers.find(x=>nodeOf(x)===nodeId);if(!p)return false;open(p,b);return true}
+ let shownKey='';
  function refresh(){
   if(!graph)return;
   const keep=new Set<string>();
@@ -148,9 +163,7 @@ export function directChat(){
    }
   }
   for(const p of peers){
-   const links=graph.nodes.filter(n=>n.connectionMind?.peerId===p.peer);
-   const match=links.length?links:graph.nodes.filter(n=>!n.connectionMind?.peerId&&n.connectionMind?.name===p.name);
-   const id=match.length===1&& (links.length||peers.filter(x=>x.name===p.name).length===1)?match[0].id:'';
+   const id=nodeOf(p);
    if(active===p.peer)render(p);
    const count=unread(p);
    
@@ -163,6 +176,7 @@ export function directChat(){
   }
   for(const [k,b] of pins)if(!keep.has(k)){b.remove();pins.delete(k)}
   if(active&&!keep.has(active))box.close();
+  if(shownKey!==menuKey){shownKey=menuKey;onPeers()}
  }
  async function poll(){
   if(busy||!graph)return;
@@ -200,6 +214,7 @@ export function directChat(){
  input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click()}};
  setInterval(poll,5000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkRows();void poll()}});
+ current={stateOf,openFor};
  return {sync(s:GraphState){graph=s;void poll()},place(index:(id:string)=>number|undefined,screen:Float32Array,w:number,h:number,near:number,selected:number){
   let fallback=0;
   for(const b of pins.values()){

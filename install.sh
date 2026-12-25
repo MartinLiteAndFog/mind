@@ -118,13 +118,24 @@ PLIST
   launchctl bootstrap "gui/$(id -u)" "$PL" 2>/dev/null || true
 fi
 
-# 6) Start (or restart after an update) and check
-MIND_HOME="$MIND_HOME" MIND_PORT="$PORT" /bin/zsh "$APP/mac/mind-launch.sh" --server
-curl -fsS "http://127.0.0.1:$PORT/api/health" | grep -q '"inbox-2026-12-21"' || fail "New Mind build did not start. Check $MIND_HOME/mind.log"
+# 6) Automatic updates: ask once, off unless the user agrees
+UPD="$HOME/.config/mind/auto-update"
+if [ ! -f "$UPD" ] && [ -z "${MIND_NO_OPEN:-}" ]; then
+  A=$(osascript 2>/dev/null <<'OSA' || true
+button returned of (display dialog "Install future Mind updates automatically?" & return & return & "Mind then downloads new versions from the provider's release page and installs them by itself while no bot is working. Your data stays untouched, the previous version is kept." & return & return & "Deutsch: Künftige Updates automatisch installieren? Deine Daten bleiben unverändert." with title "Mind Updates" buttons {"No / Nein", "Yes / Ja"})
+OSA
+)
+  if [ "$A" = "Yes / Ja" ]; then echo on > "$UPD"; elif [ -n "$A" ]; then echo off > "$UPD"; fi
+fi
+
+# 7) Start (or restart after an update) and check
+BUILD=$(node -p 'JSON.parse(require("fs").readFileSync("version.json","utf8")).build')
+MIND_UPDATING=1 MIND_HOME="$MIND_HOME" MIND_PORT="$PORT" /bin/zsh "$APP/mac/mind-launch.sh" --server
+curl -fsS "http://127.0.0.1:$PORT/api/health" | grep -qF "\"build\":\"$BUILD\"" || fail "New Mind build did not start. Check $MIND_HOME/mind.log"
 curl -fsS "http://127.0.0.1:$PORT/api/direct" | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{if(!Array.isArray(JSON.parse(s)))process.exit(1)})' || fail "Inbox check failed."
 curl -fsS "http://127.0.0.1:$PORT/universe.html" | cmp -s - "$APP/dist/universe.html" || fail "Universe page mismatch."
 curl -fsS "http://127.0.0.1:$PORT/api/health" | grep -q '"universe-only"' || fail "Expected the Universe edition."
-say "Verified Mind inbox-2026-12-21 (Universe edition). Reopen Universe and look for Messages."
+say "Verified Mind $BUILD (Universe edition). Reopen Universe and look for Messages."
 
 [ -z "${MIND_NO_OPEN:-}" ] && open "$DEST" || true
 
